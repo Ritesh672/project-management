@@ -1,0 +1,22 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "N"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency-injection idiom: Depends()/Query() in argument defaults is intended.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = [
+    # Starlette nudges towards httpx2; the test client still works and is pinned by FastAPI.
+    "ignore:Using `httpx` with `starlette.testclient`",
+]
+
+[tool.ruff.lint.isort]
+# The local alembic/ folder holds migrations; the alembic package is third-party.
+known-third-party = ["alembic"]

@@ -1,0 +1,6 @@
+A self-service portal so customers stop emailing support for routine requests. Customers sign in,
+see their invoices and download PDFs, update billing details and contacts, and raise or follow
+support tickets with attachments. Support staff answer tickets from the existing helpdesk, and
+replies appear in the portal. Single sign-on for our two largest customers through their identity
+provider. Migrate three years of invoices from the old billing system. The portal must meet our
+security review (penetration test, audit log of every change a customer makes) before go-live.

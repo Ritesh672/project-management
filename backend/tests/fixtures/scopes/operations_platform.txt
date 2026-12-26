@@ -1,0 +1,69 @@
+Replace the spreadsheets our operations team uses to run deliveries with one web platform, in
+time for the festival season. Today four coordinators keep a master sheet of orders, copy rows
+into a sheet per driver every morning, phone drivers for updates, and email customers by hand
+when a delivery slips. Mistakes happen daily: double-booked drivers, missed pickups, and
+customers who hear nothing until they complain.
+
+Orders. Orders arrive three ways: from the online shop (an existing REST API that can call a
+webhook when an order is paid), from a CSV that two wholesale customers upload each evening,
+and typed in by a coordinator for phone orders. Each order has a customer, a pickup address
+(one of our three warehouses), a delivery address, a time window, the number of parcels, their
+total weight, and notes. The platform must accept all three sources, reject duplicates (the
+same shop order id, or the same wholesale reference twice), and show coordinators any order it
+could not read, with the reason, instead of dropping it silently.
+
+Planning. Each evening a coordinator plans the next day. The platform proposes routes: it groups
+orders by warehouse and area, respects each vehicle's capacity (bikes 20 kg, vans 600 kg), keeps
+each delivery inside its time window where it can, and flags the orders it could not fit. The
+coordinator can drag an order to another route, lock a route so later changes leave it alone,
+and publish the plan. Publishing sends every driver their route for the day. Proposals must come
+back within ten seconds for a normal day of about 900 orders and 45 drivers. Use an existing
+routing library or service rather than writing our own solver; compare two options on last
+month's real orders before choosing, and write down why.
+
+Drivers. Drivers use a mobile web app on their own Android phones, so no app store. They sign in
+with their phone number and a one-time code, see their stops in order on a map and a list, start
+and finish each stop, take a photo of the parcel at the door, collect the recipient's name, and
+report a problem with a reason (no one home, address wrong, refused, damaged). The app has to
+keep working in basements and lifts with no signal and send everything when the phone is back
+online, without losing or duplicating a stop. Coordinators see each driver's position and
+progress live, refreshed at least every minute.
+
+Customers. Customers get an SMS the evening before with their two-hour window, an SMS when the
+driver is about three stops away with a tracking link, and an SMS when the parcel is delivered,
+with the photo. If a stop fails, the customer gets a link to choose a new day. Messages go out in
+English and Hindi, from templates the operations lead can edit without a developer. We already
+have an account with an SMS provider; reuse it, and stay within its rate limits.
+
+Exceptions. Coordinators need one screen of everything that needs a person today: orders that
+could not be read, orders not on any route, drivers who have not started by 9:30, stops running
+more than 30 minutes behind their window, and failed stops waiting for a new day. Each item links
+to the order or route, can be assigned to a coordinator, and disappears when it is dealt with.
+When a driver reports sick in the morning, a coordinator can hand their whole route to another
+driver, or split it between two, and the customers' messages update by themselves.
+
+Warehouses. Each warehouse gets a printable pick list per route in stop order, with parcel counts
+and a barcode per order, so loaders can fill vans in reverse order. Scanning a parcel at loading
+marks it as out for delivery; a parcel not scanned by the route's start time shows up as an
+exception.
+
+Reporting and access. The operations lead needs a daily report: deliveries made, failed by
+reason, late against the window, and per-driver totals, exportable to CSV for finance. Three
+kinds of user: coordinators (everything above except settings), the operations lead (also
+settings, templates and reports), and drivers (only their own route). Every change to an order
+or a route is recorded with who made it and when, and coordinators can see that history on the
+order.
+
+Data and settings. Keep order history for three years and delivery photos for ninety days, then
+delete them automatically. The operations lead can change vehicle capacities, warehouse opening
+hours, the cut-off time for next-day orders, and public holidays when no deliveries run. Drivers'
+phone numbers and live positions are visible only to coordinators and the operations lead, and a
+driver's position stops being recorded when they finish their last stop.
+
+Delivery and handover. The platform runs on our existing cloud account, behind our single
+sign-on for office staff. Before go-live: a load test at twice a normal day's volume, a security
+review of the driver app and the customer tracking page, and a two-week pilot with one warehouse
+running the platform alongside the spreadsheets. Import the last six months of orders from the
+master sheet so reports can compare. Train the four coordinators and the operations lead, and
+leave a short guide for drivers in English and Hindi. Out of scope for now: payments on delivery,
+returns, and the warehouse stock system.

@@ -1,0 +1,9 @@
+# secrets never go into an image: the container gets settings from compose
+.env
+.env.*
+__pycache__
+.pytest_cache
+.ruff_cache
+.venv
+*.db
+tests

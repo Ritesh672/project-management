@@ -1,0 +1,10 @@
+Hi {{ name }},
+
+You've been added to TaskFlow, where your team plans its projects and keeps track of who does what by when. Set your password to sign in:
+
+{{ url }}
+
+The link works once and expires in {{ hours }} hours. If it has, ask an admin for a new invite.
+
+--
+You get this because an admin added you to TaskFlow.

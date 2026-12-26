@@ -1,0 +1,11 @@
+Hi {{ name }}, {{ "this task is" if tasks|length == 1 else "these tasks are" }} late and nobody is moving {{ "it" if tasks|length == 1 else "them" }}:
+
+{% for t in tasks %}
+- {{ t.title }}
+  {{ t.project }}, due {{ t.due|day }} ({{ t.days_late }} {{ "day" if t.days_late == 1 else "days" }} late). {% if t.assignee %}{{ t.assignee }} has it; untouched since {{ t.untouched_since|day }}.{% else %}Nobody is assigned.{% endif %}
+
+  {{ app_url }}/projects/{{ t.project_id }}?view=table&overdue=true
+{% endfor %}
+
+--
+You get this because you manage {{ projects|join(", ") }}.

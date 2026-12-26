@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuse a push unless `python scripts/tester.py` passed the commit being pushed.
+# Enabled by `git config core.hooksPath .githooks` (scripts/tester.py does this for you).
+if command -v python >/dev/null 2>&1; then PY=python; else PY=python3; fi
+exec "$PY" "$(git rev-parse --show-toplevel)/scripts/prepush_check.py" "$@"

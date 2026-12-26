@@ -1,0 +1,6 @@
+A new marketing site for the spring launch. A home page with a hero section, three feature
+blocks and customer logos; a pricing page with three plans and a monthly/yearly switch; a sign-up
+form (name, work email, company size) that sends leads to the CRM and emails a welcome message;
+a blog index and article page fed from the CMS. It must work on phones, score 90+ on Lighthouse
+performance and accessibility, and track sign-ups in analytics. Copy and images come from
+marketing; we design the pages, build them and launch behind the existing domain.

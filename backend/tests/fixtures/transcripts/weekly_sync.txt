@@ -1,0 +1,4 @@
+[00:00:03] Meera Rao: Quick sync, where are we?
+[00:00:08] Asha Rao: I finished the login API yesterday, it's merged.
+[00:00:15] Ravi Kumar: The landing page is still waiting on copy from marketing.
+[00:00:22] Meera Rao: OK, nothing new this week then. Thanks both.

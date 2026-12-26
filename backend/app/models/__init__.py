@@ -1,0 +1,9 @@
+"""ORM models. Every model is imported here so Alembic's autogenerate can see it."""
+
+from app.models.ai_plan import AIPlan
+from app.models.notification import Notification
+from app.models.project import Project
+from app.models.task import Task
+from app.models.user import User
+
+__all__ = ["AIPlan", "Notification", "Project", "Task", "User"]

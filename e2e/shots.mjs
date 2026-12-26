@@ -1,0 +1,239 @@
+// Screenshots of the main screens, as an admin and as an employee, at laptop and phone widths:
+// Home, projects, a project's overview, table and board, Plan with AI (form and review), all
+// tasks, the task form, people, and the employee's My work. The tester runs `seed-sample` first, so the charts have history.
+// The frontend agent, the reviewer and the tester look at these against the UI checklist
+// (.claude/skills/taskflow-ui/review-checklist.md). scripts/tester.py runs this after the checks.
+//
+//   BASE_URL=http://localhost:5174 node shots.mjs      # writes .factory/screenshots/<sha>/
+//   DOCS=1 BASE_URL=... node shots.mjs                 # also copies the README's set to docs/screenshots/
+//
+// For the README's set, start from fresh demo data (seed-demo and seed-sample on an empty
+// database): the sample dates are relative to today, so regenerate the set in the same commit as
+// any README text that describes it.
+import { execSync } from "node:child_process";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { chromium } from "playwright";
+
+import { ADMIN, BASE, EMPLOYEE, PASSWORD, apiOf } from "./lib.mjs";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const sha = process.env.SHOTS_SHA ?? execSync("git rev-parse --short HEAD", { cwd: ROOT }).toString().trim();
+const OUT = process.env.SHOTS_DIR ?? `${ROOT}.factory/screenshots/${sha}/`;
+const SIZES = {
+  desktop: { width: 1280, height: 800 },
+  laptop: { width: 1024, height: 768 },
+  phone: { width: 390, height: 800 },
+};
+
+/** The screenshots the README shows: [taken as, saved as in docs/screenshots/]. */
+const DOCS_SET = [
+  ["admin-home-desktop", "home"],
+  ["admin-projects-desktop", "projects"],
+  ["admin-overview-desktop", "project-overview"],
+  ["admin-project-desktop", "project-tasks"],
+  ["admin-board-desktop", "project-board"],
+  ["admin-tasks-desktop", "all-tasks-overdue"],
+  ["admin-plan-meeting-desktop", "plan-from-a-meeting"],
+  ["admin-plan-review-desktop", "plan-review"],
+  ["admin-people-desktop", "people"],
+  ["employee-my-work-desktop", "my-work"],
+  ["employee-my-work-phone", "my-work-phone"],
+  ["admin-home-phone", "home-phone"],
+];
+
+/** A date `days` from today as YYYY-MM-DD. */
+const day = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+/** A believable project to look at: tasks in every state, some late, two people. */
+async function showcase(api) {
+  const existing = (await api.get("/projects?q=Website%20relaunch")).items[0];
+  if (existing?.stats.total_tasks > 0) return withMyWork(api, existing);
+  if (existing) await api.delete(`/projects/${existing.id}`); // a half-made one from a crashed run
+  const people = (await api.get("/users")).items;
+  const asha = people.find((p) => p.email === EMPLOYEE);
+  const ravi = people.find((p) => p.email === "ravi@example.com");
+  const project = await api.post("/projects", {
+    name: "Website relaunch",
+    description: "New marketing site and sign-up flow, live before the February campaign.",
+    start_date: day(-40),
+    deadline: day(24),
+  });
+  const tasks = [
+    ["Build the login API", asha, "high", "in_progress", -2, 8],
+    ["Fix password reset email", asha, "medium", "todo", -1, 3],
+    ["Design the landing page", ravi, "high", "in_progress", 3, 12],
+    ["Write sign-up copy", ravi, "low", "completed", -10, 4],
+    ["Set up analytics events", null, "medium", "todo", 9, 5],
+    ["Accessibility pass on the new pages", asha, "medium", "todo", 14, 6],
+    ["Load test the sign-up flow", null, "low", "todo", 20, 4],
+    ["Migrate the blog", ravi, "medium", "completed", -6, 10],
+  ];
+  for (const [title, person, priority, status, due, hours] of tasks) {
+    await api.post(`/projects/${project.id}/tasks`, {
+      title,
+      assignee_id: person?.id ?? null,
+      priority,
+      status,
+      due_date: day(due),
+      estimate_hours: hours,
+    });
+  }
+  return withMyWork(api, project);
+}
+
+/** Asha's other project and a blocked task, so My work has something in every group. */
+async function withMyWork(api, project) {
+  const asha = (await api.get("/users")).items.find((p) => p.email === EMPLOYEE);
+  const mobile =
+    (await api.get("/projects?q=Mobile%20app%20beta")).items[0] ??
+    (await api.post("/projects", { name: "Mobile app beta", start_date: day(-5), deadline: day(60) }));
+  if (mobile.stats?.total_tasks) return project;
+  const mobileTasks = [
+    ["Review the beta build", "high", "todo", 0, 3],
+    ["Fix the crash on sign-in", "medium", "in_progress", 4, 5],
+    ["Set up crash reports", "low", "completed", -1, 2],
+  ];
+  for (const [title, priority, status, due, hours] of mobileTasks) {
+    await api.post(`/projects/${mobile.id}/tasks`, {
+      title,
+      assignee_id: asha.id,
+      priority,
+      status,
+      due_date: day(due),
+      estimate_hours: hours,
+    });
+  }
+  const reset = (await api.get(`/projects/${project.id}/tasks?q=password%20reset`)).items[0];
+  await api.patch(`/tasks/${reset.id}`, { blocked_reason: "Waiting for the email provider's API keys" });
+  return project;
+}
+
+/** Reduced motion turns transitions off, so a drawer is never caught halfway open. */
+const contextFor = (browser, size) => browser.newContext({ viewport: SIZES[size], reducedMotion: "reduce" });
+
+async function session(browser, email, size) {
+  const context = await contextFor(browser, size);
+  const page = await context.newPage();
+  await page.goto(`${BASE}/login`);
+  await page.fill("input[type=email]", email);
+  await page.fill("input[type=password]", PASSWORD);
+  await page.click("button:has-text('Sign in')");
+  await page.waitForSelector("#content h1"); // Projects for admins, My work for employees
+  return page;
+}
+
+/**
+ * The whole page, taken with the window as tall as the page rather than as a full-page capture:
+ * then the sidebar (100vh) reaches the bottom and sticky bars sit where they would, instead of
+ * being frozen at the first screen's height.
+ */
+async function shoot(page, name) {
+  await page.waitForLoadState("networkidle");
+  const size = page.viewportSize();
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  if (height > size.height) {
+    await page.setViewportSize({ width: size.width, height });
+    await page.waitForTimeout(100); // let the layout settle at the new height
+  }
+  await page.screenshot({ path: `${OUT}${name}.png` });
+  if (height > size.height) await page.setViewportSize(size);
+  console.log(`${OUT}${name}.png`);
+}
+
+mkdirSync(OUT, { recursive: true });
+// Default (hidden) scrollbars here: a full-page capture with a scrollbar crops the right edge.
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--no-sandbox"] });
+try {
+  const setup = await session(browser, ADMIN, "desktop");
+  const project = await showcase(apiOf(setup));
+  await setup.context().close();
+
+  // the narrow laptop: one shot of the collapsed sidebar
+  const laptop = await session(browser, ADMIN, "laptop");
+  await laptop.goto(`${BASE}/projects/${project.id}`);
+  await laptop.waitForSelector("text=Build the login API");
+  await shoot(laptop, "admin-project-laptop");
+  await laptop.context().close();
+
+  for (const size of ["desktop", "phone"]) {
+    const anonymous = await (await contextFor(browser, size)).newPage();
+    await anonymous.goto(`${BASE}/login`);
+    await shoot(anonymous, `login-${size}`);
+    await anonymous.context().close();
+
+    const admin = await session(browser, ADMIN, size);
+    await admin.waitForSelector(".attention-strip");
+    await shoot(admin, `admin-home-${size}`);
+    await admin.goto(`${BASE}/projects`);
+    await admin.waitForSelector("table");
+    await shoot(admin, `admin-projects-${size}`);
+    await admin.goto(`${BASE}/projects/${project.id}?view=overview`);
+    await admin.waitForSelector(".bar-list");
+    await shoot(admin, `admin-overview-${size}`);
+    await admin.goto(`${BASE}/tasks?overdue=true`);
+    await admin.waitForSelector("table");
+    await shoot(admin, `admin-tasks-${size}`);
+    await admin.goto(`${BASE}/projects/${project.id}`);
+    await admin.waitForSelector("text=Build the login API");
+    await shoot(admin, `admin-project-${size}`);
+    await admin.goto(`${BASE}/projects/${project.id}?view=board`);
+    await admin.waitForSelector(".task-card");
+    await shoot(admin, `admin-board-${size}`);
+    await admin.goto(`${BASE}/projects/${project.id}/plan`);
+    await admin.waitForSelector("text=From a scope");
+    await shoot(admin, `admin-plan-form-${size}`);
+    await admin.click("[role=tab]:has-text('From a meeting')");
+    await admin.waitForSelector("button:has-text('Find the tasks')");
+    await shoot(admin, `admin-plan-meeting-${size}`);
+    // seed-sample leaves a plan waiting for review on Mobile app beta
+    const mobile = (await apiOf(admin).get("/projects?q=Mobile%20app%20beta")).items[0];
+    const waiting =
+      mobile && (await apiOf(admin).get(`/projects/${mobile.id}/plans`)).some((p) => p.status === "ready");
+    if (waiting) {
+      await admin.goto(`${BASE}/projects/${mobile.id}/plan`);
+      await admin.waitForSelector(".plan-review");
+      await shoot(admin, `admin-plan-review-${size}`);
+    }
+    await admin.goto(`${BASE}/projects/${project.id}`);
+    await admin.waitForSelector("text=Build the login API");
+    await admin.click("button:has-text('Add task')");
+    await admin.waitForSelector("dialog[open]");
+    await shoot(admin, `admin-task-form-${size}`);
+    await admin.keyboard.press("Escape");
+    await admin.goto(`${BASE}/people`);
+    await admin.waitForSelector("table");
+    await shoot(admin, `admin-people-${size}`);
+    if (size === "phone") {
+      await admin.click("button[aria-label='Open navigation']");
+      await shoot(admin, "admin-navigation-phone");
+    }
+    await admin.context().close();
+
+    const employee = await session(browser, EMPLOYEE, size);
+    await employee.waitForSelector(".attention-strip");
+    await shoot(employee, `employee-my-work-${size}`);
+    if (size === "desktop") {
+      await employee.click(".work-row:has-text('Review the beta build') button:has-text('Flag blocked')");
+      await employee.waitForSelector("dialog[open]");
+      await shoot(employee, "employee-flag-blocked-desktop");
+      await employee.keyboard.press("Escape");
+    }
+    await employee.goto(`${BASE}/projects/${project.id}`);
+    await employee.waitForSelector("text=These numbers cover your tasks in this project.");
+    await shoot(employee, `employee-project-${size}`);
+    await employee.context().close();
+  }
+} finally {
+  await browser.close();
+}
+
+if (process.env.DOCS) {
+  const docs = `${ROOT}docs/screenshots/`;
+  mkdirSync(docs, { recursive: true });
+  for (const [taken, saved] of DOCS_SET) {
+    copyFileSync(`${OUT}${taken}.png`, `${docs}${saved}.png`);
+    console.log(`${docs}${saved}.png`);
+  }
+}

@@ -1,0 +1,53 @@
+name: Claude factory
+
+# Label an issue `factory` (or comment `@claude ...`) and Claude builds it on a branch and opens a PR.
+# A human reviews and merges. Required repo secret: ANTHROPIC_API_KEY.
+# Only repo owners/members/collaborators can trigger it.
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  id-token: write
+
+jobs:
+  build:
+    if: >
+      (github.event_name == 'issues' && github.event.label.name == 'factory') ||
+      (github.event_name == 'issue_comment' &&
+       contains(github.event.comment.body, '@claude') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies so the agent can run the verify gate
+        run: |
+          pip install -c backend/constraints.txt -r backend/requirements-dev.txt
+          cd frontend && npm ci
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            You are the TaskFlow software factory. Read CLAUDE.md and follow it exactly.
+            Implement the request in this issue/comment: plan with the `planner` subagent, build with
+            `implementer`, harden with `tester`, document with `explainer`, and make
+            `python scripts/verify.py` pass before you finish. Work on a branch named factory/issue-<number>
+            and open a pull request; never push to main.
+          claude_args: |
+            --max-turns 60
+            --allowedTools "Bash(python scripts/verify.py:*),Bash(python -m pytest:*),Bash(ruff:*),Bash(alembic:*),Bash(npm run:*),Bash(git:*)"

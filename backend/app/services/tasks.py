@@ -1,0 +1,218 @@
+"""Tasks: finding them, creating them, and the rules for changing them."""
+
+from datetime import date
+
+from sqlalchemy.orm import Session
+
+from app.core.clock import Clock
+from app.core.config import Settings
+from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
+from app.models import Task, User
+from app.models.enums import ProjectStatus, TaskStatus
+from app.repositories.projects import ProjectRepository
+from app.repositories.tasks import TaskRepository
+from app.repositories.users import UserRepository
+from app.schemas.common import Page
+from app.schemas.projects import PersonRef
+from app.schemas.tasks import (
+    ProjectRef,
+    ProjectTaskQuery,
+    TaskCreate,
+    TaskQuery,
+    TaskRead,
+    TaskUpdate,
+)
+from app.services.notifications import NotificationService
+from app.services.projects import ProjectService
+
+EMPLOYEE_EDITABLE = {"status", "blocked_reason"}
+FROZEN = {  # why an employee can't change a task of a project on hold
+    ProjectStatus.PAUSED: (
+        "This project is paused, so its tasks can't change until an admin resumes it."
+    ),
+    ProjectStatus.COMPLETED: (
+        "This project is completed, so its tasks can't change unless an admin reopens it."
+    ),
+}
+
+
+class TaskService:
+    """Admins manage every task; employees see and move their own tasks."""
+
+    def __init__(self, session: Session, clock: Clock, settings: Settings) -> None:
+        self.session = session
+        self.clock = clock
+        self.notifications = NotificationService(session, clock, settings)
+        self.tasks = TaskRepository(session)
+        self.projects = ProjectRepository(session)
+        self.users = UserRepository(session)
+        self.project_service = ProjectService(session, clock)
+
+    # reading
+
+    def search(self, actor: User, query: TaskQuery) -> Page[TaskRead]:
+        """Tasks across projects; employees only ever get their own."""
+        return self._search(actor, query, query.project_id)
+
+    def search_project(
+        self, actor: User, project_id: int, query: ProjectTaskQuery
+    ) -> Page[TaskRead]:
+        """A project's tasks; the project must be visible to the actor (404 otherwise)."""
+        self.project_service.get_visible(actor, project_id)
+        return self._search(actor, query, project_id)
+
+    def _search(
+        self, actor: User, query: ProjectTaskQuery, project_id: int | None
+    ) -> Page[TaskRead]:
+        tasks, total = self.tasks.search(
+            query,
+            today=self.clock.today(),
+            project_id=project_id,
+            assignee_scope=None if actor.is_admin else actor.id,
+        )
+        return Page(
+            items=[self._read(t) for t in tasks],
+            total=total,
+            limit=query.limit,
+            offset=query.offset,
+        )
+
+    def get(self, actor: User, task_id: int) -> TaskRead:
+        """One task; someone else's task is 404 for an employee."""
+        return self._read(self._get_visible(actor, task_id))
+
+    # writing
+
+    def create(self, project_id: int, data: TaskCreate) -> TaskRead:
+        """Add a task to a project (admins only, enforced by the route)."""
+        if self.projects.get(project_id) is None:
+            raise NotFoundError(f"Project {project_id} not found.")
+        self._ensure_assignable(data.assignee_id)
+        task = Task(**data.model_dump(exclude={"status"}), project_id=project_id)
+        self._set_status(task, data.status)
+        self.tasks.add(task)
+        self.session.commit()
+        return self._read(self._reload(task.id))
+
+    def update(self, actor: User, task_id: int, data: TaskUpdate) -> TaskRead:
+        """Apply changes. Employees may move their own tasks and flag them as blocked."""
+        task = self._get_visible(actor, task_id)
+        changes = data.model_dump(exclude_unset=True)
+        if not actor.is_admin and changes.keys() - EMPLOYEE_EDITABLE:
+            raise PermissionDeniedError(
+                "Employees can only change a task's status or its blocked flag."
+            )
+        if not actor.is_admin and changes:
+            # share-locked, so a pause can't land between this check and the change
+            project = self.projects.get_for_share(task.project_id)
+            if project is not None and not project.ongoing:
+                raise ConflictError(FROZEN[project.status])
+        # Only a new assignee is checked: a finished task keeps the person who did it, even
+        # after they leave, so re-saving it unchanged must still work.
+        reassigned = "assignee_id" in changes and changes["assignee_id"] != task.assignee_id
+        if reassigned:
+            self._ensure_assignable(changes["assignee_id"])
+
+        new_status = changes.pop("status", None)
+        if changes.get("blocked_reason") and (new_status or task.status) == TaskStatus.COMPLETED:
+            raise BusinessRuleError(
+                "A completed task can't be blocked. Reopen it first.", field="blocked_reason"
+            )
+        flag_changed = (
+            "blocked_reason" in changes and changes["blocked_reason"] != task.blocked_reason
+        )
+        newly_blocked = flag_changed and not task.blocked_reason and changes["blocked_reason"]
+        for field, value in changes.items():
+            setattr(task, field, value)
+        moved = new_status is not None and new_status != task.status
+        if moved:
+            self._set_status(task, new_status)
+        if (actor.id == task.assignee_id and (moved or flag_changed)) or (
+            reassigned and task.assignee_id is not None
+        ):
+            # The assignee's last move; a new assignee gets two working days before a late
+            # task escalates, counted from when it reached them.
+            task.last_activity_at = self.clock.now()
+        if task.status != TaskStatus.COMPLETED and not self._can_hold_tasks(task.assignee_id):
+            # Reopened work of someone who has since left or become an admin goes back to the
+            # pool, as their open tasks did when that happened.
+            task.assignee_id = None
+        if newly_blocked and task.status != TaskStatus.COMPLETED:
+            self.notifications.queue_blocked_alert(task, actor)  # in this same transaction
+        self.session.commit()
+        return self._read(self._reload(task.id))
+
+    def delete(self, task_id: int) -> None:
+        """Delete a task (admins only, enforced by the route)."""
+        task = self.tasks.get(task_id)
+        if task is None:
+            raise NotFoundError(f"Task {task_id} not found.")
+        self.tasks.delete(task)
+        self.session.commit()
+
+    # rules and helpers
+
+    def _set_status(self, task: Task, status: TaskStatus) -> None:
+        """Completing records when and clears the blocked flag; reopening clears the time.
+
+        The database CHECK enforces that `completed_at` is set exactly when completed.
+        """
+        task.status = status
+        task.completed_at = self.clock.now() if status == TaskStatus.COMPLETED else None
+        if status == TaskStatus.COMPLETED:
+            task.blocked_reason = None
+
+    def _can_hold_tasks(self, user_id: int | None) -> bool:
+        """Only active employees hold open tasks (nobody, None, is fine)."""
+        if user_id is None:
+            return True
+        user = self.users.get_for_share(user_id)  # stays true until this transaction commits
+        return user is not None and not user.is_admin and user.is_active
+
+    def _ensure_assignable(self, user_id: int | None) -> None:
+        if not self._can_hold_tasks(user_id):
+            raise BusinessRuleError(
+                f"Person {user_id} is not an active employee, so they can't be assigned.",
+                field="assignee_id",
+            )
+
+    def _get_visible(self, actor: User, task_id: int) -> Task:
+        task = self.tasks.get_loaded(task_id)
+        if task is None or not (actor.is_admin or task.assignee_id == actor.id):
+            raise NotFoundError(f"Task {task_id} not found.")
+        return task
+
+    def _reload(self, task_id: int) -> Task:
+        self.session.expire_all()
+        task = self.tasks.get_loaded(task_id)
+        assert task is not None  # just written in this transaction
+        return task
+
+    def _read(self, task: Task) -> TaskRead:
+        return to_task_read(task, self.clock.today())
+
+
+def to_task_read(task: Task, today: date) -> TaskRead:
+    """A task as the API shows it; "late" and "days until due" use the team's `today`."""
+    return TaskRead(
+        id=task.id,
+        project=ProjectRef(id=task.project.id, name=task.project.name, status=task.project.status),
+        assignee=PersonRef.model_validate(task.assignee) if task.assignee else None,
+        title=task.title,
+        description=task.description,
+        job_role=task.job_role,
+        status=task.status,
+        priority=task.priority,
+        estimate_hours=task.estimate_hours,
+        due_date=task.due_date,
+        due_in_days=(task.due_date - today).days if task.due_date else None,
+        is_overdue=task.status != TaskStatus.COMPLETED
+        and task.due_date is not None
+        and task.due_date < today
+        and task.project.ongoing,  # nothing in a paused or completed project is late
+        blocked_reason=task.blocked_reason,
+        source=task.source,
+        completed_at=task.completed_at,
+        created_at=task.created_at,
+        updated_at=task.updated_at,
+    )

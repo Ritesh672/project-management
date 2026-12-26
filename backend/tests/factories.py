@@ -1,0 +1,143 @@
+"""Small builders for test data. Each returns a flushed ORM object with sensible defaults."""
+
+from datetime import UTC, date, datetime
+from itertools import count
+
+from sqlalchemy.orm import Session
+
+from app.models import AIPlan, Project, Task, User
+from app.models.enums import (
+    PlanError,
+    PlanSource,
+    PlanStatus,
+    ProjectStatus,
+    Role,
+    TaskPriority,
+    TaskStatus,
+)
+
+_ids = count(1)
+
+
+def make_user(
+    session: Session,
+    *,
+    name: str = "Asha Rao",
+    email: str | None = None,
+    role: Role = Role.EMPLOYEE,
+    job_role: str | None = "Backend developer",
+    capacity: int = 40,
+    active: bool = True,
+    password_hash: str | None = None,
+) -> User:
+    """A person; employees get a job role by default, admins don't need one."""
+    user = User(
+        name=name,
+        email=email or f"person{next(_ids)}@example.com",
+        role=role,
+        job_role=job_role,
+        weekly_capacity_hours=capacity,
+        is_active=active,
+        password_hash=password_hash,
+    )
+    session.add(user)
+    session.flush()
+    return user
+
+
+def make_admin(session: Session, **kwargs: object) -> User:
+    """An admin (project manager)."""
+    kwargs.setdefault("name", "Meera Admin")
+    kwargs.setdefault("job_role", None)
+    return make_user(session, role=Role.ADMIN, **kwargs)  # type: ignore[arg-type]
+
+
+PAUSED_AT = datetime(2027, 1, 8, 6, 0, tzinfo=UTC)
+
+
+def make_project(
+    session: Session,
+    *,
+    manager: User,
+    name: str | None = None,
+    start: date = date(2027, 1, 4),
+    deadline: date = date(2027, 2, 26),
+    status: ProjectStatus = ProjectStatus.ACTIVE,
+    created_at: datetime | None = None,
+) -> Project:
+    """A project managed by `manager`. Pass `created_at` to test date ordering: inside one test
+    transaction every row would otherwise get the same now()."""
+    project = Project(
+        name=name or f"Project {next(_ids)}",
+        manager_id=manager.id,
+        start_date=start,
+        deadline=deadline,
+        status=status,
+        # the CHECK wants a pause time exactly when paused
+        paused_at=PAUSED_AT if status == ProjectStatus.PAUSED else None,
+    )
+    if created_at is not None:
+        project.created_at = created_at
+    session.add(project)
+    session.flush()
+    return project
+
+
+def make_task(
+    session: Session,
+    *,
+    project: Project,
+    assignee: User | None = None,
+    title: str = "Build the login page",
+    description: str | None = None,
+    status: TaskStatus = TaskStatus.TODO,
+    priority: TaskPriority = TaskPriority.MEDIUM,
+    estimate_hours: float = 4,
+    due_date: date | None = None,
+    created_at: datetime | None = None,
+) -> Task:
+    """A task in `project`; completed tasks get a completion time so the CHECK holds."""
+    task = Task(
+        project_id=project.id,
+        assignee_id=assignee.id if assignee else None,
+        title=title,
+        description=description,
+        status=status,
+        priority=priority,
+        estimate_hours=estimate_hours,
+        due_date=due_date,
+        completed_at=datetime(2027, 1, 10, tzinfo=UTC) if status == TaskStatus.COMPLETED else None,
+    )
+    if created_at is not None:
+        task.created_at = created_at
+    session.add(task)
+    session.flush()
+    return task
+
+
+def make_plan(
+    session: Session,
+    *,
+    project: Project,
+    requested_by: User,
+    status: PlanStatus = PlanStatus.QUEUED,
+    source: PlanSource = PlanSource.SCOPE,
+    input_text: str | None = "A landing page with sign-up and a pricing table.",
+    created_at: datetime | None = None,
+) -> AIPlan:
+    """An AI plan; steps, meeting date and error are filled in when the CHECKs need them."""
+    plan = AIPlan(
+        project_id=project.id,
+        requested_by_id=requested_by.id,
+        status=status,
+        source=source,
+        input_text=input_text,
+        steps=["Design", "Build"] if source == PlanSource.STEPS else None,
+        meeting_date=date(2027, 1, 8) if source == PlanSource.TRANSCRIPT else None,
+        error=PlanError.INTERNAL_ERROR if status == PlanStatus.FAILED else None,
+    )
+    if created_at is not None:
+        plan.created_at = created_at
+    session.add(plan)
+    session.flush()
+    return plan

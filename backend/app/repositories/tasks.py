@@ -1,0 +1,275 @@
+"""Queries about tasks: one search that serves every task list."""
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy.orm import selectinload
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.models import Project, Task
+from app.models.enums import TaskPriority, TaskStatus
+from app.repositories.base import Repository, contains_pattern
+from app.repositories.users import WEEK_DAYS
+from app.schemas.tasks import ProjectTaskQuery, SortOrder, TaskSort
+
+# Priority sorts by meaning, not alphabetically ("high" < "low" < "medium" as text).
+PRIORITY_RANK = case(
+    {TaskPriority.HIGH: 3, TaskPriority.MEDIUM: 2, TaskPriority.LOW: 1}, value=Task.priority
+)
+
+
+OPEN = Task.status != TaskStatus.COMPLETED
+# A task whose project is neither paused nor completed (`Project.ongoing`), for queries that
+# don't join the project.
+IN_ONGOING_PROJECT = Task.project.has(Project.ongoing)
+# Open work in ongoing projects first, then open work on hold, then finished work; within each,
+# soonest due (late first, no date last), then priority.
+ATTENTION_ORDER = [
+    case((and_(OPEN, IN_ONGOING_PROJECT), 0), (OPEN, 1), else_=2),
+    Task.due_date.asc().nulls_last(),
+    PRIORITY_RANK.desc(),
+]
+
+
+@dataclass(frozen=True)
+class WeekCounts:
+    """A project's numbers for the Monday report."""
+
+    completed_last_week: int
+    blocked: int
+    due_next_week: int
+
+
+@dataclass(frozen=True)
+class TaskSlice:
+    """The first tasks of a group, and how many there are in all."""
+
+    items: list[Task]
+    total: int
+
+
+class TaskRepository(Repository[Task]):
+    """Data access for the tasks table."""
+
+    model = Task
+
+    def search(
+        self,
+        query: ProjectTaskQuery,
+        *,
+        today: date,
+        project_id: int | None = None,
+        assignee_scope: int | None = None,
+    ) -> tuple[list[Task], int]:
+        """Filtered, sorted, paged tasks plus the total.
+
+        `assignee_scope` limits results to one person's tasks (how employees are scoped);
+        it is applied in addition to the caller's own filters.
+        """
+        stmt = select(Task)
+        if project_id is not None:
+            stmt = stmt.where(Task.project_id == project_id)
+        if assignee_scope is not None:
+            stmt = stmt.where(Task.assignee_id == assignee_scope)
+        if query.status:
+            stmt = stmt.where(Task.status.in_(query.status))
+        if query.assignee_id is not None:
+            stmt = stmt.where(Task.assignee_id == query.assignee_id)
+        if query.unassigned:
+            stmt = stmt.where(Task.assignee_id.is_(None))
+        for term in query.terms:  # every word must appear, in the title or the description
+            pattern = contains_pattern(term)
+            stmt = stmt.where(
+                or_(
+                    Task.title.ilike(pattern, escape="\\"),
+                    Task.description.ilike(pattern, escape="\\"),
+                )
+            )
+        if query.overdue:  # late is only ever work in an ongoing project
+            stmt = stmt.where(OPEN, Task.due_date < today, IN_ONGOING_PROJECT)
+        if query.blocked:
+            stmt = stmt.where(OPEN, Task.blocked_reason.is_not(None))
+        if query.ongoing:
+            stmt = stmt.where(IN_ONGOING_PROJECT)
+        if query.due_by is not None:
+            stmt = stmt.where(Task.due_date <= query.due_by)
+
+        total = self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        page = (
+            stmt.options(selectinload(Task.project), selectinload(Task.assignee))
+            .order_by(*self._ordering(query))
+            .limit(query.limit)
+            .offset(query.offset)
+        )
+        return list(self.session.scalars(page)), total
+
+    def get_loaded(self, task_id: int) -> Task | None:
+        """A task with its project and assignee loaded for the response."""
+        return self.session.scalar(
+            select(Task)
+            .where(Task.id == task_id)
+            .options(selectinload(Task.project), selectinload(Task.assignee))
+        )
+
+    @staticmethod
+    def _ordering(query: ProjectTaskQuery) -> list[ColumnElement]:
+        """The sort key, then stable tie-breakers so paging never repeats or skips a task."""
+        descending = query.direction == SortOrder.DESC
+
+        def directed(column: ColumnElement) -> ColumnElement:
+            return column.desc() if descending else column.asc()
+
+        if query.sort == TaskSort.PRIORITY:
+            return [directed(PRIORITY_RANK), Task.created_at.desc(), Task.id.desc()]
+        if query.sort == TaskSort.DUE_DATE:
+            return [directed(Task.due_date).nulls_last(), Task.id.asc()]
+        if query.sort == TaskSort.ATTENTION:
+            return [*ATTENTION_ORDER, Task.id.asc()]
+        return [directed(Task.created_at), directed(Task.id)]
+
+    # one person's work, grouped by when it is due (My work)
+
+    def my_work(
+        self, assignee_id: int, *, today: date, done_since: datetime, limit: int
+    ) -> dict[str, TaskSlice]:
+        """Open tasks by due date (overdue, today, the next 7 days, later), open tasks of paused
+        or completed projects (on hold), and recent completions.
+
+        A task is in exactly one group. Each group holds its first `limit` tasks and its total.
+        """
+        week_end = today + timedelta(days=7)
+        by_priority = [PRIORITY_RANK.desc(), Task.id.asc()]
+        live = [OPEN, Project.ongoing]
+        groups = {
+            "overdue": ([*live, Task.due_date < today], [Task.due_date.asc(), *by_priority]),
+            "today": ([*live, Task.due_date == today], by_priority),
+            "next_7_days": (
+                [*live, Task.due_date > today, Task.due_date <= week_end],
+                [Task.due_date.asc(), *by_priority],
+            ),
+            "later": (
+                [*live, or_(Task.due_date > week_end, Task.due_date.is_(None))],
+                [Task.due_date.asc().nulls_last(), *by_priority],
+            ),
+            "on_hold": (
+                [OPEN, ~Project.ongoing],
+                [Task.due_date.asc().nulls_last(), *by_priority],
+            ),
+            "recently_done": (
+                [Task.status == TaskStatus.COMPLETED, Task.completed_at >= done_since],
+                [Task.completed_at.desc(), Task.id.desc()],
+            ),
+        }
+        return {
+            name: self._slice([Task.assignee_id == assignee_id, *where], order, limit)
+            for name, (where, order) in groups.items()
+        }
+
+    def restart_grace(self, project_id: int, now: datetime) -> None:
+        """Count the project's open, assigned tasks as touched now: after a freeze, an
+        escalation waits two working days again (resume, reopen)."""
+        self.session.execute(
+            update(Task)
+            .where(Task.project_id == project_id, OPEN, Task.assignee_id.is_not(None))
+            .values(last_activity_at=now)
+        )
+
+    def open_dated_for_update(self, project_id: int) -> list[Task]:
+        """A project's open tasks that have a due date, row-locked: resume moves their dates."""
+        return list(
+            self.session.scalars(
+                select(Task)
+                .where(Task.project_id == project_id, OPEN, Task.due_date.is_not(None))
+                .order_by(Task.id)
+                .with_for_update()
+            )
+        )
+
+    def get_many_loaded(self, task_ids: list[int]) -> dict[int, Task]:
+        """Tasks by id with their project and assignee, in one query each."""
+        if not task_ids:
+            return {}
+        tasks = self.session.scalars(
+            select(Task)
+            .where(Task.id.in_(task_ids))
+            .options(selectinload(Task.project), selectinload(Task.assignee))
+        )
+        return {task.id: task for task in tasks}
+
+    def due_soon(self, first: date, last: date) -> list[Task]:
+        """Open, assigned tasks due between `first` and `last` in followed-up projects."""
+        return list(
+            self.session.scalars(
+                select(Task)
+                .join(Task.project)
+                .where(OPEN, Project.ongoing, Task.assignee_id.is_not(None))
+                .where(Task.due_date.between(first, last))
+                .order_by(Task.assignee_id, Task.due_date, Task.id)
+            )
+        )
+
+    def late_and_unmoved(self, today: date, untouched_before: datetime) -> list[Task]:
+        """Open tasks due before `today` in followed-up projects that nobody has, or whose
+        assignee hasn't touched them (their last status change or flag, else when the task was
+        made) since `untouched_before`."""
+        last_touched = func.coalesce(Task.last_activity_at, Task.created_at)
+        return list(
+            self.session.scalars(
+                select(Task)
+                .join(Task.project)
+                .options(selectinload(Task.project))
+                .where(OPEN, Project.ongoing, Task.due_date < today)
+                .where(or_(Task.assignee_id.is_(None), last_touched < untouched_before))
+                .order_by(Project.manager_id, Task.due_date, Task.id)
+            )
+        )
+
+    def week_counts(
+        self, project_ids: list[int], today: date, since: datetime
+    ) -> dict[int, WeekCounts]:
+        """For each project: tasks completed since `since`, and, defined as on the dashboard, open
+        tasks flagged as blocked and open tasks due from today to a week from today."""
+        if not project_ids:
+            return {}
+        rows = self.session.execute(
+            select(
+                Task.project_id,
+                func.count().filter(Task.completed_at >= since),
+                func.count().filter(OPEN, Project.ongoing, Task.blocked_reason.is_not(None)),
+                func.count().filter(
+                    OPEN,
+                    Project.ongoing,
+                    Task.due_date.between(today, today + timedelta(days=WEEK_DAYS)),
+                ),
+            )
+            .join(Task.project)
+            .where(Task.project_id.in_(project_ids))
+            .group_by(Task.project_id)
+        )
+        return {row[0]: WeekCounts(*row[1:]) for row in rows}
+
+    def count_blocked(self, assignee_id: int) -> int:
+        """Open tasks this person has flagged as blocked, in ongoing projects."""
+        stmt = select(func.count()).where(
+            Task.assignee_id == assignee_id,
+            OPEN,
+            Task.blocked_reason.is_not(None),
+            IN_ONGOING_PROJECT,
+        )
+        return self.session.scalar(stmt) or 0
+
+    def _slice(
+        self, where: list[ColumnElement], order: list[ColumnElement], limit: int
+    ) -> TaskSlice:
+        # The window count is taken before LIMIT, so one query gives the page and the total.
+        total = func.count().over().label("total")
+        rows = self.session.execute(
+            select(Task, total)
+            .join(Task.project)
+            .where(*where)
+            .options(selectinload(Task.project), selectinload(Task.assignee))
+            .order_by(*order)
+            .limit(limit)
+        ).all()
+        return TaskSlice(items=[task for task, _ in rows], total=rows[0].total if rows else 0)

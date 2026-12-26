@@ -1,0 +1,9 @@
+# Added by deploy/deploy.sh when deploy/certs/taskflow.crt and taskflow.key exist:
+# nginx serves HTTPS on 443 and redirects port 80 to it.
+services:
+  frontend:
+    ports:
+      - "443:443"
+    volumes:
+      - ./deploy/certs:/etc/nginx/certs:ro
+      - ./frontend/nginx/https.conf:/etc/nginx/conf.d/default.conf:ro

@@ -1,0 +1,38 @@
+name: Factory task
+description: A well-specified unit of work the Claude factory can build
+labels: []
+body:
+  - type: input
+    id: goal
+    attributes:
+      label: Goal
+      description: One sentence, user-visible outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checklist of observable behaviours. Include error cases.
+      placeholder: |
+        - [ ] POST /api/projects creates a project and returns 201
+        - [ ] Empty name returns 422
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Files / layers in scope
+      description: Which parts of the code may change. Helps keep the PR small.
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+  - type: input
+    id: verify
+    attributes:
+      label: How to verify
+      value: python scripts/verify.py
+  - type: markdown
+    attributes:
+      value: Add the `factory` label after creating the issue to start the build.

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}
+<p style="margin:0 0 12px;">Hi {{ name }}, {{ "a task" if tasks|length == 1 else "tasks" }} in your {{ "project is" if projects|length == 1 else "projects are" }} blocked:</p>
+<ul style="margin:0 0 20px;padding-left:20px;">
+{% for t in tasks %}
+<li style="margin:0 0 8px;"><a href="{{ app_url }}/projects/{{ t.project_id }}?view=table&amp;blocked=true" style="color:#0b6e8c;font-weight:600;">{{ t.title }}</a><br><span style="color:#475467;">{{ t.project }}. {% if t.assignee %}{{ t.assignee }} has it.{% else %}Nobody is assigned.{% endif %} Why: "{{ t.reason }}"</span></li>
+{% endfor %}
+</ul>
+{% endblock %}
+{% block footer %}You get this because you manage {{ projects|join(", ") }}.{% endblock %}

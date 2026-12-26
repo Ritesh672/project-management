@@ -1,0 +1,11 @@
+Hi {{ name }}, here is how your {{ "project stands" if projects|length == 1 else "projects stand" }} on {{ today|day }}.
+
+{% for p in projects %}
+{{ p.name }}: {{ "Paused" if p.paused else p.health }}
+  {{ p.progress }}% of the work done, {{ p.elapsed }}% of the time gone; deadline {{ p.deadline|day }}.
+  Last 7 days: {{ p.completed_last_week }} completed. Now: {{ p.overdue }} overdue, {{ p.blocked }} blocked, {{ p.due_next_week }} due in the next 7 days.
+  {{ app_url }}/projects/{{ p.id }}
+
+{% endfor %}
+--
+You get this every Monday because you manage {{ "this project" if projects|length == 1 else "these projects" }}.

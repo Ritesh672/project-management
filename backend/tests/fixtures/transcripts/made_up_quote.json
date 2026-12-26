@@ -1,0 +1,26 @@
+{
+  "tasks": [
+    {
+      "title": "Build the onboarding screens",
+      "description": "Agreed in the kickoff.",
+      "job_role": "Frontend developer",
+      "estimate_hours": 10,
+      "priority": "high",
+      "owner": null,
+      "due_said": null,
+      "due_date": null,
+      "quote": "I'll take the onboarding screens"
+    },
+    {
+      "title": "Translate the app into French",
+      "description": "Never said in the meeting: the model made it up.",
+      "job_role": "Frontend developer",
+      "estimate_hours": 8,
+      "priority": "low",
+      "owner": null,
+      "due_said": null,
+      "due_date": null,
+      "quote": "Ravi will translate the whole app into French next week"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30
+sqlalchemy>=2.0,<3.0
+alembic>=1.13
+psycopg[binary]>=3.2
+pydantic>=2.8
+pydantic-settings>=2.4
+# email validation for EmailStr
+email-validator>=2.1
+# Argon2id password hashing
+argon2-cffi>=23.1
+# signed session tokens
+pyjwt>=2.9
+# calls the hosted model API (OpenAI-compatible)
+httpx>=0.27
+# the worker's schedule (plans now, emails from M6); 4.x is a different API
+apscheduler>=3.10,<4
+# email templates with HTML escaping (M6)
+jinja2>=3.1,<4

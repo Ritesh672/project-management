@@ -1,0 +1,136 @@
+"""Queries about projects, including their task counts."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import selectinload
+
+from app.models import Project, Task
+from app.models.enums import ProjectStatus, TaskStatus
+from app.repositories.base import Repository, contains_pattern
+
+
+@dataclass(frozen=True)
+class ProjectCounts:
+    """Aggregates over one project's tasks."""
+
+    total: int
+    todo: int
+    in_progress: int
+    completed: int
+    overdue: int
+    after_deadline: int  # open tasks due after the project's deadline
+    hours_total: float
+    hours_completed: float
+
+
+class ProjectRepository(Repository[Project]):
+    """Data access for the projects table."""
+
+    model = Project
+
+    def name_taken(self, name: str, except_id: int | None = None) -> bool:
+        """True if another project already uses this name, ignoring case."""
+        query = select(Project.id).where(func.lower(Project.name) == name.lower())
+        if except_id is not None:
+            query = query.where(Project.id != except_id)
+        return self.session.scalar(query) is not None
+
+    def is_member(self, project_id: int, user_id: int) -> bool:
+        """True if the person has at least one task in the project."""
+        query = select(Task.id).where(Task.project_id == project_id, Task.assignee_id == user_id)
+        return self.session.scalar(query.limit(1)) is not None
+
+    def find(
+        self,
+        *,
+        member_id: int | None,
+        search: str | None,
+        status: ProjectStatus | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[Project], int]:
+        """Projects newest first; `member_id` limits them to projects that person works on."""
+        query = select(Project)
+        if member_id is not None:
+            query = query.where(
+                Project.id.in_(select(Task.project_id).where(Task.assignee_id == member_id))
+            )
+        if search:
+            query = query.where(Project.name.ilike(contains_pattern(search), escape="\\"))
+        if status is not None:
+            query = query.where(Project.status == status)
+        total = self.session.scalar(select(func.count()).select_from(query.subquery())) or 0
+        page = (
+            query.options(selectinload(Project.manager))
+            .order_by(Project.created_at.desc(), Project.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(self.session.scalars(page)), total
+
+    def get_for_update(self, project_id: int) -> Project | None:
+        """The project, row-locked until the transaction ends: one state change at a time."""
+        return self._locked(project_id, read=False)
+
+    def get_for_share(self, project_id: int) -> Project | None:
+        """The project, share-locked: its state can't change until the transaction ends."""
+        return self._locked(project_id, read=True)
+
+    def _locked(self, project_id: int, *, read: bool) -> Project | None:
+        query = (
+            select(Project)
+            .where(Project.id == project_id)
+            .with_for_update(read=read)  # read=True is FOR SHARE
+            .execution_options(populate_existing=True)  # fresh values, not the cached object
+        )
+        return self.session.scalar(query)
+
+    def reported(self, manager_id: int | None = None) -> list[Project]:
+        """Projects that aren't completed, with their managers, for the Monday report; one
+        manager's, or everyone's (by manager, then name)."""
+        query = (
+            select(Project)
+            .options(selectinload(Project.manager))
+            .where(Project.status != ProjectStatus.COMPLETED)
+            .order_by(Project.manager_id, func.lower(Project.name))
+        )
+        if manager_id is not None:
+            query = query.where(Project.manager_id == manager_id)
+        return list(self.session.scalars(query))
+
+    def counts(
+        self, project_ids: Sequence[int], today: date, assignee_id: int | None = None
+    ) -> dict[int, ProjectCounts]:
+        """Task counts for several projects in one grouped query (no N+1).
+
+        With `assignee_id`, only that person's tasks are counted.
+        """
+        if not project_ids:
+            return {}
+        query = self._counts_query(today).where(Task.project_id.in_(project_ids))
+        if assignee_id is not None:
+            query = query.where(Task.assignee_id == assignee_id)
+        rows = self.session.execute(query)
+        return {row.project_id: ProjectCounts(*row[1:]) for row in rows}
+
+    @staticmethod
+    def _counts_query(today: date) -> Select:
+        done = Task.status == TaskStatus.COMPLETED
+        return (
+            select(
+                Task.project_id,
+                func.count(),
+                func.count().filter(Task.status == TaskStatus.TODO),
+                func.count().filter(Task.status == TaskStatus.IN_PROGRESS),
+                func.count().filter(done),
+                func.count().filter(~done, Project.ongoing, Task.due_date < today),
+                func.count().filter(~done, Task.due_date > Project.deadline),
+                func.coalesce(func.sum(Task.estimate_hours), 0.0),
+                func.coalesce(func.sum(Task.estimate_hours).filter(done), 0.0),
+            )
+            .join(Project, Project.id == Task.project_id)
+            .group_by(Task.project_id)
+        )

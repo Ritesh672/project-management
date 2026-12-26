@@ -1,0 +1,11 @@
+Hi {{ name }}, {{ "this is" if tasks|length == 1 else "these are" }} due soon:
+
+{% for t in tasks %}
+- {{ t.title }}
+  {{ t.project }}, due {{ t.due_words or (t.due|day) }}
+{% endfor %}
+
+Open My work: {{ app_url }}/my-work
+
+--
+You get this because tasks in {{ projects|join(", ") }} are assigned to you.

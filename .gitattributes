@@ -1,0 +1,6 @@
+# Normalise line endings; the hook and shell scripts must stay LF even on Windows,
+# or /bin/sh can't run them (a CRLF pre-push hook would block every push).
+* text=auto
+.githooks/* text eol=lf
+*.sh text eol=lf
+*.py text eol=lf

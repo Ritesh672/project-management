@@ -1,0 +1,12 @@
+{
+  "name": "taskflow-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser checks the tester runs before every push (python scripts/tester.py).",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}

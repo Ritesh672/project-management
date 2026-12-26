@@ -1,0 +1,81 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { api } from "./client";
+import { useInvalidateWork } from "./invalidate";
+import type { Dashboard, Page, Project, ProjectInput, ProjectOverview, ProjectResumed } from "./types";
+
+export const PROJECT_PAGE_SIZE = 25;
+
+export function useProjects(q: string, offset: number) {
+  return useQuery({
+    queryKey: ["projects", { q, offset }],
+    queryFn: () => api<Page<Project>>("GET", "/projects", undefined, { q, limit: PROJECT_PAGE_SIZE, offset }),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useProject(id: number, enabled = true) {
+  return useQuery({ enabled, queryKey: ["projects", id], queryFn: () => api<Project>("GET", `/projects/${id}`) });
+}
+
+/** Under ["projects", id] so anything that refreshes the project refreshes its overview too. */
+export function useProjectOverview(id: number, enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ["projects", id, "overview"],
+    queryFn: () => api<ProjectOverview>("GET", `/projects/${id}/overview`),
+  });
+}
+
+export function useDashboard(enabled = true) {
+  return useQuery({ enabled, queryKey: ["dashboard"], queryFn: () => api<Dashboard>("GET", "/dashboard") });
+}
+
+export function useSaveProject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: ProjectInput & { id?: number }) =>
+      id ? api<Project>("PATCH", `/projects/${id}`, body) : api<Project>("POST", "/projects", body),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]),
+  });
+}
+
+export type ProjectAction = "pause" | "resume" | "complete" | "reopen";
+
+/** Pause, resume, complete or reopen. Every list can change (counts, My work, workload, dates),
+ *  so everything refreshes. Resume answers how far dates moved; the others the project. */
+export function useProjectAction() {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateWork();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: number; action: ProjectAction }) =>
+      api<Project | ProjectResumed>("POST", `/projects/${id}/${action}`),
+    // pause and complete also discard an open AI plan; a refusal (another admin got there first)
+    // refreshes too, so the page shows the project as it now is
+    onSettled: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ["plans"] })]),
+  });
+}
+
+export function useDeleteProject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api<void>("DELETE", `/projects/${id}`),
+    onSuccess: (_data, id) => {
+      // The deleted project's page may render once more while the router moves away (navigation
+      // runs in a transition), so its own queries are left alone: refetching them would 404, and
+      // they're dropped once the page closes. Every other list (the sidebar's too) refreshes.
+      const ofDeleted = (key: readonly unknown[]) =>
+        (key[0] === "projects" && key[1] === id) ||
+        (key[0] === "tasks" && (key[1] as { projectId?: number } | undefined)?.projectId === id);
+      void queryClient.invalidateQueries({
+        predicate: (query) =>
+          ["projects", "tasks", "users", "dashboard", "my-work"].includes(query.queryKey[0] as string) &&
+          !ofDeleted(query.queryKey),
+      });
+    },
+  });
+}

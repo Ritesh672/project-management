@@ -1,0 +1,95 @@
+x-backend-env: &backend-env  # the API and the worker read the same settings
+  ENVIRONMENT: production
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-taskflow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-taskflow}
+  SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+  APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  SESSION_HOURS: ${SESSION_HOURS:-12}
+  PASSWORD_TOKEN_HOURS: ${PASSWORD_TOKEN_HOURS:-72}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  APP_NAME: ${APP_NAME:-TaskFlow}
+  TEAM_TIMEZONE: ${TEAM_TIMEZONE:-Asia/Kolkata}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_BASE_URL: ${LLM_BASE_URL:-https://api.groq.com/openai/v1}
+  LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-120b}
+  LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT-low}  # empty = don't send it
+  LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL-qwen/qwen3.8-27b}
+  LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL:-}
+  LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+  LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-3000}
+  # Email: off unless SMTP_HOST is set (SMTP_HOST=mailpit for the demo inbox below)
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+  SMTP_FROM: ${SMTP_FROM:-}
+  SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-10}
+  # A lab that only reaches the internet through a proxy (see docs/DEPLOY_NUTANIX.md 5a)
+  HTTPS_PROXY: ${HTTPS_PROXY:-}
+  NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,db,mailpit}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-taskflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-taskflow}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-taskflow} -d ${POSTGRES_DB:-taskflow}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Runs AI plans in the background (M5) and, from M6, the scheduled emails. The api service
+  # applies migrations on start, so the worker waits for it to be healthy. Run exactly one.
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment: *backend-env
+    # On stop the worker claims nothing new and puts a plan in progress back in the queue after
+    # its current model call (up to a minute), so give it time before the kill.
+    stop_grace_period: 2m
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      api:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # A test inbox for the demo: catches every email the app sends and delivers none. The app only
+  # uses it when SMTP_HOST=mailpit (.env.example). Its page is bound to the VM itself; reach it
+  # through an SSH tunnel. Never publish it: it shows live set-password links to anyone.
+  mailpit:
+    image: axllent/mailpit:v1.34
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  pgdata:

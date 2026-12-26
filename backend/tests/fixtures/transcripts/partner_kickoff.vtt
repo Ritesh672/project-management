@@ -1,0 +1,103 @@
+WEBVTT
+
+NOTE Exported from Teams - Partner portal kickoff
+
+1
+00:00:03.000 --> 00:00:09.000
+<v Meera Rao>Okay, let's start. This is the kickoff for the partner onboarding portal.</v>
+
+2
+00:00:09.500 --> 00:00:17.000
+<v Meera Rao>The goal is simple. New partners should sign up, upload their documents, and get approved without emailing us back and forth.</v>
+
+3
+00:00:17.500 --> 00:00:23.000
+<v Meera Rao>We go live on Friday the 22nd of January, so we have about four weeks.</v>
+
+4
+00:00:24.000 --> 00:00:31.000
+<v Ravi Kumar>Um, so I'll take the sign-up and login screens. I can have those ready by Thursday the 31st.</v>
+
+5
+00:00:31.500 --> 00:00:38.000
+<v Asha Rao>And I'll set up the partner tables in the database and the basic API behind sign-up.</v>
+
+6
+00:00:38.500 --> 00:00:42.000
+<v Meera Rao>Good. How long is the database part, roughly?</v>
+
+7
+00:00:42.500 --> 00:00:47.000
+<v Asha Rao>Probably two days of work, maybe a bit less.</v>
+
+8
+00:00:48.000 --> 00:00:56.000
+<v Meera Rao>Next, document upload. Partners upload their GST certificate and a cancelled cheque. AR, can you build the upload API?</v>
+
+9
+00:00:56.500 --> 00:01:01.000
+<v Asha Rao>Yes, I'll do the upload API. I'll aim for the 6th of January.</v>
+
+10
+00:01:02.000 --> 00:01:09.000
+<v Meera Rao>Then the verification step. Someone needs to check the documents automatically before they reach us.</v>
+
+11
+00:01:09.500 --> 00:01:15.000
+<v Asha Rao>That can only start once the upload API is done, so it has to come after mine.</v>
+
+12
+00:01:16.000 --> 00:01:22.000
+<v Meera Rao>Right. We also need an approvals screen where I can approve or reject a partner.</v>
+
+13
+00:01:22.500 --> 00:01:30.000
+<v Meera Rao>Ravi, can you take the approvals screen? Actually no, wait. Asha, you take the email notifications for approved and rejected partners, you did those last time.</v>
+
+14
+00:01:30.500 --> 00:01:34.000
+<v Asha Rao>Sure, I'll take the notification emails.</v>
+
+15
+00:01:34.500 --> 00:01:39.000
+<v Ravi Kumar>Then I'll do the approvals screen. That's frontend anyway.</v>
+
+16
+00:01:40.000 --> 00:01:48.000
+<v Meera Rao>Priya from the design agency will send the final designs by Monday the 4th. Ravi, don't wait on her for the login screens, use our current style.</v>
+
+17
+00:01:48.500 --> 00:01:51.000
+<v Ravi Kumar>Okay, got it.</v>
+
+18
+00:01:52.000 --> 00:02:00.000
+<v Meera Rao>Someone also has to write the help page, the FAQ for partners. What documents, how long approval takes, that kind of thing.</v>
+
+19
+00:02:01.000 --> 00:02:08.000
+<v Ravi Kumar>Should we also build the mobile app version? A few partners asked for it.</v>
+
+20
+00:02:08.500 --> 00:02:15.000
+<v Meera Rao>No, let's park the mobile app for now. Not in this launch. We'll look at it after January.</v>
+
+21
+00:02:16.000 --> 00:02:24.000
+<v Meera Rao>Last thing. Before go-live we need a full test of the whole flow, sign-up to approval, with three real partners.</v>
+
+22
+00:02:24.500 --> 00:02:29.000
+<v Asha Rao>That should happen in the week before launch, once everything is in.</v>
+
+23
+00:02:30.000 --> 00:02:35.000
+<v Meera Rao>Agreed. And Asha, please also set up error logging on the server before the test.</v>
+
+24
+00:02:35.500 --> 00:02:39.000
+<v Asha Rao>Yes, I'll add that.</v>
+
+25
+00:02:40.000 --> 00:02:45.000
+<v Meera Rao>Great, I think that's everything. Thanks both, let's catch up again next Wednesday.</v>

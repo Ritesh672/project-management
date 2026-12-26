@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block body %}
+<p style="margin:0 0 16px;">Hi {{ name }}, here is how your {{ "project stands" if projects|length == 1 else "projects stand" }} on {{ today|day }}.</p>
+{% for p in projects %}
+<div style="margin:0 0 16px;padding:12px 14px;border:1px solid #e2e6ec;border-radius:6px;">
+<p style="margin:0 0 4px;"><a href="{{ app_url }}/projects/{{ p.id }}" style="color:#0b6e8c;font-weight:600;">{{ p.name }}</a> <span style="color:{{ '#5f6b7d' if p.paused else ('#b4232a' if p.off_track else '#172033') }};font-weight:600;">{{ "Paused" if p.paused else p.health }}</span></p>
+<p style="margin:0 0 4px;color:#475467;">{{ p.progress }}% of the work done, {{ p.elapsed }}% of the time gone; deadline {{ p.deadline|day }}.</p>
+<p style="margin:0;color:#475467;">Last 7 days: {{ p.completed_last_week }} completed. Now: {{ p.overdue }} overdue, {{ p.blocked }} blocked, {{ p.due_next_week }} due in the next 7 days.</p>
+</div>
+{% endfor %}
+{% endblock %}
+{% block footer %}You get this every Monday because you manage {{ "this project" if projects|length == 1 else "these projects" }}.{% endblock %}

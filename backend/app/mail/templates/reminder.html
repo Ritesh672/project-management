@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block body %}
+<p style="margin:0 0 12px;">Hi {{ name }}, {{ "this is" if tasks|length == 1 else "these are" }} due soon:</p>
+<ul style="margin:0 0 20px;padding-left:20px;">
+{% for t in tasks %}
+<li style="margin:0 0 8px;"><strong>{{ t.title }}</strong><br><span style="color:#475467;">{{ t.project }}, due {{ t.due_words or (t.due|day) }}</span></li>
+{% endfor %}
+</ul>
+<p style="margin:0;"><a href="{{ app_url }}/my-work" style="display:inline-block;background:#0b6e8c;color:#ffffff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:6px;">Open My work</a></p>
+{% endblock %}
+{% block footer %}You get this because tasks in {{ projects|join(", ") }} are assigned to you.{% endblock %}

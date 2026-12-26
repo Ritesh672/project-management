@@ -1,0 +1,90 @@
+/*
+ * Design tokens: the only place colours, type sizes, spacing, radii and shadows are defined.
+ * docs/DESIGN.md explains each one; scripts/check_contrast.py checks the colour pairings (WCAG AA).
+ */
+:root {
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* neutrals: a quiet canvas */
+  --canvas: #f5f6f8;
+  --surface: #ffffff;
+  --sunken: #edf0f4;
+  --line: #e2e6ec;
+  --line-strong: #848ea0;
+  --ink: #172033;
+  --ink-2: #475467;
+  --ink-3: #5f6b7d;
+
+  /* brand: interaction only (primary buttons, links, focus, selection) */
+  --brand: #0b6e8c;
+  --brand-strong: #095a73;
+  --brand-soft: #e3f2f6;
+  --on-brand: #ffffff;
+
+  /* status: the only colours that mean something. solid / soft / text-on-soft / chart mark */
+  --on-status: #ffffff;
+  --todo: #5b6678;
+  --todo-soft: #edf0f4;
+  --todo-text: #475467;
+  --todo-chart: #8a94a6;
+  --progress: #2e62e8;
+  --progress-soft: #e7eefe;
+  --progress-text: #1f4bc4;
+  --progress-chart: #2e62e8;
+  --done: #13854a;
+  --done-soft: #e3f5ea;
+  --done-text: #0e6b38;
+  --done-chart: #1f9d57;
+  --attention: #d4373d;
+  --attention-soft: #fdebec;
+  --attention-text: #b4232a;
+  --attention-chart: #e5484d;
+  --soon: #f0a20f;
+  --soon-chart: #c98a00; /* amber dark enough to read as a mark on --sunken (pace fill) */
+  --on-soon: #3d2a00;
+  --soon-soft: #fdf2dc;
+  --soon-text: #875400;
+
+  /* type scale: size / line height */
+  --text-xs: 12px;
+  --lh-xs: 16px;
+  --text-sm: 13px;
+  --lh-sm: 18px;
+  --text-md: 14px;
+  --lh-md: 20px;
+  --text-lg: 16px;
+  --lh-lg: 24px;
+  --text-xl: 20px;
+  --lh-xl: 28px;
+  --text-2xl: 28px;
+  --lh-2xl: 32px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+
+  /* spacing on a 4 px grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* shape and depth */
+  --radius-control: 6px;
+  --radius-panel: 10px;
+  --radius-pill: 999px;
+  --shadow-overlay: 0 12px 32px rgb(23 32 51 / 16%), 0 2px 6px rgb(23 32 51 / 8%);
+  --backdrop: rgb(23 32 51 / 45%);
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand);
+
+  /* layout and motion */
+  --sidebar-width: 240px;
+  --sidebar-collapsed: 64px;
+  --content-max: 1280px;
+  --touch-target: 40px;
+  --control-height: 36px;
+  --mobile-bar-height: 56px;
+  --duration: 150ms;
+}

@@ -1,0 +1,335 @@
+# Design system
+
+How TaskFlow looks and behaves. The `frontend` agent builds every screen from this file and the
+`taskflow-ui` skill. Values here are the source of truth: `frontend/src/styles/tokens.css` implements
+them, and `scripts/check_contrast.py` checks their contrast in the verify gate.
+
+Status: specified in December 2026. T09 (M3) implemented the tokens, components, contrast check and
+screenshot script and moved the existing screens onto them; T10 added Tabs and the Board, T11 the
+AttentionStrip, DueDate and the Blocked pill with My work. M4 added HealthBadge, StatusBar, the
+burnup chart, ChartPanel ("Show as table"), the admin's Home and a project's Overview tab.
+
+## Direction: quiet canvas, loud status
+
+TaskFlow is a work tool for a small team: project managers (admins) need to see what's slipping
+across projects and rebalance people; employees need their own work in under a minute a day. So the
+interface is calm and neutral, and **colour appears only where it means something**. A screen
+should read in one glance: red is what needs you now, amber is what's coming, blue is moving, green
+is done. Everything else is ink on paper.
+
+What we took from the tools teams already like, and what we left:
+
+| Tool | What works | What we take | What we leave |
+|---|---|---|---|
+| Monday | Vivid, solid status labels you can spot from across a room | Solid status pills; status colour shared by tables, boards and charts | Colour on everything: its own users complain that dashboards end up looking like a rainbow |
+| Notion | One database, several views; calm, typographic pages | Table and Board views of the same tasks with the same filters; generous whitespace | Fully custom pages: TaskFlow's screens are fixed and opinionated |
+| Linear | Dashboards built for one purpose and one audience; bars segmented by status per assignee; project health labels | Purpose-built dashboards per role; workload bars segmented by status; On track / At risk / Off track | Engineering-specific metrics (cycle time, triage) |
+| Asana | Project dashboards that fill themselves (completed, overloaded people, burnup); every chart opens the tasks behind it | Auto-built project overview; a burnup chart; "every number is a door" | Custom chart builders: too much for a small team |
+
+## Principles
+
+1. **Colour means one thing.** Each status colour has a single meaning everywhere (below). The UI
+   chrome is neutral; the brand colour is only for interaction (primary buttons, links, focus,
+   selection). Priority is shown with an icon, not a colour, so the canvas stays quiet.
+2. **Lead with attention.** Every home screen opens with the attention strip: overdue, blocked and
+   due-this-week counts with the tasks behind them. It's the one loud element on the page.
+3. **Every number is a door.** A count, a chart segment or a person's bar opens the task list
+   filtered to exactly those tasks.
+4. **One list, several views.** A project's tasks are a Table or a Board; both share the URL's
+   filters, search and sort.
+5. **Calm density.** Tables with tabular figures and hairlines; panels without shadows; shadows only
+   on things that float (dialogs, menus). No identical card grid: each section is shaped by its content.
+
+## Colour
+
+All values pass WCAG AA (4.5:1 for text, 3:1 for UI and chart marks) on the surface they sit on.
+
+**Neutrals and brand**
+
+| Token | Hex | Use |
+|---|---|---|
+| `--canvas` | `#f5f6f8` | page background |
+| `--surface` | `#ffffff` | panels, tables, dialogs |
+| `--sunken` | `#edf0f4` | table header, hover, avatars, inputs' disabled state |
+| `--line` | `#e2e6ec` | hairlines and dividers |
+| `--line-strong` | `#848ea0` | input borders, chart axes (3.3:1 on panels, 3.05:1 on the page) |
+| `--ink` | `#172033` | primary text (16.3:1) |
+| `--ink-2` | `#475467` | secondary text (7.7:1) |
+| `--ink-3` | `#5f6b7d` | hints, timestamps (5.0:1 on canvas) |
+| `--brand` | `#0b6e8c` | primary buttons, links, focus ring, selected nav (peacock; 5.8:1) |
+| `--brand-strong` | `#095a73` | hover/pressed, text on `--brand-soft` |
+| `--brand-soft` | `#e3f2f6` | selected rows and nav background |
+
+**Status** — the only colours that carry meaning. Each has a solid fill (pills, Monday-style), a
+soft fill with darker text (inline badges), and a chart mark.
+
+| Meaning | Used for | Solid (white text) | Soft / text | Chart |
+|---|---|---|---|---|
+| Not started | Todo | `#5b6678` | `#edf0f4` / `#475467` | `#8a94a6` |
+| Moving | In progress | `#2e62e8` | `#e7eefe` / `#1f4bc4` | `#2e62e8` |
+| Done | Completed, On track | `#13854a` | `#e3f5ea` / `#0e6b38` | `#1f9d57` |
+| Needs you now | Overdue, Blocked, Off track, over capacity, errors, Delete buttons, a plan's flags ("N need a look") | `#d4373d` | `#fdebec` / `#b4232a` | `#e5484d` |
+| Coming up | Due today or within 3 days, At risk | `#f0a20f` (dark text `#3d2a00`) | `#fdf2dc` / `#875400` | `#c98a00` (`--soon-chart`: `#f0a20f` is 1.9:1 on a sunken track) |
+
+Rules:
+- A status colour never appears without its label or icon (colour-blind readers, printouts).
+- Chart palettes are checked for colour-blind separation: Done/In progress/Todo and On track/At
+  risk/Off track both pass (worst adjacent ΔE 10.1, OKLab×100; target ≥ 8). Amber sits below 3:1 on
+  white, so amber marks always carry a visible label.
+- No gradients, no tinted shadows, no decorative colour.
+
+## Type
+
+- **IBM Plex Sans**, self-hosted, weights 400, 500 and 600. One family: its open forms and clear
+  figures read well in dense tables, and Plex has a matching Devanagari family if names in Hindi
+  ever need it.
+- Scale (px / line-height): 12/16 hints · 13/18 table and secondary · 14/20 body · 16/24 section
+  titles · 20/28 page titles · 28/32 attention and stat figures.
+- `font-variant-numeric: tabular-nums` in tables, counts and chart axes, so columns line up.
+- Sentence case everywhere. No all-caps labels, no letter-spaced eyebrows above headings.
+
+## Space, shape, motion
+
+- Spacing on a 4 px grid: 4, 8, 12, 16, 24, 32, 48.
+- Radius by role: 6 px controls, 10 px panels and dialogs, full round for pills and avatars.
+- Elevation: none on panels (a hairline instead); one overlay shadow for dialogs and menus.
+- Motion only answers an action (opening, expanding, saving): 150 ms ease-out. Nothing moves on
+  its own. `prefers-reduced-motion` turns transitions off.
+
+## Layout
+
+```
+┌──────────────┬───────────────────────────────────────────────────────┐
+│ ◆ TaskFlow   │ Home                                  [Search]  [+ New]│
+│              ├───────────────────────────────────────────────────────┤
+│ ⌂ Home       │ ATTENTION STRIP  3 overdue · 1 blocked · 7 due this week│
+│ ☑ My work    │ (counts in status colour, the tasks beneath)            │
+│ ▦ Projects   │                                                       │
+│ ☺ People     │ Totals: 6 projects  64 tasks  22 todo  18 in progress  │
+│              │                                                       │
+│ Projects     │ ┌ Projects ─────────────────┐ ┌ Workload this week ──┐ │
+│  Website     │ │ Website  ▓▓▓▓▓░|░ 62%  ⚠  │ │ Asha ▓▓▓▓░░ 32/40 h   │ │
+│  Mobile app  │ │ Mobile   ▓▓▓░░|░░ 40%  ✓  │ │ Ravi ▓▓▓▓▓▓▓ 46/40 h ! │ │
+│              │ └───────────────────────────┘ └──────────────────────┘ │
+│ Meera (admin)│                                                       │
+└──────────────┴───────────────────────────────────────────────────────┘
+```
+
+- **Sidebar** (240 px, collapses to icons under 1024 px, becomes a drawer under 720 px): Home
+  (admins), My work (employees), Projects, Tasks and People (admins), then the projects the person works on (hidden
+  in the icon-only sidebar, where names can't fit). Controls are `--control-height` (36 px) on
+  desktop and `--touch-target` (40 px) on phones; the phone bar is `--mobile-bar-height`.
+- **Content** is left-aligned on a 12-column grid, max width 1280 px. Page title row: title on the
+  left, the page's single primary action on the right.
+- **Phones (390 px)** are a supported layout: tables keep their key columns and scroll inside their
+  box; the board becomes one column per status, swiped.
+
+## Screens
+
+| Screen | Who | Leads with | Then |
+|---|---|---|---|
+| Home | admin | attention strip across all projects | the brief's totals; projects with health; workload and distribution across people |
+| My work | employee | their overdue, blocked, due today, next 7 days | groups: Overdue, Today, Next 7 days, Later (folded when there's something sooner), Recently done (folded); one-click status; flag blocked with a reason |
+| Projects | everyone | projects at risk first | name, pace bar, health, overdue count, deadline, manager |
+| Project · Overview | everyone (own tasks for employees) | health and pace (the summary above every tab) | completed over time (burnup), people on the project by status, due in the next 7 days |
+| Tasks | admin | whatever the link asked for | every task across projects, the same filters as a project plus Blocked only; where the dashboard's numbers lead |
+| Project · Tasks / Board | everyone | overdue first by default | table or board by status, the same filters |
+| People | admin | people over capacity this week | workload bar against capacity, status split, overdue |
+| Project · Plan with AI | admin | the two ways in, as tabs: From a scope, From a meeting | progress while it runs; then the draft by step, each task with person, reason, due date and flags; Create N tasks |
+
+### Plan with AI (built in T18 and T19)
+
+Only the selected tab's form shows; both are drawn here.
+
+```
+Website relaunch  ›  Plan with AI
+ [ From a scope ]  [ From a meeting ]
+
+ From a scope                         From a meeting
+ What should it deliver?              Upload a transcript (.txt .vtt .srt) or paste it
+ [                          ]         Meeting date [11 Jan 2027]
+ Steps  (•) AI decides the steps      The transcript (cut small talk or anything
+        ( ) I'll give the steps       private)  [                                   ]
+        [1 Design   ] [+ step]        Team  Everyone (7) ▾
+ Team   Everyone (7) ▾                [ Find the tasks ]
+ [ Draft the plan ]
+
+ Review
+ 9 tasks, ends Fri 22 Jan, 2 working days before the deadline         2 need a look
+ Design
+ [x] Landing page wireframes  Asha Rao ▾  Thu 14 Jan  6 h  Said in the meeting (12:04)
+     "Asha will do the wireframes by Thursday"
+ [x] Staging keys            Ravi Kumar ▾  Fri 15 Jan  2 h  ? One of 2 named Ravi: confirm
+ [ ] Fix the Safari login     Meera S ▾     Mon 18 Jan  3 h  ⚠ Looks like "Login fails on Safari"
+ [ Re-plan dates ]                                    [ Discard ]  [ Create 8 tasks ]
+```
+
+- The draft is grouped by step. Every field is editable in place; after changing a person or an
+  estimate the dates are marked as out of date until Re-plan dates, which keeps the people and dates
+  the admin set and saves the draft.
+- Flags carry an icon and words, never colour alone. A task left out by default (quote not found,
+  looks like an existing task) is unticked and says why on its row; their count sits by the heading
+  as "N need a look". When a name several people share was said, the row shows who the allocator
+  chose among them and asks the admin to confirm.
+- The transcript box says what happens to it before sending: timing lines are tidied and the
+  names of people in the app swapped for stand-ins; everything else goes as written.
+- From a meeting, as built: an Upload a transcript button (the file is read in the browser into
+  the box, where it can be edited; another kind of file, or one over 300,000 characters, is refused
+  with what to do instead), the transcript box with its note and character count, the meeting date
+  (today by default, never later), who can be assigned, and Find the tasks. A ready plan from a
+  meeting with nothing agreed says "No agreed tasks found in this meeting".
+- Built as drawn, with two changes: the two ways in are tabs in one panel (both forms stay
+  mounted, so a pasted transcript survives a look at the other tab), and a task's description,
+  job role and priority sit behind its
+  Details toggle, so a row stays one line on a laptop. On a phone a row stacks: title, then
+  person, then date and hours. The actions bar sticks to the bottom of the window.
+- Flags use the warning icon in `--attention-text` with the message in `--ink-2`, so a draft full
+  of notes doesn't read as an alarm; "N need a look" sits by the heading. The reason line is
+  hidden when a flag already says the same thing.
+- Order and the deadline (M6.1): a task that waits for others says "Waits for: A and B" (or "A, B and
+  4 more") in the reason line's style. A ticked task dated after the project deadline shows "Due
+  after the deadline (Fri 22 Jan)" as a flag, worked out from the row as it is edited, and counts
+  toward "N need a look"; after an edit that affects dates the summary line is worked out from the
+  rows too, until Re-plan dates.
+- Notices: `.banner-done` (`--done-text` on `--done-soft`) after Create, `.banner-info`
+  (`--brand-strong` on `--brand-soft`) on the project page while a plan is drafting or waiting.
+- A quote shows under its task in the secondary text style with its time, so the admin can check it
+  without opening the transcript.
+- While it runs: progress ("Reading part 2 of 5") and a note that the admin can leave the page; the
+  project page then shows "Plan ready to review". Failed: the reason in a sentence and Try again (the same plan, queued again with its stored text);
+  once the text has been deleted (after 7 days), Start a new plan instead.
+  Nothing found: "No agreed tasks found in this meeting" with Discard. No AI key: AI planning is off,
+  with a link to adding tasks by hand.
+
+### Invites by email (T20)
+
+- With email on, Add person and New invite (for someone who hasn't set a password) end in a short
+  dialog: "Invite on its way to asha@example.com. The link in it works once and expires 72 hours
+  after it's sent." (the hours from the answer's `link_hours`) with Done and Copy a link instead,
+  which shows the link dialog of today with one more line: "The emailed link no longer works."
+  With email off, and always for Reset link, the link dialog as now.
+- On the People list a person who hasn't set a password shows their invite email under their name
+  in the secondary text style: "Invite queued", "Invite emailed 25 Dec, 17:40", or, in
+  `--attention-text` with the warning icon, "Invite email failed: <reason>" next to New invite.
+  Nothing when there is no email (email off, or a link was copied instead). Words and an icon,
+  never colour alone.
+
+### Emails (T20–T21)
+
+One column, at most 600 px, system fonts, the brand colour only on links and the one button (inline
+styles with hex values copied from the tokens: mail clients don't read CSS variables, and the
+templates are outside the tokens check). Every email has a plain-text part that reads the same. The
+subject says what to do or what changed ("2 tasks due by Friday", "Blocked: Fix the Safari login");
+the first line says why the person is getting it; each task is one line (title, project, due date,
+and for an escalation who has it and since when it hasn't moved); the footer says why they get it
+("You get this because tasks in Website relaunch are assigned to you" / "because you manage
+Website relaunch"). No tracking pixels, no images, no marketing.
+
+## Components
+
+Built in `frontend/src/components/ui/`, styled only with tokens.
+
+- **StatusPill**: solid pill with label. For people allowed to change it, the pill is a button that
+  opens the other statuses as pills beneath it (`StatusMenu`; arrow keys go between them, Enter picks,
+  Escape closes). Not a native select: Chrome on Windows saves a select's value on the first arrow key.
+- **HealthBadge**: icon + label (On track ✓, At risk ⚠, Off track ✕), soft fill. A paused or
+  completed project shows "Paused" (pause icon) or "Completed" (check icon) in its place, neutral
+  (`--sunken` fill, `--ink-2` text): on hold is a state, not an alarm (M7).
+- **PriorityIcon**: three bars, filled by priority; label on hover and for screen readers.
+- **PaceBar**: the signature component. A progress fill with a marker for how much of the project's
+  time has passed; the gap between them is the health story. Fill colour follows health, and is
+  neutral grey (`--ink-3`) while the project is paused or completed (M7).
+- **AttentionStrip**: the loud row on home screens; each count is a button that narrows the page to
+  the tasks behind it (kept in the URL). A count above zero takes its meaning's soft fill: red for
+  overdue and blocked, amber for due today. Counts that are only information (the next 7 days) stay
+  neutral, and zero is always quiet.
+- **DueDate**: red with an icon when late ("2 days late" where there's room), amber with a clock from
+  today to 3 days out ("Today", "Tomorrow"), plain otherwise, once done, or while its project is
+  paused or completed. Days come from the server.
+- **On hold** (M7): a paused or completed project's page opens with a neutral banner saying what
+  that means; its tasks carry a small neutral "Paused" or "Project completed" label where an
+  employee would otherwise change them. Pause and Complete confirm in a Dialog that says what will
+  happen; Resume and Reopen act at once and a notice says what changed.
+- **Blocked pill**: solid red with a no-entry icon wherever a blocked task appears; the reason is
+  read out with it and shown in full on My work and in the task.
+- **StatTile**: number + label, a link; no icons-in-circles, no gradient.
+- **DataTable**: sticky header on `--sunken`, hairline rows, tabular figures, row hover, key columns
+  kept on phones.
+- **Board**: columns by status with a count, on sunken lanes; cards show title, the Blocked pill,
+  assignee initials, priority and due date; a "Move" button opens the other statuses as pills
+  (arrow keys go between them, Escape closes); focus follows the card to its new column, or stays
+  on the old one if a filter hides the new one, and the move is announced once saved. On phones the
+  columns swipe, one at a time.
+- **Avatar**: initials on `--sunken` (neutral, so people don't compete with status colours).
+- **Dialog** (native `<dialog>`), **Tabs**, **SegmentedControl**, **EmptyState**, **Skeleton**
+  (loading placeholders that match the final layout), **ErrorBanner**.
+- **Charts** (hand-built: HTML bars, an SVG line chart): StatusBar (one stacked bar, counts on the
+  segments, each segment a link except on phones, where a segment can be narrower than a finger and
+  the row's name link and "Show as table" are the doors; segments have no minimum width, so lengths
+  stay honest), workload (per person, this week's hours against capacity, using
+  CapacityBar), tasks by person (a StatusBar per person, lengths comparable), Burnup (completed
+  estimate hours vs total scope, by day, with the runway to the deadline). Hours and task counts
+  are never mixed on one bar: workload is in hours, the split across people in tasks.
+
+## Charts
+
+- Pick the form by the job: a single number is a stat tile; part of a whole is one stacked bar;
+  per person is horizontal bars; over time is a line. No pies with more than three parts, no 3D,
+  never two y-axes.
+- Status colours as above, in a fixed order (Done, In progress, Todo). Stacked bars use the solid
+  fills (they carry white counts) and the burnup the solid lines; the colour-blind check on those
+  three passes (worst pair 18.3 ΔE for deuteranopia; 5.9 for the rare tritanopia, Todo against In
+  progress, so every segment also carries its count, a 2 px gap and the legend). Todo is deliberately
+  neutral (not started), so the check flags its low chroma by design; a segment's count is written
+  on it (a count too narrow to read is hidden; the hover title, the bar's label and "Show as table"
+  keep it); a legend whenever there are two or more series.
+- 2 px surface gap between stacked segments; 4 px rounded data ends; gridlines in `--line`.
+- Hover shows a tooltip; clicking a mark opens its tasks; every chart has a "Show as table" toggle.
+
+## Accessibility floor
+
+- WCAG AA contrast, checked from `tokens.css` by `scripts/check_contrast.py` in `verify.py`.
+- Everything works with the keyboard; focus is a 2 px `--brand` ring with a 2 px offset.
+- Touch targets at least 40 px on phones; nothing scrolls sideways at 390 px.
+- Status is never colour alone; charts have a table view; reduced motion respected.
+
+## Words
+
+Sentence case; plain verbs; a button says what happens ("Add task", not "Submit"); the same action
+keeps its name through a flow; errors say what happened and what to do; empty states say what to
+do first. No internal jargon (milestone names, "escalation") in the UI.
+
+## Dependencies
+
+| Package | Why |
+|---|---|
+| `@fontsource/ibm-plex-sans` | self-hosted font files: the lab VM may not reach Google Fonts, and no third-party request per page |
+| `lucide-react` | consistent, accessible icons; only the icons used are bundled |
+
+No CSS framework, component library or chart library: tokens plus about twenty small components are
+less code to explain than a framework's configuration, and the charts are small enough to draw.
+
+## Not in v1
+
+Dark mode (the tokens are ready for it), drag-and-drop on the board, custom dashboards, timeline
+(Gantt) view, an email log screen and per-person email settings (Later in `docs/BACKLOG.md`).
+
+## How new screens are made
+
+1. The frontend agent sketches a new layout (wireframe or a screenshot of a rough build) and the
+   owner signs it off before it's polished.
+2. It builds with tokens only, covers loading, empty, error, long text and one/many states.
+3. It screenshots every changed screen at 1280 × 800 and 390 × 800 (`e2e/shots.mjs`) and reviews
+   them against the checklist in `.claude/skills/taskflow-ui/review-checklist.md`.
+4. The reviewer and tester look at the same screenshots before APPROVE and PASS.
+
+## Sources
+
+Design research, December 2026:
+- Monday community requests on status colours and rainbow dashboards (community.monday.com).
+- Linear: dashboards best practices, Insights (bars segmented by status per assignee), project
+  progress graphs (linear.app/now/dashboards-best-practices, linear.app/docs/insights).
+- Notion: projects and tasks views (notion.com/help/guides/getting-started-with-projects-and-tasks).
+- Asana: project dashboards and reporting (asana.com/resources/dashboards, asana.com/product/reporting).
+- Chart method and colour checks: Anthropic's data-visualization guidance (status palettes,
+  colour-blind separation, chart anatomy).

@@ -1,0 +1,1557 @@
+# TaskFlow API reference
+
+Generated from the app's own OpenAPI description by `python -m app.cli export-api` (in `backend/`);
+don't edit it by hand. A running server shows the same description interactively at `/docs`
+(Swagger UI) and `/redoc`. [`docs/api/openapi.json`](api/openapi.json) is the raw file: Postman
+imports it (Import, then the file) as a ready collection.
+
+Projects, tasks, people, AI planning and deadline follow-up.
+
+**Signing in.** `POST /api/auth/login` sets an httpOnly session cookie (12 hours); send it with
+every other request. Each operation says who may call it:
+
+| Access | Who |
+|---|---|
+| public | anyone |
+| signed in | any signed-in person; employees see and change only their own tasks and projects |
+| admin | admins only; anyone else gets 403 |
+
+**Errors.** Every error has one shape, whatever its status: `{"error": {"code", "message",
+"details", "request_id"}}` (see [ErrorResponse](#errorresponse)). `details` lists the fields
+that failed validation (422); `request_id` matches the `X-Request-ID` header and the server's log.
+
+## Contents
+
+- [health](#health): 1 endpoint
+- [auth](#auth): 4 endpoints
+- [people](#people): 5 endpoints
+- [projects](#projects): 10 endpoints
+- [tasks](#tasks): 6 endpoints
+- [me](#me): 1 endpoint
+- [dashboard](#dashboard): 1 endpoint
+- [ai plans](#ai-plans): 7 endpoints
+- [Schemas](#schemas)
+
+## health
+
+### `GET /api/health`
+
+**Health check (includes a database ping)** · **Access:** public
+
+Return ok when the API is up and the database answers.
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | object of string |
+
+## auth
+
+### `POST /api/auth/login`
+
+**Sign in** · **Access:** public
+
+Check the credentials and start a session.
+
+Body (application/json, [LoginRequest](#loginrequest)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `email` | email | yes |  |
+| `password` | string | yes | 1–200 characters |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [UserRead](#userread) |
+| 401 | Wrong email or password | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/auth/logout`
+
+**Sign out** · **Access:** signed in
+
+End the session by clearing the cookie.
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/auth/me`
+
+**The signed-in user** · **Access:** signed in
+
+Who is signed in; the frontend calls this on load.
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [UserRead](#userread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/auth/set-password`
+
+**Set a password from an invite or reset link** · **Access:** public
+
+Use the link once, set the password and sign the person in (one step fewer for them).
+
+Body (application/json, [SetPasswordRequest](#setpasswordrequest)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `token` | string | yes | 16–200 characters |
+| `password` | string | yes | 10–200 characters |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [UserRead](#userread) |
+| 400 | The link is invalid, used or expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+## people
+
+### `GET /api/users`
+
+**People** · **Access:** admin
+
+Everyone, with open tasks, open estimated hours and overdue tasks.
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `limit` | integer | no | 1–100; default `50`; Page size, 1–100 |
+| `offset` | integer | no | at least 0; default `0`; How many items to skip |
+| `q` | string or null | no | at most 100 characters; Name or email |
+| `role` | [Role](#role) or null | no |  |
+| `include_inactive` | boolean | no | default `false` |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_UserWithWorkload_](#page_userwithworkload_) |
+| 401 | Not signed in | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/users`
+
+**Add a person** · **Access:** admin
+
+Create the account. Their invite is emailed (`delivery: email`), or with email off the one-time link they use to set a password is returned to copy (`delivery: link`).
+
+Body (application/json, [UserCreate](#usercreate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes | 1–100 characters |
+| `email` | email | yes |  |
+| `role` | [Role](#role) | no | default `"employee"` |
+| `job_role` | string or null | no | 1–80 characters |
+| `weekly_capacity_hours` | integer | no | 1–60; default `40` |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 201 | Successful Response | [InviteRead](#inviteread) |
+| 401 | Not signed in | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 409 | Email already used | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/users/{user_id}`
+
+**One person** · **Access:** admin
+
+One person with their workload.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `user_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [UserWithWorkload](#userwithworkload) |
+| 401 | Not signed in | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such person | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `PATCH /api/users/{user_id}`
+
+**Edit, change role or deactivate** · **Access:** admin
+
+Partial update. Deactivating someone unassigns their unfinished tasks.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `user_id` | integer | yes | Record id |
+
+Body (application/json, [UserUpdate](#userupdate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string or null | no | 1–100 characters |
+| `email` | email or null | no |  |
+| `role` | [Role](#role) or null | no |  |
+| `job_role` | string or null | no | 1–80 characters |
+| `weekly_capacity_hours` | integer or null | no | 1–60 |
+| `is_active` | boolean or null | no |  |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [UserRead](#userread) |
+| 401 | Not signed in | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such person | [ErrorResponse](#errorresponse) |
+| 409 | Email used, or a change to your own account that isn't allowed | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/users/{user_id}/invite`
+
+**New invite or reset link** · **Access:** admin
+
+A lost invite (emailed again, or a link to copy) or a forgotten password (always a link to copy); the previous link stops working.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `user_id` | integer | yes | Record id |
+
+Body (application/json, [InviteRequest](#inviterequest) or null):
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [InviteRead](#inviteread) |
+| 401 | Not signed in | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such person | [ErrorResponse](#errorresponse) |
+| 409 | The person is deactivated | [ErrorResponse](#errorresponse) |
+| 422 | Email asked for where it can't be used | [ErrorResponse](#errorresponse) |
+
+## projects
+
+### `GET /api/projects`
+
+**Projects** · **Access:** signed in
+
+Newest first, with task counts and progress. Employees see projects they have tasks in.
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `limit` | integer | no | 1–100; default `50`; Page size, 1–100 |
+| `offset` | integer | no | at least 0; default `0`; How many items to skip |
+| `q` | string or null | no | at most 120 characters; Part of the name |
+| `status` | [ProjectStatus](#projectstatus) or null | no |  |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_ProjectRead_](#page_projectread_) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/projects`
+
+**Create a project** · **Access:** admin
+
+The creating admin manages it unless another active admin is named.
+
+Body (application/json, [ProjectCreate](#projectcreate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes | 1–120 characters |
+| `description` | string or null | no | at most 2000 characters |
+| `start_date` | date | yes |  |
+| `deadline` | date | yes |  |
+| `manager_id` | integer or null | no |  |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 201 | Successful Response | [ProjectRead](#projectread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 409 | Name already used | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/projects/{project_id}`
+
+**One project** · **Access:** signed in
+
+Details with task counts and progress.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [ProjectRead](#projectread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `PATCH /api/projects/{project_id}`
+
+**Edit a project** · **Access:** admin
+
+Partial update of name, description, dates or manager.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Body (application/json, [ProjectUpdate](#projectupdate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string or null | no | 1–120 characters |
+| `description` | string or null | no | at most 2000 characters |
+| `start_date` | date or null | no |  |
+| `deadline` | date or null | no |  |
+| `manager_id` | integer or null | no |  |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [ProjectRead](#projectread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | Name already used | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `DELETE /api/projects/{project_id}`
+
+**Delete a project and its tasks** · **Access:** admin
+
+Deletes its tasks and AI plans too; the UI confirms with the task count first.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/projects/{project_id}/overview`
+
+**Project overview** · **Access:** signed in
+
+Health, people by status, completed work over time (burnup) and what's due this week. Employees see the same view of their own tasks.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [ProjectOverview](#projectoverview) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/projects/{project_id}/pause`
+
+**Pause a project** · **Access:** admin
+
+Planning or active becomes paused: its tasks freeze for employees, nothing in it counts as late or as this week's work, and no emails go out about it.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [ProjectRead](#projectread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | Not allowed from its current state | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/projects/{project_id}/resume`
+
+**Resume a paused project** · **Access:** admin
+
+Paused becomes active. Open due dates and the deadline move later by the working days it was paused (from the day it was paused up to, not including, today).
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [ProjectResumed](#projectresumed) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | Not allowed from its current state | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/projects/{project_id}/complete`
+
+**Complete a project** · **Access:** admin
+
+Planning, active or paused becomes completed. Open tasks stay as they are; it can be reopened.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [ProjectRead](#projectread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | Not allowed from its current state | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/projects/{project_id}/reopen`
+
+**Reopen a completed project** · **Access:** admin
+
+Completed becomes active.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [ProjectRead](#projectread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | Not allowed from its current state | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+## tasks
+
+### `GET /api/projects/{project_id}/tasks`
+
+**A project's tasks** · **Access:** signed in
+
+404 for a missing project; an empty page for a project with no tasks.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `status` | list of [TaskStatus](#taskstatus) | no | Repeat for several |
+| `assignee_id` | integer or null | no |  |
+| `unassigned` | boolean | no | default `false` |
+| `q` | string or null | no | at most 100 characters; Words to find in the title or description |
+| `overdue` | boolean | no | default `false` |
+| `blocked` | boolean | no | default `false`; Only open tasks flagged as blocked |
+| `ongoing` | boolean | no | default `false`; Only tasks of projects that are neither paused nor completed |
+| `due_by` | date or null | no | Only tasks due on or before this date (undated ones excluded) |
+| `sort` | [TaskSort](#tasksort) | no | default `"created_at"` |
+| `order` | [SortOrder](#sortorder) or null | no |  |
+| `limit` | integer | no | 1–100; default `50` |
+| `offset` | integer | no | at least 0; default `0` |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_TaskRead_](#page_taskread_) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/projects/{project_id}/tasks`
+
+**Add a task to a project** · **Access:** admin
+
+The assignee, if given, must be an active employee.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Body (application/json, [TaskCreate](#taskcreate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string | yes | 1–200 characters |
+| `description` | string or null | no | at most 5000 characters |
+| `job_role` | string or null | no | 1–80 characters |
+| `assignee_id` | integer or null | no |  |
+| `status` | [TaskStatus](#taskstatus) | no | default `"todo"` |
+| `priority` | [TaskPriority](#taskpriority) | no | default `"medium"` |
+| `estimate_hours` | number | no | 0.5–80; in steps of 0.5; default `4`; Estimated hours, 0.5 to 80 |
+| `due_date` | date or null | no |  |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 201 | Successful Response | [TaskRead](#taskread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/tasks`
+
+**Tasks across projects** · **Access:** signed in
+
+Every task for admins (filter with `project_id`); an employee's own tasks for employees.
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `status` | list of [TaskStatus](#taskstatus) | no | Repeat for several |
+| `assignee_id` | integer or null | no |  |
+| `unassigned` | boolean | no | default `false` |
+| `q` | string or null | no | at most 100 characters; Words to find in the title or description |
+| `overdue` | boolean | no | default `false` |
+| `blocked` | boolean | no | default `false`; Only open tasks flagged as blocked |
+| `ongoing` | boolean | no | default `false`; Only tasks of projects that are neither paused nor completed |
+| `due_by` | date or null | no | Only tasks due on or before this date (undated ones excluded) |
+| `sort` | [TaskSort](#tasksort) | no | default `"created_at"` |
+| `order` | [SortOrder](#sortorder) or null | no |  |
+| `limit` | integer | no | 1–100; default `50` |
+| `offset` | integer | no | at least 0; default `0` |
+| `project_id` | integer or null | no |  |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_TaskRead_](#page_taskread_) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/tasks/{task_id}`
+
+**One task** · **Access:** signed in
+
+Admins see any task; employees see their own.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `task_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [TaskRead](#taskread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `PATCH /api/tasks/{task_id}`
+
+**Edit a task or change its status** · **Access:** signed in
+
+Completing a task records when; reopening clears it.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `task_id` | integer | yes | Record id |
+
+Body (application/json, [TaskUpdate](#taskupdate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string or null | no | 1–200 characters |
+| `description` | string or null | no | at most 5000 characters |
+| `job_role` | string or null | no | 1–80 characters |
+| `assignee_id` | integer or null | no |  |
+| `status` | [TaskStatus](#taskstatus) or null | no |  |
+| `priority` | [TaskPriority](#taskpriority) or null | no |  |
+| `estimate_hours` | number or null | no | 0.5–80; in steps of 0.5 |
+| `due_date` | date or null | no |  |
+| `blocked_reason` | string or null | no | 1–200 characters |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [TaskRead](#taskread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Employees may only change the status | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `DELETE /api/tasks/{task_id}`
+
+**Delete a task** · **Access:** admin
+
+Remove one task.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `task_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+## me
+
+### `GET /api/me/summary`
+
+**My work** · **Access:** signed in
+
+Your tasks across projects: overdue, due today, the next 7 days, later, recently done.
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [MyWorkSummary](#myworksummary) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+## dashboard
+
+### `GET /api/dashboard`
+
+**Admin dashboard** · **Access:** admin
+
+The brief's totals and the distribution of tasks across people, plus what needs attention, projects by health and this week's workload.
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Dashboard](#dashboard) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+## ai plans
+
+### `POST /api/projects/{project_id}/plans`
+
+**Ask for a plan** · **Access:** admin
+
+Queue a plan from a scope (the AI decides the steps, or the admin gives them) or from a meeting transcript. One open plan per project.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Body (application/json, [PlanCreate](#plancreate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `source` | [PlanSource](#plansource) | yes |  |
+| `text` | string | yes | at least 1 characters |
+| `steps` | list of string or null | no | at most 12 items |
+| `meeting_date` | date or null | no |  |
+| `team_ids` | list of integer or null | no | at most 500 items; at least 1 items |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 202 | Successful Response | [PlanRead](#planread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such plan or project | [ErrorResponse](#errorresponse) |
+| 409 | The project has a plan in progress (its id in details), or is paused or completed | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input, or a rule it breaks | [ErrorResponse](#errorresponse) |
+| 503 | AI planning isn't set up (no key) | [ErrorResponse](#errorresponse) |
+
+### `GET /api/projects/{project_id}/plans`
+
+**A project's plans** · **Access:** admin
+
+Newest first: the screen looks for one queued, running or ready.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | list of [PlanRead](#planread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such plan or project | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/plans/{plan_id}`
+
+**One plan** · **Access:** admin
+
+Status, progress and, once ready, the draft: steps, tasks with person, due date, reason and flags, and how far past the deadline it runs.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `plan_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [PlanRead](#planread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such plan or project | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `DELETE /api/plans/{plan_id}`
+
+**Discard a plan** · **Access:** admin
+
+Discard a plan and its text (not once its tasks were created).
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `plan_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such plan or project | [ErrorResponse](#errorresponse) |
+| 409 | Not in a state that allows this | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/plans/{plan_id}/allocate`
+
+**Re-plan dates** · **Access:** admin
+
+Save the admin's edits and place the draft again on the project and team as they are now. People and dates the admin changed are kept.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `plan_id` | integer | yes | Record id |
+
+Body (application/json, [DraftEdits](#draftedits)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `tasks` | list of [DraftTaskEdit](#drafttaskedit) | yes | at most 40 items |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [PlanRead](#planread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such plan or project | [ErrorResponse](#errorresponse) |
+| 409 | Not in a state that allows this | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input, or a rule it breaks | [ErrorResponse](#errorresponse) |
+
+### `POST /api/plans/{plan_id}/apply`
+
+**Create the tasks** · **Access:** admin
+
+Create the ticked tasks as edited, all or none. The plan's text is deleted.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `plan_id` | integer | yes | Record id |
+
+Body (application/json, [DraftEdits](#draftedits)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `tasks` | list of [DraftTaskEdit](#drafttaskedit) | yes | at most 40 items |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 201 | Successful Response | [PlanApplied](#planapplied) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such plan or project | [ErrorResponse](#errorresponse) |
+| 409 | Not in a state that allows this | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input, or a rule it breaks | [ErrorResponse](#errorresponse) |
+
+### `POST /api/plans/{plan_id}/retry`
+
+**Try again** · **Access:** admin
+
+Queue a failed plan again with its stored text.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `plan_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 202 | Successful Response | [PlanRead](#planread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such plan or project | [ErrorResponse](#errorresponse) |
+| 409 | Not in a state that allows this | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+| 503 | No key | [ErrorResponse](#errorresponse) |
+
+## Schemas
+
+### Attention
+
+What needs an admin now, across every project.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `overdue` | integer | yes | Open tasks past their due date |
+| `blocked` | integer | yes | Open tasks their assignee has flagged as blocked |
+| `unassigned` | integer | yes | Open tasks with nobody on them |
+| `over_capacity` | integer | yes | People with more hours due this week than they have |
+
+### BurnupPoint
+
+One day: the hours of work on the project so far, and the hours done.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `date` | date | yes |  |
+| `scope_hours` | number | yes | Estimates of the tasks created by the end of the day |
+| `completed_hours` | number | yes | Estimates of the tasks completed by then |
+
+### Dashboard
+
+Everything on the admin's Home, worked out with a handful of grouped queries.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `today` | date | yes |  |
+| `totals` | [Totals](#totals) | yes |  |
+| `attention` | [Attention](#attention) | yes |  |
+| `projects` | list of [ProjectHealthRow](#projecthealthrow) | yes | The first 50 projects not completed: off track first, then at risk, then on track (all of them are sorted, then cut) |
+| `projects_total` | integer | yes | How many projects are not completed, in all |
+| `people` | list of [PersonLoad](#personload) | yes | Active employees, most loaded against their capacity first; then anyone else who holds tasks (deactivated, or now an admin), so every task is in a row |
+| `unassigned` | [StatusCounts](#statuscounts) | yes | Tasks with nobody on them, by status |
+
+### DraftEdits
+
+Every task of the draft, edited: for Re-plan dates and for Create tasks.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `tasks` | list of [DraftTaskEdit](#drafttaskedit) | yes | at most 40 items |
+
+### DraftFlag
+
+Something on a task or step for the admin to look at.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `code` | string | yes |  |
+| `message` | string | yes |  |
+| `task_id` | integer or null | no |  |
+
+### DraftStep
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `flags` | list of [DraftFlag](#draftflag) | no | default `[]` |
+
+### DraftTask
+
+A drafted task as the review shows it. Sources say where the person and date came from: `allocator`, `admin` (edited on the review) or `meeting` (said in it).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `step` | integer | yes |  |
+| `title` | string | yes |  |
+| `description` | string | yes |  |
+| `job_role` | string | yes |  |
+| `estimate_hours` | number | yes |  |
+| `priority` | [TaskPriority](#taskpriority) | yes |  |
+| `include` | boolean | yes |  |
+| `flags` | list of [DraftFlag](#draftflag) | no | default `[]` |
+| `assignee_id` | integer or null | no |  |
+| `assignee_source` | string or null | no |  |
+| `due_date` | date or null | no |  |
+| `due_source` | string or null | no |  |
+| `reason` | string or null | no |  |
+| `quote` | string or null | no |  |
+| `quote_time` | string or null | no |  |
+| `candidates` | list of integer or null | no |  |
+| `after` | list of integer | no | default `[]` |
+
+### DraftTaskEdit
+
+One task as the admin left it on the review, in the draft's order.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string | yes | 1–200 characters |
+| `description` | string | no | at most 5000 characters; default `""` |
+| `job_role` | string | yes | 1–80 characters |
+| `estimate_hours` | number | yes | 0.5–80; in steps of 0.5; Estimated hours, 0.5 to 80 |
+| `priority` | [TaskPriority](#taskpriority) | yes |  |
+| `include` | boolean | yes |  |
+| `assignee_id` | integer or null | no |  |
+| `due_date` | date or null | no |  |
+
+### ErrorBody
+
+What went wrong, in words a person can read, and how to quote it to support.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `code` | string | yes |  |
+| `message` | string | yes |  |
+| `details` | any | no |  |
+| `request_id` | string or null | no |  |
+
+### ErrorResponse
+
+`{"error": {...}}`: the one shape of every 4xx and 5xx answer.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `error` | [ErrorBody](#errorbody) | yes |  |
+
+### Health
+
+How a project is doing: progress against time elapsed. Worked out when read, not stored.
+
+One of: `on_track`, `at_risk`, `off_track`.
+
+### InviteEmailRead
+
+A pending person's newest invite email: waiting, sent, or failed and why.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `status` | one of `queued`, `sent`, `failed` | yes |  |
+| `at` | date-time | yes | When it was queued, sent or given up on |
+| `error` | string or null | yes | The mail server's reply or the reason, if it failed |
+
+### InviteRead
+
+How the person gets their one-time set-password link: in an email on its way (`email`), or a link to copy and send them (`link`).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `user` | [UserRead](#userread) | yes |  |
+| `delivery` | one of `email`, `link` | yes |  |
+| `invite_url` | string or null | yes | The link to copy; null when it is emailed |
+| `expires_at` | date-time or null | yes | When the copied link expires; null when emailed |
+| `link_hours` | integer | yes | How long a link works after it is made |
+
+### InviteRequest
+
+How to get the person their set-password link.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `send` | one of `email`, `link` or null | no | email (only for someone without a password, with email on) or a link to copy; left out: email when it can, else a link |
+
+### LoginRequest
+
+Email and password. Any password length is accepted here: the check is the hash.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `email` | email | yes |  |
+| `password` | string | yes | 1–200 characters |
+
+### MyWorkCounts
+
+The numbers on the attention strip.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `overdue` | integer | yes |  |
+| `due_today` | integer | yes |  |
+| `due_next_7_days` | integer | yes | Due tomorrow through a week from today |
+| `blocked` | integer | yes | Open tasks flagged as blocked, whatever their due date |
+
+### MyWorkGroups
+
+Every open task is in exactly one of overdue, today, next 7 days, later and on hold.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `overdue` | [TaskGroup](#taskgroup) | yes | Most overdue first, then highest priority |
+| `today` | [TaskGroup](#taskgroup) | yes | Highest priority first |
+| `next_7_days` | [TaskGroup](#taskgroup) | yes | Soonest first, then highest priority |
+| `later` | [TaskGroup](#taskgroup) | yes | Soonest first; tasks with no due date last |
+| `on_hold` | [TaskGroup](#taskgroup) | yes | Open tasks of paused or completed projects, soonest due first; not counted |
+| `recently_done` | [TaskGroup](#taskgroup) | yes | Completed in the last 7 days, newest first |
+
+### MyWorkSummary
+
+What needs the signed-in person, across every project they work on.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `today` | date | yes | The team's today, which the groups are based on |
+| `counts` | [MyWorkCounts](#myworkcounts) | yes |  |
+| `groups` | [MyWorkGroups](#myworkgroups) | yes |  |
+
+### OverviewPerson
+
+Someone with tasks on the project.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `todo` | integer | yes |  |
+| `in_progress` | integer | yes |  |
+| `completed` | integer | yes |  |
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `overdue` | integer | yes |  |
+
+### Page_ProjectRead_
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | list of [ProjectRead](#projectread) | yes |  |
+| `total` | integer | yes |  |
+| `limit` | integer | yes |  |
+| `offset` | integer | yes |  |
+
+### Page_TaskRead_
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | list of [TaskRead](#taskread) | yes |  |
+| `total` | integer | yes |  |
+| `limit` | integer | yes |  |
+| `offset` | integer | yes |  |
+
+### Page_UserWithWorkload_
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | list of [UserWithWorkload](#userwithworkload) | yes |  |
+| `total` | integer | yes |  |
+| `limit` | integer | yes |  |
+| `offset` | integer | yes |  |
+
+### PersonLoad
+
+One person: this week's hours against capacity, and their tasks by status.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `todo` | integer | yes |  |
+| `in_progress` | integer | yes |  |
+| `completed` | integer | yes |  |
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `job_role` | string or null | yes |  |
+| `is_active` | boolean | yes |  |
+| `is_employee` | boolean | yes | False for an admin who held tasks before |
+| `weekly_capacity_hours` | integer | yes |  |
+| `week_hours` | number | yes | Open work due by a week from today, overdue included |
+| `overdue` | integer | yes |  |
+
+### PersonRef
+
+Just enough of a person to show their name.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+
+### PlanApplied
+
+What Create tasks made.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `created` | integer | yes |  |
+| `task_ids` | list of integer | yes |  |
+
+### PlanCall
+
+One model call's cost: counts only.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `model` | string or null | no |  |
+| `seconds` | number or null | no |  |
+| `prompt_tokens` | integer or null | no |  |
+| `answer_tokens` | integer or null | no |  |
+| `finish_reason` | string or null | no |  |
+| `usable` | boolean or null | no |  |
+
+### PlanCreate
+
+Ask for a plan: from a scope (`scope`: the AI decides the steps; `steps`: the admin gives them) or from a meeting transcript (`transcript`). Each rule names its own field.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `source` | [PlanSource](#plansource) | yes |  |
+| `text` | string | yes | at least 1 characters |
+| `steps` | list of string or null | no | at most 12 items |
+| `meeting_date` | date or null | no |  |
+| `team_ids` | list of integer or null | no | at most 500 items; at least 1 items |
+
+### PlanDraft
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `steps` | list of [DraftStep](#draftstep) | yes |  |
+| `tasks` | list of [DraftTask](#drafttask) | yes |  |
+| `notes` | list of string | no | default `[]` |
+| `first_day` | date or null | no |  |
+| `ends_on` | date or null | no |  |
+| `overrun_working_days` | integer | no | default `0` |
+
+### PlanError
+
+Why a plan failed; the screen shows a sentence for each (`app/ai/plan_errors.py`).
+
+One of: `invalid_answer`, `ai_quota`, `ai_unavailable`, `worker_restarted`, `internal_error`.
+
+### PlanRead
+
+A plan request and, once ready, its draft. The scope or transcript itself is never sent back; `has_text` says whether Try again can reuse it.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `project_id` | integer | yes |  |
+| `status` | [PlanStatus](#planstatus) | yes |  |
+| `source` | [PlanSource](#plansource) | yes |  |
+| `steps` | list of string or null | yes |  |
+| `team_ids` | list of integer or null | yes |  |
+| `meeting_date` | date or null | yes |  |
+| `parts_done` | integer | yes |  |
+| `parts_total` | integer | yes |  |
+| `model` | string or null | yes |  |
+| `error` | [PlanError](#planerror) or null | yes |  |
+| `error_message` | string or null | yes |  |
+| `has_text` | boolean | yes |  |
+| `draft` | [PlanDraft](#plandraft) or null | yes |  |
+| `calls` | list of [PlanCall](#plancall) | yes |  |
+| `created_at` | date-time | yes |  |
+| `started_at` | date-time or null | yes |  |
+| `finished_at` | date-time or null | yes |  |
+
+### PlanSource
+
+The three ways into AI planning.
+
+One of: `scope`, `steps`, `transcript`.
+
+### PlanStatus
+
+Lifecycle of an AI plan request in the worker queue.
+
+One of: `queued`, `running`, `ready`, `failed`, `applied`.
+
+### ProjectCreate
+
+A new project. The manager defaults to the admin creating it.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes | 1–120 characters |
+| `description` | string or null | no | at most 2000 characters |
+| `start_date` | date | yes |  |
+| `deadline` | date | yes |  |
+| `manager_id` | integer or null | no |  |
+
+### ProjectHealthRow
+
+A project as the dashboard lists it: how it's doing and what's open.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `status` | [ProjectStatus](#projectstatus) | yes |  |
+| `deadline` | date | yes |  |
+| `health` | [Health](#health) | yes |  |
+| `progress_percent` | integer | yes |  |
+| `time_elapsed_percent` | integer | yes |  |
+| `open_tasks` | integer | yes |  |
+| `overdue` | integer | yes |  |
+
+### ProjectOverview
+
+A project's own dashboard. Employees get the same view of just their own tasks.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `project` | [ProjectRead](#projectread) | yes |  |
+| `people` | list of [OverviewPerson](#overviewperson) | yes | By name |
+| `unassigned` | [StatusCounts](#statuscounts) | yes |  |
+| `burnup` | list of [BurnupPoint](#burnuppoint) | yes | One point per day from the start to today; empty before the start |
+| `due_soon` | list of [TaskRead](#taskread) | yes | Open tasks due today to a week out, at most 10 |
+| `due_soon_total` | integer | yes | How many tasks are due in that time, in all |
+
+### ProjectRead
+
+A project with its manager and task counts.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `description` | string or null | yes |  |
+| `status` | [ProjectStatus](#projectstatus) | yes |  |
+| `start_date` | date | yes |  |
+| `deadline` | date | yes |  |
+| `paused_at` | date-time or null | yes | When it was paused; null unless paused |
+| `paused_on` | date or null | yes | The team's date it was paused on, which resume moves dates from |
+| `manager` | [PersonRef](#personref) | yes |  |
+| `stats` | [ProjectStats](#projectstats) | yes |  |
+| `health` | [Health](#health) | yes | Progress against time elapsed; see docs/ARCHITECTURE.md |
+| `time_elapsed_percent` | integer | yes | Share of start-to-deadline gone, from the server's date |
+| `created_at` | date-time | yes |  |
+| `updated_at` | date-time | yes |  |
+
+### ProjectRef
+
+Just enough of a project to show and link it, and its state: a task of a paused or completed project is never late, and its employee can't change it.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `status` | [ProjectStatus](#projectstatus) | yes |  |
+
+### ProjectResumed
+
+A resumed project, and how far its open due dates and deadline moved.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `project` | [ProjectRead](#projectread) | yes |  |
+| `moved_working_days` | integer | yes | Working days from the day it was paused up to, not including, today |
+| `moved_tasks` | integer | yes | Open tasks with a due date, each moved that far |
+
+### ProjectStats
+
+Counts computed from the project's tasks when asked, never stored.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `total_tasks` | integer | yes |  |
+| `todo` | integer | yes |  |
+| `in_progress` | integer | yes |  |
+| `completed` | integer | yes |  |
+| `overdue` | integer | yes |  |
+| `progress_percent` | integer | yes |  |
+
+### ProjectStatus
+
+Lifecycle of a project.
+
+One of: `planning`, `active`, `paused`, `completed`.
+
+### ProjectUpdate
+
+Fields an admin may change; the status changes through pause, resume, complete and reopen.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string or null | no | 1–120 characters |
+| `description` | string or null | no | at most 2000 characters |
+| `start_date` | date or null | no |  |
+| `deadline` | date or null | no |  |
+| `manager_id` | integer or null | no |  |
+
+### Role
+
+What a person may do in the app.
+
+One of: `admin`, `employee`.
+
+### SetPasswordRequest
+
+The token from an invite or reset link, and the new password (10+ characters).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `token` | string | yes | 16–200 characters |
+| `password` | string | yes | 10–200 characters |
+
+### SortOrder
+
+Sort direction.
+
+One of: `asc`, `desc`.
+
+### StatusCounts
+
+Tasks by status, in the brief's three statuses.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `todo` | integer | yes |  |
+| `in_progress` | integer | yes |  |
+| `completed` | integer | yes |  |
+
+### TaskCreate
+
+A new task in a project (admins only).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string | yes | 1–200 characters |
+| `description` | string or null | no | at most 5000 characters |
+| `job_role` | string or null | no | 1–80 characters |
+| `assignee_id` | integer or null | no |  |
+| `status` | [TaskStatus](#taskstatus) | no | default `"todo"` |
+| `priority` | [TaskPriority](#taskpriority) | no | default `"medium"` |
+| `estimate_hours` | number | no | 0.5–80; in steps of 0.5; default `4`; Estimated hours, 0.5 to 80 |
+| `due_date` | date or null | no |  |
+
+### TaskGroup
+
+The first tasks of a group (at most 50) and how many there are in all.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | list of [TaskRead](#taskread) | yes |  |
+| `total` | integer | yes |  |
+
+### TaskPriority
+
+Task priority; sorted by meaning, not alphabetically.
+
+One of: `low`, `medium`, `high`.
+
+### TaskRead
+
+A task as the API shows it; `is_overdue` uses the team's "today".
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `project` | [ProjectRef](#projectref) | yes |  |
+| `assignee` | [PersonRef](#personref) or null | yes |  |
+| `title` | string | yes |  |
+| `description` | string or null | yes |  |
+| `job_role` | string or null | yes |  |
+| `status` | [TaskStatus](#taskstatus) | yes |  |
+| `priority` | [TaskPriority](#taskpriority) | yes |  |
+| `estimate_hours` | number | yes |  |
+| `due_date` | date or null | yes |  |
+| `due_in_days` | integer or null | yes | Days from the team's today to the due date; negative when late |
+| `is_overdue` | boolean | yes |  |
+| `blocked_reason` | string or null | yes | Why the assignee is stuck; null when not |
+| `source` | [TaskSource](#tasksource) | yes |  |
+| `completed_at` | date-time or null | yes |  |
+| `created_at` | date-time | yes |  |
+| `updated_at` | date-time | yes |  |
+
+### TaskSort
+
+What a task list can be sorted by.
+
+One of: `created_at`, `priority`, `due_date`, `attention`.
+
+### TaskSource
+
+Who created a task.
+
+One of: `ai`, `manual`.
+
+### TaskStatus
+
+The three statuses from the brief.
+
+One of: `todo`, `in_progress`, `completed`.
+
+### TaskUpdate
+
+Partial update. Admins may send any field; employees `status` and `blocked_reason`. Sending `assignee_id: null` unassigns the task, `due_date: null` clears the date and `blocked_reason: null` clears the blocked flag. Completing a task clears the flag too.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string or null | no | 1–200 characters |
+| `description` | string or null | no | at most 5000 characters |
+| `job_role` | string or null | no | 1–80 characters |
+| `assignee_id` | integer or null | no |  |
+| `status` | [TaskStatus](#taskstatus) or null | no |  |
+| `priority` | [TaskPriority](#taskpriority) or null | no |  |
+| `estimate_hours` | number or null | no | 0.5–80; in steps of 0.5 |
+| `due_date` | date or null | no |  |
+| `blocked_reason` | string or null | no | 1–200 characters |
+
+### Totals
+
+The brief's totals: projects, tasks, and tasks by status.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `todo` | integer | yes |  |
+| `in_progress` | integer | yes |  |
+| `completed` | integer | yes |  |
+| `projects` | integer | yes |  |
+| `tasks` | integer | yes |  |
+
+### UserCreate
+
+A new person; they set their own password from the invite link.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes | 1–100 characters |
+| `email` | email | yes |  |
+| `role` | [Role](#role) | no | default `"employee"` |
+| `job_role` | string or null | no | 1–80 characters |
+| `weekly_capacity_hours` | integer | no | 1–60; default `40` |
+
+### UserRead
+
+A person as the API shows them; never includes hashes or tokens.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `email` | string | yes |  |
+| `role` | [Role](#role) | yes |  |
+| `job_role` | string or null | yes |  |
+| `weekly_capacity_hours` | integer | yes |  |
+| `is_active` | boolean | yes |  |
+| `has_password` | boolean | yes |  |
+| `created_at` | date-time | yes |  |
+
+### UserUpdate
+
+Fields an admin may change; anything left out stays as it is.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string or null | no | 1–100 characters |
+| `email` | email or null | no |  |
+| `role` | [Role](#role) or null | no |  |
+| `job_role` | string or null | no | 1–80 characters |
+| `weekly_capacity_hours` | integer or null | no | 1–60 |
+| `is_active` | boolean or null | no |  |
+
+### UserWithWorkload
+
+A person plus how loaded they are right now.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `name` | string | yes |  |
+| `email` | string | yes |  |
+| `role` | [Role](#role) | yes |  |
+| `job_role` | string or null | yes |  |
+| `weekly_capacity_hours` | integer | yes |  |
+| `is_active` | boolean | yes |  |
+| `has_password` | boolean | yes |  |
+| `created_at` | date-time | yes |  |
+| `open_tasks` | integer | yes |  |
+| `open_hours` | number | yes |  |
+| `overdue_tasks` | integer | yes |  |
+| `week_hours` | number | yes | Open work due by a week from today, overdue included |
+| `invite_email` | [InviteEmailRead](#inviteemailread) or null | no | For someone who hasn't set a password: their newest invite email, if any |

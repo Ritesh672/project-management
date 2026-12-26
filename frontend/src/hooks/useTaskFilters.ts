@@ -1,0 +1,93 @@
+import { useSearchParams } from "react-router-dom";
+
+import type { TaskFilters, TaskSort, TaskStatus } from "../api/types";
+
+const SORTS: TaskSort[] = ["attention", "created_at", "priority", "due_date"];
+const DEFAULT_SORT: TaskSort = "attention"; // what needs doing next; left out of the URL
+const STATUSES: TaskStatus[] = ["todo", "in_progress", "completed"];
+const MAX_PAGE = 100_000; // a hand-edited ?page=2e17 falls back to page 1
+
+/** Every filter off (sort and view are kept): one list, so "Clear filters" can't miss one. */
+export const NO_FILTERS: Partial<TaskFilters> = {
+  status: [],
+  q: undefined,
+  overdue: undefined,
+  blocked: undefined,
+  due_by: undefined,
+  assignee_id: undefined,
+  unassigned: undefined,
+  ongoing: undefined,
+};
+
+/** Whether any filter is on, for "no tasks match these filters" versus "no tasks yet". */
+export function isFiltered(filters: TaskFilters): boolean {
+  return Object.keys(NO_FILTERS).some((key) => {
+    const value = filters[key as keyof TaskFilters];
+    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+  });
+}
+
+/** Tasks (the table) is the default and stays out of the URL, so filter links keep working. */
+export type ProjectView = "overview" | "table" | "board";
+
+/**
+ * Task filters live in the URL query string, so a filtered view can be bookmarked or sent as a
+ * link, and Back/refresh keep it. This hook is the only place that reads or writes them; the
+ * view (table or board) sits beside them and is kept when a filter changes.
+ */
+export function useTaskFilters(): [TaskFilters, (next: Partial<TaskFilters>, view?: ProjectView) => void] {
+  const [params, setParams] = useSearchParams();
+
+  const sort = params.get("sort") as TaskSort | null;
+  const assignee = Number(params.get("assignee_id"));
+  const page = Number(params.get("page"));
+  // A hand-edited link can hold anything: unknown values are dropped rather than sent to the API.
+  const filters: TaskFilters = {
+    status: params.getAll("status").filter((s): s is TaskStatus => STATUSES.includes(s as TaskStatus)),
+    assignee_id: Number.isSafeInteger(assignee) && assignee > 0 ? assignee : undefined,
+    unassigned: params.get("unassigned") === "true" || undefined,
+    q: params.get("q") ?? undefined,
+    overdue: params.get("overdue") === "true" || undefined,
+    blocked: params.get("blocked") === "true" || undefined,
+    ongoing: params.get("ongoing") === "true" || undefined,
+    due_by: /^\d{4}-\d{2}-\d{2}$/.test(params.get("due_by") ?? "") ? params.get("due_by")! : undefined,
+    sort: sort && SORTS.includes(sort) ? sort : DEFAULT_SORT,
+    page: Number.isSafeInteger(page) && page > 1 && page <= MAX_PAGE ? page : 1,
+  };
+
+  /** Changing a filter, search or sort starts again from page 1; `view` switches view as well. */
+  const update = (next: Partial<TaskFilters>, nextView?: ProjectView) => {
+    const merged = { ...filters, page: 1, ...next };
+    const out = new URLSearchParams();
+    const view = nextView ?? params.get("view");
+    if (view === "board" || view === "overview") out.set("view", view);
+    merged.status.forEach((s) => out.append("status", s));
+    if (merged.assignee_id) out.set("assignee_id", String(merged.assignee_id));
+    if (merged.unassigned) out.set("unassigned", "true");
+    if (merged.q) out.set("q", merged.q);
+    if (merged.overdue) out.set("overdue", "true");
+    if (merged.blocked) out.set("blocked", "true");
+    if (merged.ongoing) out.set("ongoing", "true");
+    if (merged.due_by) out.set("due_by", merged.due_by);
+    if (merged.sort !== DEFAULT_SORT) out.set("sort", merged.sort);
+    if (merged.page && merged.page > 1 && view !== "board") out.set("page", String(merged.page));
+    setParams(out, { replace: true });
+  };
+
+  return [filters, update];
+}
+
+/** Overview, table or board, in the URL (`?view=board`) next to the filters the last two share. */
+export function useProjectView(): [ProjectView, (view: ProjectView) => void] {
+  const [params, setParams] = useSearchParams();
+  const raw = params.get("view");
+  const view: ProjectView = raw === "board" || raw === "overview" ? raw : "table";
+  const setView = (next: ProjectView) => {
+    const out = new URLSearchParams(params);
+    out.delete("page"); // the board has no pages, and the table starts again at the top
+    if (next === "table") out.delete("view");
+    else out.set("view", next);
+    setParams(out); // a new history entry: Back returns to the other view
+  };
+  return [view, setView];
+}

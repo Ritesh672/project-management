@@ -1,0 +1,92 @@
+"""Tasks. One query object (filters, search, sort, paging) serves every task list."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, status
+
+from app.api.deps import AdminUser, ClockDep, CurrentUser, DbSession, SettingsDep
+from app.api.params import PathId
+from app.api.responses import SIGNED_IN, ErrorResponse
+from app.schemas.common import Page
+from app.schemas.tasks import ProjectTaskQuery, TaskCreate, TaskQuery, TaskRead, TaskUpdate
+from app.services.tasks import TaskService
+
+router = APIRouter(tags=["tasks"], responses=SIGNED_IN)
+
+_NOT_FOUND = {
+    404: {"model": ErrorResponse, "description": "No such task or project, or not one of yours"}
+}
+
+
+def get_task_service(db: DbSession, clock: ClockDep, settings: SettingsDep) -> TaskService:
+    """Build the service for one request."""
+    return TaskService(db, clock, settings)
+
+
+Service = Annotated[TaskService, Depends(get_task_service)]
+Filters = Annotated[TaskQuery, Query()]
+ProjectFilters = Annotated[ProjectTaskQuery, Query()]  # the project comes from the path
+
+
+@router.get(
+    "/projects/{project_id}/tasks",
+    response_model=Page[TaskRead],
+    summary="A project's tasks",
+    responses=_NOT_FOUND,
+)
+def list_project_tasks(
+    actor: CurrentUser, project_id: PathId, query: ProjectFilters, service: Service
+) -> Page[TaskRead]:
+    """404 for a missing project; an empty page for a project with no tasks."""
+    return service.search_project(actor, project_id, query)
+
+
+@router.post(
+    "/projects/{project_id}/tasks",
+    response_model=TaskRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a task to a project",
+    responses={**_NOT_FOUND, 403: {"model": ErrorResponse, "description": "Admins only"}},
+)
+def create_task(_: AdminUser, project_id: PathId, body: TaskCreate, service: Service) -> TaskRead:
+    """The assignee, if given, must be an active employee."""
+    return service.create(project_id, body)
+
+
+@router.get("/tasks", response_model=Page[TaskRead], summary="Tasks across projects")
+def list_tasks(actor: CurrentUser, query: Filters, service: Service) -> Page[TaskRead]:
+    """Every task for admins (filter with `project_id`); an employee's own tasks for employees."""
+    return service.search(actor, query)
+
+
+@router.get("/tasks/{task_id}", response_model=TaskRead, summary="One task", responses=_NOT_FOUND)
+def get_task(actor: CurrentUser, task_id: PathId, service: Service) -> TaskRead:
+    """Admins see any task; employees see their own."""
+    return service.get(actor, task_id)
+
+
+@router.patch(
+    "/tasks/{task_id}",
+    response_model=TaskRead,
+    summary="Edit a task or change its status",
+    responses={
+        **_NOT_FOUND,
+        403: {"model": ErrorResponse, "description": "Employees may only change the status"},
+    },
+)
+def update_task(
+    actor: CurrentUser, task_id: PathId, body: TaskUpdate, service: Service
+) -> TaskRead:
+    """Completing a task records when; reopening clears it."""
+    return service.update(actor, task_id, body)
+
+
+@router.delete(
+    "/tasks/{task_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a task",
+    responses={**_NOT_FOUND, 403: {"model": ErrorResponse, "description": "Admins only"}},
+)
+def delete_task(_: AdminUser, task_id: PathId, service: Service) -> None:
+    """Remove one task."""
+    service.delete(task_id)

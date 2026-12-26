@@ -1,0 +1,6 @@
+A closed beta of the field-service mobile app for 50 technicians. Technicians sign in with their
+company account, see today's jobs on a list and a map, open a job to read the customer's notes,
+take photos, collect a signature and mark it done; it must work offline and sync when the phone
+is back online. Office staff get a web page showing each technician's progress. We need crash
+reporting, a feedback button in the app, and builds for Android and iOS distributed through the
+stores' beta channels. Collect feedback for two weeks and fix the top issues before launch.

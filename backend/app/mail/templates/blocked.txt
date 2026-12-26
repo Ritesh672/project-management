@@ -1,0 +1,10 @@
+Hi {{ name }}, {{ "a task" if tasks|length == 1 else "tasks" }} in your {{ "project is" if projects|length == 1 else "projects are" }} blocked:
+
+{% for t in tasks %}
+- {{ t.title }}
+  {{ t.project }}. {% if t.assignee %}{{ t.assignee }} has it.{% else %}Nobody is assigned.{% endif %} Why: "{{ t.reason }}"
+  {{ app_url }}/projects/{{ t.project_id }}?view=table&blocked=true
+{% endfor %}
+
+--
+You get this because you manage {{ projects|join(", ") }}.
