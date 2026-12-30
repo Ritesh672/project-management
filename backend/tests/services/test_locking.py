@@ -21,8 +21,16 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import ConflictError
 from app.models import AIPlan, Notification, Project, Task, User, UserNotification
-from app.models.enums import NotificationKind, PlanStatus, ProjectStatus, Role, TaskStatus
+from app.models.enums import (
+    NotificationKind,
+    PlanStatus,
+    ProjectStatus,
+    Role,
+    TaskPriority,
+    TaskStatus,
+)
 from app.repositories.projects import ProjectRepository
+from app.repositories.tasks import TaskRepository
 from app.repositories.users import UserRepository
 from app.schemas.plans import DraftEdits
 from app.schemas.tasks import TaskUpdate
@@ -57,8 +65,8 @@ def people(engine: Engine) -> Iterator[dict[str, int]]:
     yield ids
     with engine.begin() as connection:
         person_ids = [ids["admin"], ids["other_admin"], ids["employee"]]
-        told = UserNotification.recipient_id.in_(person_ids)
-        connection.execute(delete(UserNotification).where(told))
+        for told in (UserNotification, Notification):
+            connection.execute(delete(told).where(told.recipient_id.in_(person_ids)))
         connection.execute(delete(Task).where(Task.project_id == ids["project"]))
         connection.execute(delete(Project).where(Project.id == ids["project"]))
         connection.execute(delete(User).where(User.id.in_(person_ids)))
@@ -373,3 +381,40 @@ def test_a_task_change_never_waits_for_an_access_change_that_waits_for_it(
     with Session(engine) as check:
         told = select(UserNotification.recipient_id).where(UserNotification.task_id == held_task)
         assert list(check.scalars(told)) == [people["admin"]]
+
+
+def test_the_daily_job_waiting_for_a_resume_holds_none_of_its_tasks(
+    engine: Engine, people: dict[str, int], held_task: int, clock: FrozenClock
+) -> None:
+    """Resume locks the project, then its dated tasks. The job's bells take each task's project
+    before the task, so while it waits for the project it holds no task. An email row references
+    only the task: queued first, it would hold what the resume locks next, a deadlock."""
+    with Session(engine) as session:
+        task = session.get_one(Task, held_task)
+        task.due_date, task.priority = clock.today(), TaskPriority.HIGH  # rings and emails
+        session.commit()
+    outcome: list[object] = []
+
+    def job() -> None:
+        with production_session(engine) as following_up:
+            try:
+                outcome.append(NotificationService(following_up, clock, MAIL).queue_daily())
+            except OperationalError as exc:  # DeadlockDetected arrives as OperationalError
+                outcome.append(f"error: {type(exc.orig).__name__}")
+
+    with production_session(engine) as resuming:
+        ProjectRepository(resuming).get_for_update(people["project"])  # a resume under way
+        worker = threading.Thread(target=job)
+        worker.start()
+        wait_until_a_session_waits_for_a_lock(engine)
+        impatient(resuming)
+        try:
+            tasks = TaskRepository(resuming).open_dated_for_update(people["project"])
+            locked = [task.id for task in tasks]
+        finally:
+            resuming.rollback()
+            worker.join(timeout=10)
+
+    assert locked == [held_task]
+    [run] = outcome
+    assert (run.bells, run.reminders) == (1, 1)  # type: ignore[attr-defined]

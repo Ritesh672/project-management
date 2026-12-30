@@ -735,8 +735,8 @@ rolled-back change queues nothing, and a crash loses nothing.
 |---|---|---|
 | `invite` | `invite:user:<id>:<random>` | the API: Add person, New invite |
 | `reminder` | `reminder:task:<id>:<due date>:<assignee id>` when due soon, `overdue:task:…` (the same ids) once late | the 9:00 job |
-| `escalation` | `escalation:task:<id>:<due date>` | the 9:00 job |
-| `blocked_alert` | `blocked:task:<id>:<random>` | the API, when a High priority task goes from not blocked to blocked |
+| `escalation` | `escalation:task:<id>:<due date>:<manager id>` | the 9:00 job |
+| `blocked_alert` | `blocked:task:<id>:<random>` | the API, when a High priority task becomes blocked, or a blocked task becomes High priority |
 | `weekly_report` | `weekly:user:<id>:<ISO year-week>` | the 9:00 job on Mondays |
 
 - Status: `queued`, then `sent`, `failed` (gave up) or `skipped` (nothing left to say when its turn
@@ -829,7 +829,9 @@ It looks at open tasks in ongoing projects (not paused, completed or archived):
 - *Escalation*, to the project manager: overdue, and either unassigned or untouched by its assignee
   since before the start of the second working day before today. Untouched means
   `last_activity_at`: the assignee's last status change or flag, set to the time of the
-  reassignment when the task is given to someone new; else when the task was made. Once per due date.
+  reassignment when the task is given to someone new; else when the task was made. Once per due
+  date and manager, so handing the project over re-arms it. (The manager id joined the key in M11:
+  a task already escalated under the older key is emailed once more after that deployment.)
 - **One follow-up email per person per day.** Assignees are employees and managers are admins, so a
   person gets reminders or escalations, never both, in one email (if someone ever were both, the
   reminders go first and the escalation the next working day). The job skips anyone who already
@@ -841,7 +843,10 @@ It looks at open tasks in ongoing projects (not paused, completed or archived):
 **Blocked alerts.** When a task in an ongoing project (not paused, completed or archived) goes from not
 blocked to blocked, `TaskService` rings the project manager's bell in the same transaction, unless the
 manager set the flag, and queues an email too if the task is High priority. It goes out within about 10 seconds; changing the reason while
-still blocked sends nothing new, and a task unblocked before its turn is skipped.
+still blocked sends nothing new, and a task unblocked before its turn is skipped. A task that is
+already blocked and then raised to High priority emails the manager too, with no second bell, unless
+the manager raised it. A new alert replaces one for the same task that hasn't gone out (`skipped`), so
+an email never lists a task twice.
 
 **The Monday report** (the 9:00 job on Mondays, after the follow-up), to each active admin who
 manages a project that is neither completed nor archived. For each such project: health, progress against time

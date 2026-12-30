@@ -482,6 +482,36 @@ def test_another_admins_flag_names_who_has_the_task_not_who_flagged_it(
     assert "Asha Rao has it." in plain and "Dev Lead" not in plain
 
 
+def test_an_alert_for_a_task_raised_to_high_names_who_has_it_not_who_raised_it(
+    db_session: Session,
+    clock: FrozenClock,
+    sender: MailSender,
+    server: FakeMailServer,
+    site: Project,
+    asha: User,
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead", email="lead@example.com")
+    task = make_task(
+        db_session,
+        project=site,
+        assignee=asha,
+        title="Order the domains",
+        priority=TaskPriority.MEDIUM,
+    )
+    tasks = TaskService(db_session, clock, MAIL)
+    tasks.update(asha, task.id, TaskUpdate(blocked_reason="Vendor late"))
+    tasks.update(lead, task.id, TaskUpdate(priority=TaskPriority.HIGH))
+
+    sender.run_pass()
+
+    [message] = to(server, "meera@example.com")
+    assert message["Subject"] == "Blocked: Order the domains"  # type: ignore[index]
+    for part in parts(message):
+        assert "a task in your project is blocked:" in part
+        assert "Asha Rao has it." in part and "Dev Lead" not in part
+    assert 'Why: "Vendor late"' in parts(message)[0]
+
+
 def test_a_follow_up_whose_project_was_paused_meanwhile_is_skipped(
     db_session: Session,
     clock: FrozenClock,

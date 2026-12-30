@@ -76,6 +76,12 @@ def is_crucial(task: Task) -> bool:
     return task.priority == TaskPriority.HIGH
 
 
+def _concerns_manager(task: Task, actor: User) -> bool:
+    """Whether the manager is told what `actor` did to a blocked task: not their own action, and
+    not in a project that isn't ongoing."""
+    return task.project.ongoing and actor.id != task.project.manager_id
+
+
 @dataclass
 class Composed:
     """What came of checking a group of leased rows: an email to send (or none), and the rows
@@ -118,20 +124,33 @@ class NotificationService:
         """Tell the project's manager that `task` was just flagged as blocked, unless they set
         the flag themselves or the project isn't ongoing (paused, completed or archived): the
         bell always, an email too when the task is crucial and email is on."""
-        project = task.project
-        if not project.ongoing or flagged_by.id == project.manager_id:
+        if not _concerns_manager(task, flagged_by):
             return BlockedAlert()
         rang = self.inbox.task_blocked(flagged_by, task) > 0
+        return BlockedAlert(rang, self._queue_blocked_email(task))
+
+    def blocked_task_raised(self, task: Task, raised_by: User) -> None:
+        """An already blocked task just became crucial: its manager heard the bell when it was
+        flagged, so only the email is due, under the same guards."""
+        if _concerns_manager(task, raised_by):
+            self._queue_blocked_email(task)
+
+    def _queue_blocked_email(self, task: Task) -> bool:
+        """Queue the manager's alert if the task is crucial and email is on, replacing an unsent
+        one, so flagging or raising it again and again never lists it twice."""
         if not self.settings.mail_enabled or not is_crucial(task):
-            return BlockedAlert(rang)
-        emailed = self.notifications.queue(
+            return False
+        manager_id = task.project.manager_id
+        self.notifications.skip_queued_blocked_alert(
+            task.id, manager_id, "A newer alert replaced it."
+        )
+        return self.notifications.queue(
             NotificationKind.BLOCKED_ALERT,
-            project.manager_id,
+            manager_id,
             f"blocked:task:{task.id}:{uuid.uuid4().hex}",
             self.clock.now(),
             task.id,
         )
-        return BlockedAlert(rang, emailed)
 
     def queue_daily(self) -> DailyRun:
         """The 9:00 job, in one transaction so the sender never sees half of anyone's rows. The
@@ -178,7 +197,7 @@ class NotificationService:
             manager_id = task.project.manager_id
             if manager_id in followed_up:
                 continue
-            key = f"escalation:task:{task.id}:{task.due_date}"
+            key = f"escalation:task:{task.id}:{task.due_date}:{manager_id}"
             escalations += self.notifications.queue(
                 NotificationKind.ESCALATION, manager_id, key, now, task.id
             )

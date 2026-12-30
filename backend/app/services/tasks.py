@@ -23,7 +23,7 @@ from app.schemas.tasks import (
     TaskUpdate,
 )
 from app.services.inbox import InboxService
-from app.services.notifications import NotificationService
+from app.services.notifications import NotificationService, is_crucial
 from app.services.projects import ProjectService, ensure_not_archived
 
 EMPLOYEE_EDITABLE = {"status", "blocked_reason"}
@@ -124,6 +124,7 @@ class TaskService:
             "blocked_reason" in changes and changes["blocked_reason"] != task.blocked_reason
         )
         newly_blocked = flag_changed and not task.blocked_reason and changes["blocked_reason"]
+        was_crucial = is_crucial(task)
         for field, value in changes.items():
             setattr(task, field, value)
         moved = new_status is not None and new_status != task.status
@@ -146,6 +147,8 @@ class TaskService:
             self.inbox.status_changed(actor, task, newly_assigned=reassigned)
         if newly_blocked and task.status != TaskStatus.COMPLETED:
             self.notifications.alert_blocked(task, actor)
+        elif task.blocked_reason and not was_crucial and is_crucial(task):
+            self.notifications.blocked_task_raised(task, actor)
         self.session.commit()
         return self._read(self._reload(task.id))
 

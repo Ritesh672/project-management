@@ -401,7 +401,8 @@ def test_flagging_a_task_alerts_its_manager_once(
     assert (alert.recipient_id, alert.task_id) == (meera.id, task.id)
     tasks.update(asha, task.id, TaskUpdate(blocked_reason=None))
     tasks.update(asha, task.id, TaskUpdate(blocked_reason="Blocked again"))
-    assert len(queued(db_session, NotificationKind.BLOCKED_ALERT)) == 2
+    [newest] = queued(db_session, NotificationKind.BLOCKED_ALERT)  # replaces the unsent one
+    assert newest.id > alert.id
 
 
 def test_no_alert_for_the_managers_own_flag_a_paused_project_or_email_off(

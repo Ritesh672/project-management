@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.models import Notification, Project, Task, User, UserNotification
 from app.models.enums import (
     NotificationKind,
+    NotificationStatus,
     ProjectStatus,
     TaskPriority,
     TaskStatus,
@@ -296,6 +297,9 @@ def test_a_new_manager_hears_of_a_late_task_the_old_one_was_told_about(
 
     assert run(db_session, clock) == 1
     assert [b.recipient_id for b in bells(db_session)] == [meera.id, lead.id]
+    assert emails(db_session) == sorted([(meera.id, Email.ESCALATION), (lead.id, Email.ESCALATION)])
+    assert run(db_session, clock) == 0  # and each only once
+    assert len(emails(db_session)) == 2
 
 
 @email_on_and_off
@@ -368,7 +372,7 @@ def test_the_longest_names_and_titles_fit(
 
 
 @pytest.mark.parametrize("settings", [MAIL, NO_MAIL], ids=["email-on", "off"])
-def test_many_tasks_cost_the_same_queries_as_a_few(
+def test_ringing_for_many_tasks_costs_the_same_queries_as_for_a_few(
     db_session: Session, clock: FrozenClock, meera: User, settings: Settings
 ) -> None:
     def add(count: int) -> None:
@@ -417,3 +421,112 @@ def test_a_task_raised_to_high_after_its_bell_emails_at_the_next_run(
 
     assert run(db_session, clock) == 0  # no second bell
     assert emails(db_session) == [(asha.id, Email.REMINDER)] * 2  # rows of one email
+
+
+@pytest.fixture()
+def blocked(db_session: Session, clock: FrozenClock, site: Project, asha: User) -> Task:
+    """A Medium task its assignee flagged: the manager's bell rang, and no email went."""
+    task = make_task(db_session, project=site, assignee=asha, title="Ship")
+    TaskService(db_session, clock, MAIL).update(
+        asha, task.id, TaskUpdate(blocked_reason="Waiting for keys")
+    )
+    assert (len(bells(db_session)), emails(db_session)) == (1, [])
+    return task
+
+
+def unsent(db_session: Session, task: Task) -> int:
+    query = select(Notification).where(
+        Notification.task_id == task.id, Notification.status == NotificationStatus.QUEUED
+    )
+    return len(db_session.scalars(query).all())
+
+
+def test_a_blocked_task_raised_to_high_emails_its_manager_without_a_second_bell(
+    db_session: Session, clock: FrozenClock, blocked: Task, meera: User
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead")
+
+    TaskService(db_session, clock, MAIL).update(lead, blocked.id, TaskUpdate(priority=HIGH))
+
+    assert emails(db_session) == [(meera.id, Email.BLOCKED_ALERT)]
+    assert len(bells(db_session)) == 1
+
+
+@pytest.mark.parametrize("how", ["raised again", "flagged again"])
+def test_however_often_it_is_raised_or_flagged_one_unsent_email_is_left(
+    db_session: Session, clock: FrozenClock, blocked: Task, how: str
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead")
+    tasks = TaskService(db_session, clock, MAIL)
+    tasks.update(lead, blocked.id, TaskUpdate(priority=HIGH))
+    away, back = {
+        "raised again": (TaskUpdate(priority=LOW), TaskUpdate(priority=HIGH)),
+        "flagged again": (TaskUpdate(blocked_reason=None), TaskUpdate(blocked_reason="Again")),
+    }[how]
+
+    tasks.update(lead, blocked.id, away)
+    tasks.update(lead, blocked.id, back)
+
+    assert unsent(db_session, blocked) == 1
+
+
+def test_flagging_and_raising_at_once_sends_one_email_and_one_bell(
+    db_session: Session, clock: FrozenClock, site: Project, asha: User, meera: User
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead")
+    task = make_task(db_session, project=site, assignee=asha)
+
+    TaskService(db_session, clock, MAIL).update(
+        lead, task.id, TaskUpdate(priority=HIGH, blocked_reason="Vendor late")
+    )
+
+    assert emails(db_session) == [(meera.id, Email.BLOCKED_ALERT)]
+    assert rung(db_session) == [(meera.id, Kind.TASK_BLOCKED)]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        TaskUpdate(priority=MEDIUM),
+        TaskUpdate(priority=LOW),
+        TaskUpdate(priority=HIGH, blocked_reason=None),
+        TaskUpdate(priority=HIGH, status=TaskStatus.COMPLETED),
+    ],
+    ids=["same", "lowered", "raised and cleared", "raised and completed"],
+)
+def test_a_blocked_task_not_left_high_and_blocked_emails_nobody(
+    db_session: Session, clock: FrozenClock, blocked: Task, change: TaskUpdate
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead")
+
+    TaskService(db_session, clock, MAIL).update(lead, blocked.id, change)
+
+    assert emails(db_session) == []
+
+
+def test_editing_a_blocked_task_that_was_already_high_emails_nothing_more(
+    db_session: Session, clock: FrozenClock, site: Project, asha: User
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead")
+    task = make_task(db_session, project=site, assignee=asha, priority=HIGH)
+    tasks = TaskService(db_session, clock, MAIL)
+    tasks.update(asha, task.id, TaskUpdate(blocked_reason="Vendor late"))
+
+    tasks.update(lead, task.id, TaskUpdate(title="Ship it", priority=HIGH))
+
+    assert len(emails(db_session)) == 1
+
+
+@pytest.mark.parametrize("why", ["the manager raised it", "on hold", "email off"])
+def test_raising_a_blocked_task_keeps_the_flags_guards(
+    db_session: Session, clock: FrozenClock, blocked: Task, meera: User, why: str
+) -> None:
+    raiser = meera if why == "the manager raised it" else make_admin(db_session, name="Dev Lead")
+    if why == "on hold":
+        blocked.project.status, blocked.project.paused_at = ProjectStatus.PAUSED, clock.now()
+        db_session.flush()
+    settings = NO_MAIL if why == "email off" else MAIL
+
+    TaskService(db_session, clock, settings).update(raiser, blocked.id, TaskUpdate(priority=HIGH))
+
+    assert emails(db_session) == []
