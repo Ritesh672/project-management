@@ -690,7 +690,7 @@ With the owner's go-ahead, since it reaches GitHub and the reviewers:
 # Phase 2
 
 Five modules and disciplined Git, built from `docs/PHASE2_DESIGN.md` (the design: tables, rules,
-permissions, tests). Each milestone is one branch from `develop` and one pull request into it
+permissions, tests). Each milestone is one branch from `main` and one pull request back into it
 (`docs/GIT_WORKFLOW.md`); each task is one commit. Every task ships with the tests its design
 section lists, written first.
 
@@ -701,7 +701,7 @@ section lists, written first.
 **Goal:** Phase 2 starts from a tagged release and a gate that passes on Windows as well as Linux.
 
 **Acceptance criteria**
-- `main` holds the finished M8 work and is tagged `v1.0`; `develop` is created from it.
+- `main` holds the finished M8 work and is tagged `v1.0`.
 - The two tests that fail only on Windows pass there: the env file path is compared with the
   platform's separator, and the guard test writes repo paths with forward slashes.
 
@@ -710,17 +710,17 @@ section lists, written first.
 
 ## T29 — Branch workflow, secret scan and guide
 
-**Goal:** Work flows `feature/…` → pull request → `develop` → release to `main`, and the tools
-enforce it.
+**Goal:** Work flows `feature/…` → pull request → `main` (releases are tags on `main`), and the
+tools enforce it. A `develop` branch was planned and dropped to keep two kinds of branch only.
 
 **Acceptance criteria**
-- The pre-push check and the Claude guard refuse direct pushes to `develop` as well as `main`.
+- The pre-push check and the Claude guard refuse direct pushes to `main`.
 - The pre-push check scans the added lines of unpushed commits for a Groq key, a private key, and a
   real value after `SECRET_KEY`, `SMTP_PASSWORD`, `LLM_API_KEY` or `POSTGRES_PASSWORD` and an equals
   sign; it names the file and line, never the secret, and lets placeholders through.
-- `scripts/factory.py` cuts `feature/<task>` from `develop` and opens its pull request into
-  `develop`; the reviewer and tester agents diff against `develop`.
-- CI runs on pushes to `main` and `develop` and on every pull request.
+- `scripts/factory.py` cuts `feature/<task>` from `main` and opens its pull request into
+  `main`; the reviewer and tester agents diff against `main`.
+- CI runs on pushes to `main` and on every pull request.
 - The hooks in `.claude/settings.json` use `$CLAUDE_PROJECT_DIR`, so they work from any folder.
 - `uploads/` is ignored. The pull request template asks for summary, how it works, test evidence.
 - `docs/GIT_WORKFLOW.md` explains the branches, the life of a change, branch protection, and each
@@ -728,7 +728,7 @@ enforce it.
 - `CLAUDE.md` carries the new Git rules, including no Claude attribution in commits or PRs.
 
 **Tests**
-- A push to `develop` is refused by the hook and by the guard, even with a tester PASS.
+- A push to `main` is refused by the hook and by the guard, even with a tester PASS.
 - The scan finds each kind of secret, ignores the tests' short fakes, placeholders and removed
   lines, and refuses a tested commit that adds a key without printing it.
 - `.gitignore` covers `.env`, `.env.*` and `uploads/`, and keeps `.env.example`.
@@ -979,7 +979,7 @@ Design: "Notifications and comments".
 **Goal:** Phase 2 is live and its Git history is ready to show.
 
 **Acceptance criteria**
-- `develop` merged into `main` by pull request and tagged `v2.0`; deployed with `deploy/deploy.sh`.
+- The last pull request merged into `main` and tagged `v2.0`; deployed with `deploy/deploy.sh`.
 - An evidence list: the pull requests, the conflict and its resolution, a revert, a cherry-pick,
   and the two reviews.
 

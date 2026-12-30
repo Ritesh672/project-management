@@ -1,15 +1,15 @@
 """The factory line: takes a backlog task, produces a verified, reviewed branch (and optional PR).
 
     python scripts/factory.py list
-    python scripts/factory.py run T02                 # build T02 on feature/T02, cut from develop
-    python scripts/factory.py run T02 --pr            # ...and push + open a PR into develop
+    python scripts/factory.py run T02                 # build T02 on feature/T02, cut from main
+    python scripts/factory.py run T02 --pr            # ...and push + open a PR into main
     python scripts/factory.py run T02 --max-rounds 4  # allow more fix rounds
 
 Pipeline per task (each stage is a separate headless Claude session, so the reviewer
 never grades its own work):
 
     plan + implement + test + explain -> verify.py -> independent review -> (loop on failure)
-    -> tester release check -> push -> PR into develop -> human review and merge
+    -> tester release check -> push -> PR into main -> human review and merge
 
 Specs live in docs/BACKLOG.md as `## T<nn> — Title` sections.
 Requires: git, the `claude` CLI (logged in or ANTHROPIC_API_KEY set), optionally `gh`.
@@ -28,7 +28,7 @@ BACKLOG = ROOT / "docs" / "BACKLOG.md"
 TASK_HEADER = re.compile(r"^## (T\d+) — (.+)$", re.MULTILINE)
 MAX_TURNS_BUILD = 60
 MAX_TURNS_REVIEW = 20
-BASE = "develop"  # integrated work; main only takes releases (docs/GIT_WORKFLOW.md)
+BASE = "main"  # work branches start from main and return by pull request (docs/GIT_WORKFLOW.md)
 
 
 def load_tasks() -> dict[str, tuple[str, str]]:

@@ -151,10 +151,10 @@ Each milestone ends the way M0 to M8 did: the verify gate, an independent review
 
 Branch `chore/git-workflow`. Size: small.
 
-- **In scope:** make sure `main` holds the finished M8 work (merge it by pull request if it does not) and tag v1.0; create `develop`; fix the two backend tests that fail on Windows so the gate is green before any feature work; update the pull request template (summary, how it works, test evidence); make the factory script, push guard and pre-push check use `develop` and `feature/…` branches; point the hooks in `.claude/settings.json` at `$CLAUDE_PROJECT_DIR` so they work from any folder; add a small pre-push secret scan with a test; ignore `uploads/` in Git; write `docs/GIT_WORKFLOW.md`.
+- **In scope:** make sure `main` holds the finished M8 work (merge it by pull request if it does not) and tag v1.0; fix the two backend tests that fail on Windows so the gate is green before any feature work; update the pull request template (summary, how it works, test evidence); make the factory script, push guard and pre-push check use `feature/…` branches into `main`; point the hooks in `.claude/settings.json` at `$CLAUDE_PROJECT_DIR` so they work from any folder; add a small pre-push secret scan with a test; ignore `uploads/` in Git; write `docs/GIT_WORKFLOW.md`.
 - **Left out:** a heavy scanner such as gitleaks.
 - **Tasks:** T28 baseline: `main` holds M8, tag v1.0, green gate. T29 workflow files, hook paths, secret scan and guide.
-- **Done when:** the full gate passes, a pull request into `develop` runs CI, `main` and `develop` refuse direct pushes (your GitHub settings), and the guide explains each Git skill.
+- **Done when:** the full gate passes, a pull request into `main` runs CI, `main` refuses direct pushes (your GitHub settings), and the guide explains each Git skill.
 
 ### M10 Project archive and restore
 
@@ -205,7 +205,7 @@ Branch `feature/attachments`. Size: medium.
 
 Branch `docs/phase-2`. Size: small.
 
-- **In scope:** demo data with a few issues, comments and notifications; README, DECISIONS, DEMO and API reference updated; screenshots; merge `develop` into `main`, tag v2.0, deploy to the VM with `deploy.sh`; the Git evidence pack.
+- **In scope:** demo data with a few issues, comments and notifications; README, DECISIONS, DEMO and API reference updated; screenshots; tag v2.0 on `main`, deploy to the VM with `deploy.sh`; the Git evidence pack.
 - **Tasks:** T44 docs and demo data. T45 release, deploy and evidence.
 - **Done when:** the demo runs end to end on the VM and the evidence pack is complete.
 
@@ -213,10 +213,10 @@ Branch `docs/phase-2`. Size: small.
 
 Git is graded on its own, so each milestone is a feature branch and one pull request, and the history is written to be read.
 
-- **Branches.** `main` holds releases and `develop` holds integrated work; both are protected. Work starts from `develop` on `feature/…`, `fix/…`, `docs/…` or `chore/…`.
+- **Branches.** Two kinds only: `main`, protected and always working, and short-lived work branches. Work starts from `main` on `feature/…`, `fix/…`, `docs/…` or `chore/…`. (A `develop` branch was planned and dropped to keep the model simple to run and explain.)
 - **Commits.** One small commit per task, in the style already used, for example `feat(board): T36 move API with permission checks`. No commit mixes a refactor with a feature.
-- **Pull requests.** One per milestone into `develop`, with a description from the template: summary, how it works, and test evidence (the verify output, the tester report for that commit, screenshots for screens). CI must pass; review feedback is fixed in new commits; the merge is a merge commit so the branch stays visible.
-- **Releases.** `develop` goes to `main` by pull request and gets a tag: v1.0 now, v2.0 at the end.
+- **Pull requests.** One per milestone into `main`, with a description from the template: summary, how it works, and test evidence (the verify output, the tester report for that commit, screenshots for screens). CI must pass; review feedback is fixed in new commits; the merge is a merge commit so the branch stays visible.
+- **Releases.** A tag on `main`: v1.0 now, v2.0 at the end.
 - **Secrets and files.** `.env` is already ignored and `uploads/` is added. The pre-push check does not scan for keys today, so T29 adds a small scan (gsk\_, SECRET\_KEY=, SMTP\_PASSWORD= and private keys) with a test that a planted fake key is caught. A search of the history for those patterns found nothing committed.
 - **Who pushes.** The real repository, its GitHub remote and the newest work are on your computer, so the Claude Code session there makes the commits, pushes and pull requests, and asks you before every push. This document is the plan it follows.
 
@@ -225,15 +225,15 @@ Git is graded on its own, so each milestone is a feature branch and one pull req
 | Skill | Where it happens |
 | --- | --- |
 | Branch and switch | Every milestone. |
-| Rebase or merge from `develop` | Before each pull request. |
-| Resolve a merge conflict | M11 and M12 are started from the same `develop` commit on purpose. Both change the task status code and add a migration with the same parent, so the second merge has a code conflict and a two-heads migration conflict to resolve. |
-| Revert safely | A wrong commit on `develop` is undone with `git revert` in its own pull request. If none happens by itself, a throwaway `practice/` branch shows it and is deleted. |
+| Rebase or merge from `main` | Before each pull request. |
+| Resolve a merge conflict | M11 and M12 are started from the same `main` commit on purpose. Both change the task status code and add a migration with the same parent, so the second merge has a code conflict and a two-heads migration conflict to resolve. |
+| Revert safely | A wrong commit on `main` is undone with `git revert` in its own pull request. If none happens by itself, a throwaway `practice/` branch shows it and is deleted. |
 | Cherry-pick | A small fix two branches need, such as the `uploads/` ignore rule, is cherry-picked instead of merging a whole branch. |
 | Review another developer’s PR | You review a friend’s small pull request and they review one of yours. The factory reviewer agent also comments on every PR, but it is not a second person. |
 
 ### Needs your approval before M9
 
-These are protected files, so nothing changes until you approve: `scripts/factory.py` (cuts from `main`, names branches `factory/<task>`), `.claude/hooks/guard.py` and `scripts/prepush_check.py` (both protect only `main`), `.claude/settings.json` (its hooks use relative paths and fail when a session does not start in the repo root), `CLAUDE.md` and `.github/workflows/ci.yml` (add `develop`). On GitHub you set branch protection on `main` and `develop`: pull request required, the three CI checks required, no force pushes. The exact clicks come in M9.
+These are protected files, so nothing changes until you approve: `scripts/factory.py` (cuts from `main`, names branches `factory/<task>`), `.claude/hooks/guard.py` and `scripts/prepush_check.py` (both protect only `main`), `.claude/settings.json` (its hooks use relative paths and fail when a session does not start in the repo root), `CLAUDE.md` and `.github/workflows/ci.yml`. On GitHub you set branch protection on `main`: pull request required, the three CI checks required, no force pushes. The exact clicks come in M9.
 
 ## Tests, risks and assumptions
 

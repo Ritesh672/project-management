@@ -5,43 +5,46 @@ How TaskFlow's history is made, from phase 2 on. Every rule here is either enfor
 
 ## Branches
 
+Two kinds of branch, nothing else:
+
 ```
-main ────●────────────────────────────────────────●──── releases, tagged (v1.0, v2.0)
-          \                                      /
-develop    ●────●──────────●──────────●─────────●────── integrated work
-                 \        / \        /
-feature/…         ●──●──●    ●──●──●                    one branch per milestone
+main ──●──────────●──────────●──────────●──── always working; releases are tags (v1.0, v2.0)
+        \        / \        / \        /
+         ●──●──●    ●──●──●    ●──●──●        one short-lived branch per milestone
 ```
 
 | Branch | Holds | Changes by |
 |---|---|---|
-| `main` | Released versions only | A pull request from `develop`, then a tag |
-| `develop` | Finished, tested milestones | A pull request from a work branch |
+| `main` | Finished, tested milestones; always deployable | A pull request from a work branch, merged with a merge commit |
 | `feature/<name>` | A new module (`feature/project-archive`) | Commits, one per backlog task (`scripts/factory.py` runs make one `feature/<task>` branch per task) |
 | `fix/<name>` | A bug fix (`fix/login-lockout`) | Same |
 | `docs/<name>`, `chore/<name>` | Documentation, tooling (`chore/git-workflow`) | Same |
 
-Work never starts from `main`: `main` is what is deployed, and `develop` is where finished work
-meets other finished work first, so a conflict shows up there and not in a release.
+Every branch starts from `main`, comes back to it through one pull request, and is then deleted.
+Nothing is ever committed on `main` itself, so `main` only holds work that passed CI, the reviewer
+and the tester. A release is a tag on a `main` commit. (A separate `develop` branch was considered
+and dropped: with one milestone at a time it adds a second merge for every change and no safety.)
 
 ## The life of a change
 
 ```bash
-git switch develop && git pull                 # start from the latest integrated work
+git switch main && git pull                    # start from the latest finished work
 git switch -c feature/project-archive          # one branch per milestone
 # ... T30: write the tests, then the code ...
 python scripts/verify.py                       # lint, format, tests, frontend checks
 git add -A && git commit -m "feat(projects): T30 archive and restore"
 # ... T31 the same way: one commit per task ...
-git fetch origin && git rebase origin/develop  # catch up before the pull request (see below)
+git fetch origin && git rebase origin/main     # catch up before the pull request (see below)
 python scripts/tester.py                       # the release check; signs .factory/test-reports/<sha>.md
 git push -u origin feature/project-archive     # refused without the tester's PASS
-gh pr create --base develop                    # description from .github/pull_request_template.md
+gh pr create --base main                       # description from .github/pull_request_template.md
 ```
 
 Then: CI runs (backend, frontend, docker), the reviewer reads it, feedback is fixed in **new
-commits on the same branch** (never a force-push), and the pull request merges into `develop` with
-a **merge commit**, so the branch stays visible in `git log --graph`.
+commits on the same branch** (never a force-push), and the pull request merges into `main` with
+a **merge commit**, so the branch stays visible in `git log --graph`. Before merging, the
+changed-file list is checked for anything that isn't project code or docs (scratch files, local
+test output, reports, uploads).
 
 ### Commit messages
 
@@ -65,16 +68,16 @@ cases, and screenshots of changed screens at 1280 and 390 px.
 
 | Guard | Where | Stops |
 |---|---|---|
-| Branch protection | GitHub settings, `main` and `develop` | Direct pushes, force-pushes, merging with red CI |
-| Pre-push check | `.githooks/pre-push` → `scripts/prepush_check.py` | Pushing `main`/`develop`, pushing a commit the tester hasn't passed, pushing a commit that adds a key or password |
+| Branch protection | GitHub settings, `main` | Direct pushes, force-pushes, merging with red CI |
+| Pre-push check | `.githooks/pre-push` → `scripts/prepush_check.py` | Pushing `main`, pushing a commit the tester hasn't passed, pushing a commit that adds a key or password |
 | Claude guard | `.claude/hooks/guard.py` | The same pushes from a Claude session, plus `--no-verify`, `--force`, `reset --hard`, edits to protected files |
 | `.gitignore` | repo root | `.env` files and `uploads/` ever being committed |
 
 ### Setting up branch protection (once, on GitHub)
 
-Settings → Branches → Add branch ruleset (or "Add rule"), once for `main` and once for `develop`:
+Settings → Branches → Add branch ruleset (or "Add rule"):
 
-1. Branch name pattern: `main` (then repeat with `develop`).
+1. Branch name pattern: `main`.
 2. Tick **Require a pull request before merging**.
 3. Tick **Require status checks to pass**, and add `backend`, `frontend` and `docker`
    (they appear after CI has run once on a pull request).
@@ -100,27 +103,27 @@ removed.
 ## The skills, and where each one happens in this project
 
 ### Create and switch branches
-Every milestone: `git switch develop`, `git switch -c feature/<name>`. `git branch -a` lists them,
+Every milestone: `git switch main`, `git switch -c feature/<name>`. `git branch -a` lists them,
 `git log --oneline --graph --all` shows how they relate.
 
-### Rebase or merge from `develop`
-Before opening a pull request, the branch catches up with `develop`:
+### Rebase or merge from `main`
+Before opening a pull request, the branch catches up with `main`:
 
-- **Rebase** (`git rebase origin/develop`) replays the branch's commits on top of the latest
-  `develop`. History stays a straight line and each commit still passes on its own. Used on a
+- **Rebase** (`git rebase origin/main`) replays the branch's commits on top of the latest
+  `main`. History stays a straight line and each commit still passes on its own. Used on a
   branch nobody else has pulled, before its first push.
-- **Merge** (`git merge origin/develop`) adds one commit that joins the two lines. Nothing is
+- **Merge** (`git merge origin/main`) adds one commit that joins the two lines. Nothing is
   rewritten, so it is the safe choice once the branch is pushed and others may have it.
 
 This project rebases before the first push and merges after it, so a pushed branch is never
 rewritten (and the guard refuses force-pushes anyway).
 
 ### Resolve a merge conflict
-M11 (notifications) and M12 (Kanban board) start from the same `develop` commit on purpose. Both
+M11 (notifications) and M12 (Kanban board) start from the same `main` commit on purpose. Both
 change the task status code and both add an Alembic migration whose parent is the same revision.
-When the second one catches up with `develop`:
+When the second one catches up with `main`:
 
-1. `git merge origin/develop` stops on the files both sides changed. `git status` lists them.
+1. `git merge origin/main` stops on the files both sides changed. `git status` lists them.
 2. In each file, the `<<<<<<<` / `=======` / `>>>>>>>` blocks show our side and theirs. Keep both
    behaviours (for example the Review status *and* the notification call), never just one side.
 3. Alembic now has two heads (`alembic heads` shows both). The fix is a new merge revision,
@@ -128,7 +131,7 @@ When the second one catches up with `develop`:
 4. Run the whole suite; `git add` the files and `git commit` to finish the merge.
 
 ### Revert safely
-`git revert <sha>` adds a new commit that undoes `<sha>`. On a shared branch like `develop` this is
+`git revert <sha>` adds a new commit that undoes `<sha>`. On a shared branch like `main` this is
 the only safe undo: `git reset` would rewrite history other people already have. The revert goes
 through its own pull request like any change. If no real mistake happens during the phase, a
 throwaway `practice/revert` branch demonstrates it and is then deleted, never merged.
@@ -148,9 +151,8 @@ one of theirs.
 
 ## Releases
 
-1. Open a pull request from `develop` into `main`; CI must pass.
-2. Merge it, then tag the merge commit: `git tag -a v2.0 -m "TaskFlow phase 2"` and
-   `git push origin v2.0`.
+1. The last milestone's pull request is merged into `main` and CI is green.
+2. Tag that commit: `git tag -a v2.0 -m "TaskFlow phase 2"` and `git push origin v2.0`.
 3. Deploy that tag to the VM with `deploy/deploy.sh` (`docs/DEPLOY_NUTANIX.md`).
 
 `v1.0` marks phase 1 (M0 to M8): the commit `main` held when phase 2 began.

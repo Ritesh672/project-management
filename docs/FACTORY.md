@@ -13,7 +13,7 @@
                          tester release check: scripts/tester.py + exploratory ── FAIL ──► back to build
                                     │ PASS (report for that exact commit)
                                     ▼
-                        git push (refused without the PASS)  ──►  PR into develop  ──►  YOU review, merge  ──►  release to main, deploy.sh
+                        git push (refused without the PASS)  ──►  PR into main  ──►  review, merge  ──►  tag a release, deploy.sh
 ```
 
 ## The parts
@@ -43,8 +43,8 @@ claude                      # then: "Take task T01 from docs/BACKLOG.md. Use pla
 Automated, one task:
 ```powershell
 python scripts/factory.py list
-python scripts/factory.py run T01          # builds in ../taskflow-wt-T01 on branch feature/T01, cut from develop
-python scripts/factory.py run T01 --pr     # also pushes and opens a PR into develop (needs gh)
+python scripts/factory.py run T01          # builds in ../taskflow-wt-T01 on branch feature/T01, cut from main
+python scripts/factory.py run T01 --pr     # also pushes and opens a PR into main (needs gh)
 ```
 
 In GitHub: create an issue from the *Factory task* template and add the label `factory` (repo secret `ANTHROPIC_API_KEY` required).
@@ -61,7 +61,7 @@ Windows note: everything here is Python or Node so it runs the same in PowerShel
    The gate stops accidents (a forgotten run, a push from the wrong branch, a push to `main`), not a
    determined person: `git push --no-verify` skips hooks by design, which is why the Claude guard refuses
    it, `core.hooksPath` changes, and any write to `.factory/test-reports/` other than `scripts/tester.py`.
-5. **Humans hold the keys.** No direct pushes to `main` or `develop`, no secrets in agent reach, deploys are run by you.
+5. **Humans hold the keys.** No direct pushes to `main`, no secrets in agent reach, deploys are run by you.
    Branches, pull requests and releases are described in `docs/GIT_WORKFLOW.md`.
 
 ## Suggested order of play

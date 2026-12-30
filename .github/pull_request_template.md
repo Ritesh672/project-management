@@ -12,7 +12,7 @@
 - **Screenshots:** <!-- new or changed screens at 1280 and 390 px, or "no screen changes" -->
 
 ## Checklist
-- [ ] Branched from `develop`; one commit per task with a conventional message
+- [ ] Branched from `main`; one commit per task with a conventional message
 - [ ] `python scripts/verify.py` passes and CI is green
 - [ ] A migration exists for every schema change; no applied migration was edited
 - [ ] `docs/ARCHITECTURE.md` / `docs/API.md` / README updated where the API, schema or setup changed

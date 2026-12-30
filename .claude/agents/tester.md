@@ -31,7 +31,7 @@ Run `python scripts/verify.py --quick`. Report tests added and bugs found (faili
    database, runs every browser check in `e2e/`, and writes the report with a verdict.
 3. If it fails: read the report, reproduce, and report the failure. Stop; no push.
 4. If it passes: look at what this push changes (`git log --oneline @{upstream}..HEAD` or
-   `git diff develop...HEAD --stat`). For each changed screen or endpoint, try at least two things
+   `git diff main...HEAD --stat`). For each changed screen or endpoint, try at least two things
    the automated checks don't cover, on ports 8002/5175 (never 8001/5174, which the release check
    uses) and always with the E2E database named explicitly:
    - PowerShell: `$env:DATABASE_URL = "<E2E_DATABASE_URL>"; uvicorn app.main:app --port 8002` (in `backend/`),

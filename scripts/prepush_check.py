@@ -2,7 +2,7 @@
 
 Called by `.githooks/pre-push` (git passes the refs on stdin) and by the Claude guard with
 `--refs <ref>...`. A commit passes when `.factory/test-reports/<sha>.md` ends in `VERDICT: PASS`;
-`python scripts/tester.py` writes that file. Pushes to main, master and develop are refused here
+`python scripts/tester.py` writes that file. Pushes to main and master are refused here
 too: they change only through a pull request. The commits being pushed are also scanned for keys
 and passwords (a Groq key, a private key, a real value after SECRET_KEY=, SMTP_PASSWORD= and the
 like), so a secret never reaches GitHub even on a tested commit.
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 NO_COMMIT = "0" * 40  # git sends this as the local sha when a branch is deleted
-PROTECTED_REFS = {"refs/heads/main", "refs/heads/master", "refs/heads/develop"}
+PROTECTED_REFS = {"refs/heads/main", "refs/heads/master"}
 # What a leaked secret looks like in an added line. Placeholders (`...`, `${VAR}`, `<...>`, empty)
 # and the short fakes in the tests (`gsk_x`) don't match: a real Groq key is about 50 characters.
 SECRET_PATTERNS = [

@@ -29,7 +29,7 @@ DANGEROUS_COMMANDS = [
 
 # git's own options that come before the subcommand (`git -C repo push ...`)
 GIT_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
-PROTECTED_BRANCHES = {"main", "master", "develop"}
+PROTECTED_BRANCHES = {"main", "master"}
 FORCE_FLAGS = {"--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror"}
 SHELL_SEPARATORS = {";", "&&", "||", "|", "&", "\n"}
 REPORTS_DIR = ".factory/test-reports"
@@ -192,7 +192,7 @@ def _check_git(cmd: str, cwd: str) -> int:
 
 
 def _check_push(args: list[str], repo: str) -> int:
-    """No force, no skipped hooks, no main/master/develop, and a tester PASS for what's pushed."""
+    """No force, no skipped hooks, no main/master, and a tester PASS for what's pushed."""
     for arg in args:
         name = arg.split("=", 1)[0]
         if name.startswith("--") and len(name) >= 4:
@@ -218,7 +218,7 @@ def _check_push(args: list[str], repo: str) -> int:
             return _block(f"couldn't tell which branch '{repo}' is on; give the folder literally.")
         if branch.removeprefix("refs/heads/") in PROTECTED_BRANCHES:
             return _block(
-                "never push to main, master or develop directly; push your feature branch "
+                "never push to main or master directly; push your feature branch "
                 "and open a pull request."
             )
         sources.append(source)
