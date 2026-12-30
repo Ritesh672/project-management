@@ -3756,7 +3756,7 @@
         "x-access": "signed in"
       },
       "patch": {
-        "description": "Partial update of name, description, dates or manager.",
+        "description": "Partial update of name, description, dates or manager. On an archived project only\n`manager_id`, sent alone, may change, so an admin who leaves can hand it over.",
         "operationId": "update_project",
         "parameters": [
           {
@@ -3832,7 +3832,7 @@
                 }
               }
             },
-            "description": "Name already used, or archived"
+            "description": "Name already used, or archived (then only a new manager may be set)"
           },
           "422": {
             "content": {

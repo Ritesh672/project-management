@@ -407,20 +407,34 @@ def test_an_archived_project_can_be_handed_to_a_new_manager(
     assert body["status"] == "paused"
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [{"name": "Renamed"}, {"description": None}],
+    ids=["a new name", "an explicit null"],
+)
 def test_a_handover_with_any_other_change_is_refused_in_an_archived_project(
-    as_admin: TestClient, db_session: Session, site: Project, admin: User
+    as_admin: TestClient, db_session: Session, site: Project, admin: User, extra: dict
 ) -> None:
     lead = make_admin(db_session, name="Dev Lead", email="lead@example.com")
     archive(db_session, site, admin)
 
-    response = as_admin.patch(
-        f"/api/projects/{site.id}", json={"manager_id": lead.id, "name": "Renamed"}
-    )
+    response = as_admin.patch(f"/api/projects/{site.id}", json={"manager_id": lead.id, **extra})
 
     assert response.status_code == 409
     assert response.json()["error"]["message"] == ARCHIVED
     db_session.refresh(site)
     assert (site.manager_id, site.name) == (admin.id, "Website relaunch")
+
+
+def test_an_empty_edit_of_an_archived_project_is_refused(
+    as_admin: TestClient, db_session: Session, site: Project, admin: User
+) -> None:
+    archive(db_session, site, admin)
+
+    response = as_admin.patch(f"/api/projects/{site.id}", json={})
+
+    assert response.status_code == 409
+    assert response.json()["error"]["message"] == ARCHIVED
 
 
 def test_the_new_manager_of_an_archived_project_must_be_an_active_admin(
@@ -442,10 +456,11 @@ def test_an_admin_who_managed_an_archived_project_can_leave_after_the_handover(
     archive(db_session, project, leaving)
 
     refused = as_admin.patch(f"/api/users/{leaving.id}", json={"is_active": False})
-    as_admin.patch(f"/api/projects/{project.id}", json={"manager_id": admin.id})
+    handover = as_admin.patch(f"/api/projects/{project.id}", json={"manager_id": admin.id})
     done = as_admin.patch(f"/api/users/{leaving.id}", json={"is_active": False})
 
     assert refused.status_code == 409  # still manages the archived project
+    assert handover.status_code == 200
     assert done.status_code == 200
     db_session.refresh(leaving)
     assert leaving.is_active is False

@@ -89,13 +89,17 @@ def project_overview(
     responses={
         **_ADMIN_ONLY,
         **_NOT_FOUND,
-        409: {"model": ErrorResponse, "description": "Name already used, or archived"},
+        409: {
+            "model": ErrorResponse,
+            "description": "Name already used, or archived (then only a new manager may be set)",
+        },
     },
 )
 def update_project(
     actor: AdminUser, project_id: PathId, body: ProjectUpdate, service: Service
 ) -> ProjectRead:
-    """Partial update of name, description, dates or manager."""
+    """Partial update of name, description, dates or manager. On an archived project only
+    `manager_id`, sent alone, may change, so an admin who leaves can hand it over."""
     return service.update(actor, project_id, body)
 
 

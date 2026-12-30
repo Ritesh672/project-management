@@ -329,7 +329,7 @@ Responses:
 
 **Edit a project** · **Access:** admin
 
-Partial update of name, description, dates or manager.
+Partial update of name, description, dates or manager. On an archived project only `manager_id`, sent alone, may change, so an admin who leaves can hand it over.
 
 Path parameters:
 
@@ -355,7 +355,7 @@ Responses:
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
 | 403 | Admins only | [ErrorResponse](#errorresponse) |
 | 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
-| 409 | Name already used, or archived | [ErrorResponse](#errorresponse) |
+| 409 | Name already used, or archived (then only a new manager may be set) | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
 ### `DELETE /api/projects/{project_id}`
