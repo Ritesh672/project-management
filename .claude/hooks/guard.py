@@ -192,7 +192,7 @@ def _check_git(cmd: str, cwd: str) -> int:
 
 
 def _check_push(args: list[str], repo: str) -> int:
-    """No force, no skipped hooks, nothing to main/master, and a tester PASS for what's pushed."""
+    """No force, no skipped hooks, no main/master, and a tester PASS for what's pushed."""
     for arg in args:
         name = arg.split("=", 1)[0]
         if name.startswith("--") and len(name) >= 4:
@@ -217,7 +217,10 @@ def _check_push(args: list[str], repo: str) -> int:
         if not branch:
             return _block(f"couldn't tell which branch '{repo}' is on; give the folder literally.")
         if branch.removeprefix("refs/heads/") in PROTECTED_BRANCHES:
-            return _block("never push to main/master; push your factory/<task> branch.")
+            return _block(
+                "never push to main or master directly; push your feature branch "
+                "and open a pull request."
+            )
         sources.append(source)
     check = subprocess.run(
         [sys.executable, str(PREPUSH_CHECK), "--repo", repo, "--refs", *sources],

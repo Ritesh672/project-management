@@ -687,10 +687,311 @@ With the owner's go-ahead, since it reaches GitHub and the reviewers:
 
 ---
 
+# Phase 2
+
+Five modules and disciplined Git, built from `docs/PHASE2_DESIGN.md` (the design: tables, rules,
+permissions, tests). Each milestone is one branch from `main` and one pull request back into it
+(`docs/GIT_WORKFLOW.md`); each task is one commit. Every task ships with the tests its design
+section lists, written first.
+
+# M9 Git foundation (`chore/git-workflow`)
+
+## T28 — Baseline: v1.0 and a green gate on every machine
+
+**Goal:** Phase 2 starts from a tagged release and a gate that passes on Windows as well as Linux.
+
+**Acceptance criteria**
+- `main` holds the finished M8 work and is tagged `v1.0`.
+- The two tests that fail only on Windows pass there: the env file path is compared with the
+  platform's separator, and the guard test writes repo paths with forward slashes.
+
+**Tests**
+- The full gate passes on Windows and in CI.
+
+## T29 — Branch workflow, secret scan and guide
+
+**Goal:** Work flows `feature/…` → pull request → `main` (releases are tags on `main`), and the
+tools enforce it. A `develop` branch was planned and dropped to keep two kinds of branch only.
+
+**Acceptance criteria**
+- The pre-push check and the Claude guard refuse direct pushes to `main`.
+- The pre-push check scans the added lines of unpushed commits for a Groq key, a private key, and a
+  real value after `SECRET_KEY`, `SMTP_PASSWORD`, `LLM_API_KEY` or `POSTGRES_PASSWORD` and an equals
+  sign; it names the file and line, never the secret, and lets placeholders through.
+- `scripts/factory.py` cuts `feature/<task>` from `main` and opens its pull request into
+  `main`; the reviewer and tester agents diff against `main`.
+- CI runs on pushes to `main` and on every pull request.
+- The hooks in `.claude/settings.json` use `$CLAUDE_PROJECT_DIR`, so they work from any folder.
+- `uploads/` is ignored. The pull request template asks for summary, how it works, test evidence.
+- `docs/GIT_WORKFLOW.md` explains the branches, the life of a change, branch protection, and each
+  Git skill (branch, rebase or merge, conflict, revert, cherry-pick, review) and where it happens.
+- `CLAUDE.md` carries the new Git rules, including no Claude attribution in commits or PRs.
+
+**Tests**
+- A push to `main` is refused by the hook and by the guard, even with a tester PASS.
+- The scan finds each kind of secret, ignores the tests' short fakes, placeholders and removed
+  lines, and refuses a tested commit that adds a key without printing it.
+- `.gitignore` covers `.env`, `.env.*` and `uploads/`, and keeps `.env.example`.
+
+# Login lockout (`fix/login-lockout`)
+
+## T29a — Temporary lockout after failed sign-ins
+
+**Goal:** Guessing a password is slow: five wrong passwords lock an account for 15 minutes, and
+nginx limits login requests per client IP.
+
+**Acceptance criteria**
+- `users.failed_login_attempts` and `users.locked_until`, in a migration whose server default
+  matches the model.
+- A locked account gets the same "Wrong email or password." as any other failure.
+- A successful sign-in clears the count; a wrong password after a lockout expires starts a new
+  count. PostgreSQL only: no SQLite branches.
+- nginx: 10 login requests a minute per IP (burst 5, then 429), only on `/api/auth/login`.
+- `docs/DECISIONS.md` records the trade-off: anyone who knows an email can lock that account for
+  15 minutes; the per-IP limit narrows it.
+
+**Tests**
+- Five failures lock; four don't; the correct password is refused while locked and accepted after.
+- The count restarts after a lockout expires; success clears earlier failures.
+- The nginx configuration test covers the zone and the login location in both HTTP and HTTPS.
+
+# M10 Project archive and restore (`feature/project-archive`)
+
+## T30 — Archive and restore: rules and API
+
+**Goal:** An admin archives a project without losing anything, and restores it exactly as it was.
+Design: "Project archive and restore".
+
+**Acceptance criteria**
+- `projects.archived_at` and `archived_by_id`, both set or both empty (CHECK), in one migration.
+- `POST /api/projects/{id}/archive` and `/restore`, admin only; archiving twice or restoring an
+  active project is a 409. The project keeps its status.
+- `GET /api/projects` lists active projects; `?archived=true` lists archived ones with who and when.
+- `Project.ongoing` treats archived as quiet, so counts, My work, reminders and emails skip it.
+- In an archived project, creating or changing tasks returns 409 for everyone; employees get 404
+  for the project itself.
+
+**Tests**
+- Archive then restore keeps the old status; who and when are recorded and cleared.
+- Archived work leaves dashboards, My work and reminder emails.
+- 409 on a new task or a task change; 403 for an employee archiving; 404 for an employee reading.
+
+## T31 — Archive screens
+
+**Goal:** Admins archive, find and restore projects in the app.
+
+**Acceptance criteria**
+- An Archive button (with confirmation) on the project page, a Restore button on an archived one.
+- An Archived view listing archived projects with who archived each and when.
+- A banner on an archived project; New task and every edit control hidden.
+- Loading, empty and error states; keyboard and 390 px; screenshots reviewed.
+
+**Tests**
+- A browser spec: archive, find it under Archived, restore, see it back in the list.
+
+# M11 Comments and notifications (`feature/notifications`)
+
+## T32 — Task comments with mentions
+
+**Goal:** Members discuss a task in place and can call someone in with `@Name`.
+Design: "Notifications and comments".
+
+**Acceptance criteria**
+- `comments` (task_id required for now, author, body up to 2,000 characters, created_at).
+- List and add on a task; delete your own (admins any). Admins and project members only.
+- `@Name` is matched to project members on the server; anyone else is ignored.
+- Refused with 409 in an archived project; read-only for employees in a paused one.
+
+**Tests**
+- Add, list, delete own, refuse deleting another's (403), outsider 404, empty body 422, 2,001
+  characters 422, a mention of a non-member notifies nobody.
+
+## T33 — In-app inbox
+
+**Goal:** People hear about changes that concern them, without email.
+
+**Acceptance criteria**
+- `user_notifications` as in the design, written in the same transaction as the change.
+- Events: task assigned or reassigned (new assignee), task status changed (manager and assignee),
+  mentioned in a comment. The actor is never notified.
+- `GET /api/notifications` (paged, `?unread=true`), `GET /api/notifications/unread-count`,
+  `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`; own rows only.
+
+**Tests**
+- Each event reaches exactly the right people and never the actor.
+- Another person's notification is 404 to read or mark; counts are per person.
+- A rolled-back change leaves no notification. Mark one, mark all, empty inbox.
+
+## T34 — Bell, notifications page and comment box
+
+**Goal:** The header shows what's new; a task shows its discussion.
+
+**Acceptance criteria**
+- A bell with the unread count (refreshed every 30 seconds and on focus), a dropdown of the latest
+  ten, a Notifications page with history and Mark all read.
+- A comment list and box on the task panel with a mention picker of project members.
+- Every screen state, keyboard, 390 px; screenshots reviewed.
+
+**Tests**
+- A browser spec: assign a task, the assignee's badge shows it, Mark all read clears it.
+
+# M12 Kanban board (`feature/kanban-board`)
+
+## T35 — Review status everywhere
+
+**Goal:** Review is a real task status across the app. Design: "Kanban board".
+
+**Acceptance criteria**
+- `review` joins `TaskStatus`; one migration replaces the CHECK.
+- Review counts as open work in progress, health, workload, attention, reminders and emails; the AI
+  planner and every screen know its label and colour.
+
+**Tests**
+- Every place that lists statuses is covered: dashboards, My work and emails count a review task
+  as open; the planner accepts it.
+
+## T36 — Card order and the move API
+
+**Goal:** A card's column and place are saved on the server.
+
+**Acceptance criteria**
+- `tasks.position`, filled for existing rows in id order per project and status.
+- `PATCH /api/tasks/{id}/move` with the target status and the card it follows (or none for top);
+  locks the target column, places the card, renumbers the column, and goes through the existing
+  status logic and its notifications.
+- Permission first: admins any card; employees their own cards in an ongoing project; else 403 (or
+  404 for a project they can't see) with nothing written.
+- Assignee and priority filters on the task list.
+
+**Tests**
+- Moves within and across columns persist; refused moves write nothing; an unknown status is 422;
+  two moves into one column keep a valid order; archived and paused projects refuse employees.
+
+## T37 — Drag-and-drop board
+
+**Goal:** Cards move by dragging, by keyboard and on a phone.
+
+**Acceptance criteria**
+- Four columns with `@dnd-kit` (justified in the PR), optimistic move with rollback and a plain
+  message when refused; the Move button stays as the fallback.
+- Assignee and priority filters in the URL, applied to all columns, with counts.
+
+**Tests**
+- A browser spec drags one card and reloads; the keyboard path moves another.
+
+# M13 Issue management (`feature/issue-management`)
+
+## T38 — Issues, activity and status rules
+
+**Goal:** Problems are raised and tracked per project. Design: "Issues".
+
+**Acceptance criteria**
+- `issues` and `issue_events` as in the design; `comments` gains `issue_id`, `task_id` becomes
+  optional, and a CHECK requires exactly one.
+- Status moves follow the design's table; anything else is 409. Every change writes one event.
+- Deactivating a person unassigns their open issues.
+
+**Tests**
+- Every allowed and refused move; reopen from Resolved and Closed; one event per change; the
+  exactly-one CHECK.
+
+## T39 — Issues API, comments and notifications
+
+**Goal:** Members raise and work issues through the API.
+
+**Acceptance criteria**
+- `GET`/`POST /api/projects/{id}/issues` (filters: status, severity, assignee), `GET`/`PATCH
+  /api/issues/{id}`, `POST /api/issues/{id}/status`, `GET /api/issues/{id}/activity`, comments.
+- Permissions as in the design's table; a linked task must be in the same project.
+- Notifications: raised (manager, assignee), assigned (assignee), status changed (reporter,
+  assignee); never the actor.
+
+**Tests**
+- Permissions per role, cross-project task refused, filters, outsider 404, archived 409,
+  notifications reach the right people.
+
+## T40 — Issue screens
+
+**Goal:** Issues are visible and workable in the app.
+
+**Acceptance criteria**
+- An Issues tab on the project with severity and status badges and filters; an issue page with the
+  activity timeline and comments; a Raise issue button on a task that pre-links it.
+- Every screen state, keyboard, 390 px; screenshots reviewed.
+
+**Tests**
+- A browser spec: raise, assign, resolve, close and reopen one issue.
+
+# M14 Attachments (`feature/attachments`)
+
+## T41 — File storage, checks and API
+
+**Goal:** Images and PDFs attach to projects and tasks, checked by the server. Design: "Attachments".
+
+**Acceptance criteria**
+- `attachments` as in the design; bytes in `uploads/<random id>`, never the file name.
+- Size counted while streaming (10 MB; over is 413); type from the first bytes (PNG, JPEG, GIF,
+  WebP, PDF; anything else 415; empty 422); display name cleaned.
+- Upload, list, download (`nosniff`, stored type, images inline, PDFs as attachment), delete.
+- Permissions as in the design's table; refused in archived projects, and for employees in paused.
+
+**Tests**
+- Every accepted and refused case the design lists; permissions on upload, download and delete.
+
+## T42 — Attachment screens
+
+**Goal:** People add, preview and remove files where they work.
+
+**Acceptance criteria**
+- A Choose file button and file list (name, type, size, uploader, date) on the project and task;
+  image preview; PDF download; delete with confirmation; the server's refusal shown plainly.
+
+**Tests**
+- A browser spec uploads an image, previews it and deletes it.
+
+## T43 — Volume, nginx, backup and delete-with-parent
+
+**Goal:** Files survive rebuilds, are backed up, and leave with their task or project.
+
+**Acceptance criteria**
+- An `uploads` Docker volume mounted into the API; nginx allows 12 MB on `/api/`.
+- `deploy/backup.sh` archives the volume with the database dump.
+- Deleting a task or project deletes its files after the commit; a failed delete is logged only.
+
+**Tests**
+- Deleting a task removes its files; the nginx configuration test covers the size limit.
+
+# M15 Wrap-up and release (`docs/phase-2`)
+
+## T44 — Demo data and documents
+
+**Goal:** Phase 2 can be demoed and explained from the docs alone.
+
+**Acceptance criteria**
+- Demo data with archived projects, comments, notifications, issues and attachments.
+- README, `docs/DECISIONS.md`, `docs/DEMO.md`, `docs/API.md` and screenshots updated.
+
+**Tests**
+- The docs test still passes; the demo seed runs on an empty database.
+
+## T45 — Release v2.0, deploy and evidence
+
+**Goal:** Phase 2 is live and its Git history is ready to show.
+
+**Acceptance criteria**
+- The last pull request merged into `main` and tagged `v2.0`; deployed with `deploy/deploy.sh`.
+- An evidence list: the pull requests, the conflict and its resolution, a revert, a cherry-pick,
+  and the two reviews.
+
+**Tests**
+- The deployed app passes the smoke checks in `docs/DEPLOY_NUTANIX.md`.
+
+---
+
 # Later
-Ideas that did not pass the "removes a chore" test for v1: comments, attachments, time tracking,
-task dependencies, Kanban drag-and-drop, account lockout, two-factor login, continuous deployment,
-dark mode, custom dashboards, timeline (Gantt) view.
+Ideas that did not pass the "removes a chore" test for v1 (comments, attachments and Kanban
+drag-and-drop are now built in phase 2): time tracking, task dependencies, account lockout,
+two-factor login, continuous deployment, dark mode, custom dashboards, timeline (Gantt) view.
 
 After v1, for email: an email log screen for admins (Mailpit shows the demo's; the People list shows
 invite failures), per-person email settings, public holidays in the working-day calendar, a task

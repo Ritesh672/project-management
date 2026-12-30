@@ -1,15 +1,15 @@
 """The factory line: takes a backlog task, produces a verified, reviewed branch (and optional PR).
 
     python scripts/factory.py list
-    python scripts/factory.py run T02                 # build task T02 in an isolated git worktree
-    python scripts/factory.py run T02 --pr            # ...and push + open a PR with `gh`
+    python scripts/factory.py run T02                 # build T02 on feature/T02, cut from main
+    python scripts/factory.py run T02 --pr            # ...and push + open a PR into main
     python scripts/factory.py run T02 --max-rounds 4  # allow more fix rounds
 
 Pipeline per task (each stage is a separate headless Claude session, so the reviewer
 never grades its own work):
 
     plan + implement + test + explain -> verify.py -> independent review -> (loop on failure)
-    -> tester release check -> push -> human PR review
+    -> tester release check -> push -> PR into main -> human review and merge
 
 Specs live in docs/BACKLOG.md as `## T<nn> — Title` sections.
 Requires: git, the `claude` CLI (logged in or ANTHROPIC_API_KEY set), optionally `gh`.
@@ -28,6 +28,7 @@ BACKLOG = ROOT / "docs" / "BACKLOG.md"
 TASK_HEADER = re.compile(r"^## (T\d+) — (.+)$", re.MULTILINE)
 MAX_TURNS_BUILD = 60
 MAX_TURNS_REVIEW = 20
+BASE = "main"  # work branches start from main and return by pull request (docs/GIT_WORKFLOW.md)
 
 
 def load_tasks() -> dict[str, tuple[str, str]]:
@@ -100,7 +101,7 @@ TASK SPEC
 
 def review(task_id: str, worktree: Path) -> tuple[bool, str]:
     prompt = (
-        f"Use the `reviewer` subagent to review task {task_id}: run `git diff main...HEAD` and "
+        f"Use the `reviewer` subagent to review task {task_id}: run `git diff {BASE}...HEAD` and "
         "`python scripts/verify.py`, apply the checklist, and end with `VERDICT: APPROVE` "
         "or `VERDICT: CHANGES`."
     )
@@ -130,10 +131,10 @@ def main() -> int:
         sys.exit(f"unknown task {args.task_id}; try `list`")
     title, spec = tasks[args.task_id]
 
-    branch = f"factory/{args.task_id}"
+    branch = f"feature/{args.task_id}"
     worktree = ROOT.parent / f"{ROOT.name}-wt-{args.task_id}"
     if not worktree.exists():
-        sh(["git", "worktree", "add", "-b", branch, str(worktree), "main"])
+        sh(["git", "worktree", "add", "-b", branch, str(worktree), BASE])
         # The tester's browser checks need both Node projects; install once per worktree.
         for project in ("frontend", "e2e"):
             if (worktree / project / "package-lock.json").exists():
@@ -180,7 +181,16 @@ def main() -> int:
                     continue
                 sh(["git", "push", "-u", "origin", branch], cwd=worktree)
                 sh(
-                    ["gh", "pr", "create", "--fill", "--title", f"{args.task_id}: {title}"],
+                    [
+                        "gh",
+                        "pr",
+                        "create",
+                        "--fill",
+                        "--base",
+                        BASE,
+                        "--title",
+                        f"{args.task_id}: {title}",
+                    ],
                     cwd=worktree,
                 )
             return 0

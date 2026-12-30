@@ -2,24 +2,43 @@
 
 Called by `.githooks/pre-push` (git passes the refs on stdin) and by the Claude guard with
 `--refs <ref>...`. A commit passes when `.factory/test-reports/<sha>.md` ends in `VERDICT: PASS`;
-`python scripts/tester.py` writes that file. Pushes to main/master are refused here too: they go
-through a pull request.
+`python scripts/tester.py` writes that file. Pushes to main and master are refused here
+too: they change only through a pull request. The commits being pushed are also scanned for keys
+and passwords (a Groq key, a private key, a real value after SECRET_KEY=, SMTP_PASSWORD= and the
+like), so a secret never reaches GitHub even on a tested commit.
 
 This stops accidents (a forgotten test run, a push from the wrong branch), not a determined
 person: `git push --no-verify` skips git hooks by design, so the Claude guard refuses that flag.
 """
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 NO_COMMIT = "0" * 40  # git sends this as the local sha when a branch is deleted
 PROTECTED_REFS = {"refs/heads/main", "refs/heads/master"}
+# What a leaked secret looks like in an added line. Placeholders (`...`, `${VAR}`, `<...>`, empty)
+# and the short fakes in the tests (`gsk_x`) don't match: a real Groq key is about 50 characters.
+SECRET_PATTERNS = [
+    (re.compile(r"gsk_[A-Za-z0-9]{32,}"), "a Groq API key"),
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "a private key"),
+    (
+        re.compile(
+            r"\b(SECRET_KEY|SMTP_PASSWORD|LLM_API_KEY|POSTGRES_PASSWORD)\s*=\s*"
+            r"(?![.$<])['\"]?[^\s'\"]{8,}"
+        ),
+        "a password or key",
+    ),
+]
 
 
 def git(repo: Path, *args: str) -> str | None:
-    result = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
+    # UTF-8 explicitly: diffs hold characters a Windows locale codec (cp1252) can't decode
+    result = subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, encoding="utf-8", errors="replace"
+    )
     return result.stdout.strip() if result.returncode == 0 else None
 
 
@@ -42,6 +61,39 @@ def report_passes(repo: Path, sha: str) -> bool:
     lines = [line.strip() for line in report.read_text(encoding="utf-8").splitlines()]
     verdicts = [line for line in lines if line.startswith("VERDICT:")]
     return bool(verdicts) and verdicts[-1] == "VERDICT: PASS"
+
+
+def find_secrets(diff_text: str) -> list[str]:
+    """`path:line: what` for each added line of a `git log -p` diff that looks like a secret.
+
+    The secret itself is never repeated, so the message is safe to print.
+    """
+    findings, path, line_no = [], "?", 0
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            path = line[4:].removeprefix("b/")
+            line_no = 0
+        elif line.startswith("@@"):
+            hunk = re.search(r"\+(\d+)", line)
+            line_no = int(hunk.group(1)) - 1 if hunk else 0
+        elif line.startswith("+"):
+            line_no += 1
+            for pattern, what in SECRET_PATTERNS:
+                if pattern.search(line):
+                    findings.append(f"{path}:{line_no}: {what}")
+                    break
+        elif line.startswith(" "):  # context; "-" lines and "\\ No newline" markers don't count
+            line_no += 1
+    return findings
+
+
+def unpushed_diff(repo: Path, sha: str) -> str:
+    """Every change in the commits up to `sha` that no remote branch has yet.
+
+    Empty if git fails (an unknown sha): the push is still refused, since that sha has no report.
+    """
+    log = ["log", "-p", "--format=", "--no-color", "--no-ext-diff", sha, "--not", "--remotes"]
+    return git(repo, *log) or ""
 
 
 def pushed_refs(stdin_text: str) -> list[tuple[str, str]]:
@@ -85,6 +137,17 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     commits = [commit_of(repo, ref) for ref, _ in targets if ref != NO_COMMIT]
+    secrets = sorted({found for sha in commits for found in find_secrets(unpushed_diff(repo, sha))})
+    if secrets:
+        print(
+            "Push refused: these added lines look like a secret:\n  "
+            + "\n  ".join(secrets)
+            + "\nMove it to an environment variable (see .env.example) and rewrite the commit"
+            "\nbefore pushing. If it was ever real, rotate it.",
+            file=sys.stderr,
+        )
+        return 1
+
     not_passed = [sha for sha in commits if not report_passes(repo, sha)]
     if not not_passed:
         return 0

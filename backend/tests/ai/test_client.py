@@ -5,6 +5,7 @@ Every test uses httpx.MockTransport; nothing here touches the network.
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 
 import httpx
 import pytest
@@ -330,7 +331,7 @@ def test_check_llm_without_a_key_says_which_file_it_read(
     """The most common setup mistake is a .env in the wrong folder: name the one that's read."""
     monkeypatch.setenv("TASKFLOW_ENV_FILE", "/srv/taskflow.env")
     check_llm(OpenAICompatibleClient([]))
-    assert "/srv/taskflow.env" in capsys.readouterr().out
+    assert str(Path("/srv/taskflow.env")) in capsys.readouterr().out  # \srv\... on Windows
 
 
 # ask(): one model, and why it failed

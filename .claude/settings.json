@@ -35,14 +35,14 @@
       {
         "matcher": "Bash|Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "python .claude/hooks/guard.py" }
+          { "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\"" }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "python scripts/verify.py --hook", "timeout": 600 }
+          { "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/scripts/verify.py\" --hook", "timeout": 600 }
         ]
       }
     ]
