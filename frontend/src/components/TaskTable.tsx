@@ -161,15 +161,18 @@ export function TaskFilterBar({
   );
 }
 
-/** Everyone can open a task: admins get the edit form, employees a read-only view. */
+/** Everyone can open a task: admins get the edit form, employees a read-only view. In an
+ *  archived project (`readOnly`) nobody can change a status. */
 export function TaskTable({
   tasks,
   onOpen,
   showProject = false,
+  readOnly = false,
 }: {
   tasks: Task[];
   onOpen: (task: Task) => void;
   showProject?: boolean;
+  readOnly?: boolean;
 }) {
   const { data: me } = useMe();
   const isAdmin = me?.role === "admin";
@@ -194,7 +197,7 @@ export function TaskTable({
             {tasks.map((task) => {
               // an employee's task in a paused or completed project is frozen (the server refuses a change)
               const frozen = !isAdmin && onHold(task.project.status);
-              const canMove = isAdmin || (task.assignee?.id === me?.id && !frozen);
+              const canMove = !readOnly && (isAdmin || (task.assignee?.id === me?.id && !frozen));
               return (
                 <tr key={task.id} className={task.status === "completed" ? "row-done" : ""}>
                   <td>

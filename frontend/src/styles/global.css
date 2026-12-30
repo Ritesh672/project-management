@@ -476,6 +476,13 @@ a.status-seg:hover { filter: brightness(0.9); }
 .banner-info { background: var(--brand-soft); color: var(--brand-strong); }
 /* a paused or completed project: says what that means, without alarm (M7) */
 .banner-hold { background: var(--sunken); color: var(--ink); border: 1px solid var(--line); }
+/* an archived project: the same neutral banner, with who and when, and Restore at its end (T31) */
+.banner-archived { display: flex; align-items: center; gap: var(--space-3); }
+.banner-archived > svg { flex: none; color: var(--ink-2); }
+.banner-archived p { flex: 1; }
+.dialog-text { display: flex; flex-direction: column; gap: var(--space-3); }
+.banner-archived strong { font-weight: var(--weight-medium); }
+.banner-archived .button { flex: none; }
 .plan-panel { padding: var(--space-5); }
 .plan-way { padding-top: var(--space-5); }
 .plan-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
@@ -563,7 +570,10 @@ input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand); }
   .sidebar-footer { flex-direction: row; padding: var(--space-3) var(--space-2) 0; }
   .page { padding: var(--space-4) var(--space-3) var(--space-6); }
   .page-header { flex-wrap: wrap; }
-  .head-actions { flex: 1 1 100%; flex-wrap: wrap; } /* a project's five buttons (M7) wrap under the title, not off the page */
+  .head-actions { flex: 1 1 100%; flex-wrap: wrap; } /* a project's six buttons (M7, T31) wrap under the title, not off the page */
+  .banner-archived { flex-wrap: wrap; }
+  .banner-archived > svg { align-self: flex-start; } /* beside the first line of the wrapped text */
+  .banner-archived p { flex-basis: calc(100% - var(--space-6)); }
   .form-row { grid-template-columns: 1fr; }
   .modal-body { padding: var(--space-4); }
   .table th, .table td { padding: var(--space-2) var(--space-3); }

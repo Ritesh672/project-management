@@ -6,10 +6,17 @@ import type { Dashboard, Page, Project, ProjectInput, ProjectOverview, ProjectRe
 
 export const PROJECT_PAGE_SIZE = 25;
 
-export function useProjects(q: string, offset: number) {
+/** Active projects, or with `archived` the archived ones, most recently archived first. */
+export function useProjects(q: string, offset: number, archived = false) {
   return useQuery({
-    queryKey: ["projects", { q, offset }],
-    queryFn: () => api<Page<Project>>("GET", "/projects", undefined, { q, limit: PROJECT_PAGE_SIZE, offset }),
+    queryKey: ["projects", { q, offset, archived }],
+    queryFn: () =>
+      api<Page<Project>>("GET", "/projects", undefined, {
+        q,
+        limit: PROJECT_PAGE_SIZE,
+        offset,
+        archived: archived || undefined, // the active list asks without it
+      }),
     placeholderData: (previous) => previous,
   });
 }
@@ -56,6 +63,19 @@ export function useProjectAction() {
       api<Project | ProjectResumed>("POST", `/projects/${id}/${action}`),
     // pause and complete also discard an open AI plan; a refusal (another admin got there first)
     // refreshes too, so the page shows the project as it now is
+    onSettled: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ["plans"] })]),
+  });
+}
+
+/** Archive or restore. Archiving takes the project out of every list, count and email, and
+ *  discards its open AI plan; restoring puts it all back. So everything refreshes, as on pause;
+ *  a refusal (another admin got there first) too, so the page shows the project as it now is. */
+export function useArchiveProject() {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateWork();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: number; action: "archive" | "restore" }) =>
+      api<Project>("POST", `/projects/${id}/${action}`),
     onSettled: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ["plans"] })]),
   });
 }

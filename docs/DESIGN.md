@@ -250,6 +250,16 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
   that means; its tasks carry a small neutral "Paused" or "Project completed" label where an
   employee would otherwise change them. Pause and Complete confirm in a Dialog that says what will
   happen; Resume and Reopen act at once and a notice says what changed.
+- **Archived** (T31): an admin archives a project from its page (Archive, between Edit and Delete)
+  after a Dialog that says what happens: it leaves the lists, Home's counts and every email, turns
+  read-only, nothing is deleted, and it can be restored. The page stays put and shows a neutral
+  `.banner-hold` banner with who archived it and when, and Restore (focus moves to it, so the undo
+  is one key away); Restore puts focus back on Archive and a notice says "Restored.". While
+  archived the page hides everything the server would refuse (Plan with AI, Pause/Resume/Complete/
+  Reopen, Edit, Add task, status menus, Move, the task form: tasks open read-only) and keeps
+  Delete; health and the pace fill read "Archived" in neutral grey. "Archived" is never a status
+  colour. Projects has an Active / Archived switch (admins only, `?archived=true` in the URL);
+  the Archived list shows who archived each project and when, latest first, and opens the project.
 - **Blocked pill**: solid red with a no-entry icon wherever a blocked task appears; the reason is
   read out with it and shown in full on My work and in the task.
 - **StatTile**: number + label, a link; no icons-in-circles, no gradient.

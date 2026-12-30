@@ -15,9 +15,18 @@ import { StatusPill } from "./ui/StatusPill";
 /**
  * What an employee sees on opening a task: everything about it, and the one thing they can
  * say about it besides its status: that they're blocked, and why. The reason form opens in the
- * same dialog; when it closes, focus goes back to the button that opened it.
+ * same dialog; when it closes, focus goes back to the button that opened it. Admins see it in an
+ * archived project, where nothing can change.
  */
-export function TaskDetails({ task: initial, onClose }: { task: Task; onClose: () => void }) {
+export function TaskDetails({
+  task: initial,
+  archived = false,
+  onClose,
+}: {
+  task: Task;
+  archived?: boolean;
+  onClose: () => void;
+}) {
   const { data: me } = useMe();
   const [task, setTask] = useState(initial); // shows a flag set or cleared here straight away
   const [flagging, setFlagging] = useState(false);
@@ -25,7 +34,7 @@ export function TaskDetails({ task: initial, onClose }: { task: Task; onClose: (
   const flagButton = useRef<HTMLButtonElement>(null);
   // a paused or completed project's tasks are frozen for their employee (the server refuses a change)
   const frozen = me?.role !== "admin" && onHold(task.project.status);
-  const canFlag = task.assignee?.id === me?.id && task.status !== "completed" && !frozen;
+  const canFlag = task.assignee?.id === me?.id && task.status !== "completed" && !frozen && !archived;
 
   const returnFocus = useRef(false);
   const backToDetails = (updated?: Task) => {
@@ -81,7 +90,8 @@ export function TaskDetails({ task: initial, onClose }: { task: Task; onClose: (
               {onHold(task.project.status) && <span className="frozen-note">{holdLabel(task.project.status)}</span>}
             </dd>
           </dl>
-          {frozen && (
+          {archived && <p className="hint">This project is archived, so its tasks can't change until it's restored.</p>}
+          {frozen && !archived && (
             <p className="hint">
               {task.project.status === "paused"
                 ? "This project is paused, so its tasks can't change until an admin resumes it."

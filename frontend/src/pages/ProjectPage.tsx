@@ -1,16 +1,17 @@
 import { Columns3, LayoutDashboard, List, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { useMe } from "../api/auth";
 import { ApiError } from "../api/client";
 import { currentPlan, useProjectPlans } from "../api/plans";
-import { useDeleteProject, useProject, useProjectAction } from "../api/projects";
+import { useArchiveProject, useDeleteProject, useProject, useProjectAction } from "../api/projects";
 import { TASK_PAGE_SIZE, useProjectTasks } from "../api/tasks";
 import type { Task } from "../api/types";
 import { useUsers } from "../api/users";
 import { EmptyState, ErrorBanner, SkeletonRows } from "../components/Feedback";
 import { daysLeftLabel, formatDate } from "../components/format";
+import { ArchiveDialog, ArchivedBanner } from "../components/ProjectArchive";
 import { HoldActions, HoldBanner } from "../components/ProjectHold";
 import { holdLabel, onHold } from "../components/projectState";
 import { ProjectForm } from "../components/ProjectForm";
@@ -69,6 +70,20 @@ export function ProjectPage() {
   }, [notice, projectId]);
   const [editingProject, setEditingProject] = useState(false);
   const [taskForm, setTaskForm] = useState<Task | "new" | null>(null);
+  const archive = useArchiveProject();
+  const [confirmingArchive, setConfirmingArchive] = useState(false);
+  const archived = !!project.data?.archived_at;
+  // After Archive, focus goes to the banner's Restore; after Restore, back to Archive. In an effect
+  // on the change itself, so it runs after the dialog's cleanup hands focus back to a button
+  // that's gone. Only for a change made here: another admin's shows no jump.
+  const archiveButton = useRef<HTMLButtonElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (archived ? restoreButton : archiveButton).current?.focus();
+  }, [archived]);
 
   const correcting = usePastEndGuard(tasks.data, (offset) => setFilters({ page: offset / TASK_PAGE_SIZE + 1 }));
 
@@ -85,8 +100,29 @@ export function ProjectPage() {
   };
 
   const open = p.stats.total_tasks > p.stats.completed;
-  const plannable = p.status === "planning" || p.status === "active";
+  const plannable = !archived && (p.status === "planning" || p.status === "active");
   const openPlan = currentPlan(plans.data).open;
+  // an archived project is read-only for everyone until restored: no control that would be refused
+  const canEdit = isAdmin && !archived;
+
+  const runArchive = (action: "archive" | "restore") => {
+    setNotice({ projectId, text: undefined }); // an earlier notice no longer says what just happened
+    moveFocus.current = true;
+    archive.mutate(
+      { id: p.id, action },
+      {
+        onSuccess: () => {
+          setConfirmingArchive(false);
+          if (action === "restore") setNotice({ projectId, text: "Restored. It's back in the lists and counts." });
+        },
+        onError: () => (moveFocus.current = false),
+      },
+    );
+  };
+  const closeArchive = () => {
+    setConfirmingArchive(false);
+    archive.reset();
+  };
 
   return (
     <section>
@@ -94,7 +130,13 @@ export function ProjectPage() {
         title={p.name}
         back={{ to: "/projects", label: "Projects" }}
         actions={
-          isAdmin && (
+          isAdmin &&
+          (archived ? (
+            // Restore is on the banner, next to what it undoes; deleting stays possible
+            <button className="button danger" onClick={deleteProject}>
+              Delete
+            </button>
+          ) : (
             <>
               {plannable && (
                 <Link className="button" to={`/projects/${p.id}/plan`}>
@@ -110,11 +152,21 @@ export function ProjectPage() {
               <button className="button" onClick={() => setEditingProject(true)}>
                 Edit
               </button>
+              <button
+                ref={archiveButton}
+                className="button"
+                onClick={() => {
+                  archive.reset(); // an earlier refusal isn't about this
+                  setConfirmingArchive(true);
+                }}
+              >
+                Archive
+              </button>
               <button className="button danger" onClick={deleteProject}>
                 Delete
               </button>
             </>
-          )
+          ))
         }
       >
         {p.description && <p className="pre-wrap">{p.description}</p>}
@@ -122,20 +174,34 @@ export function ProjectPage() {
           <li className="num">
             {formatDate(p.start_date)} to {formatDate(p.deadline)}
           </li>
-          {onHold(p.status) ? <li>{holdLabel(p.status)}</li> : open && <li>{daysLeftLabel(p.deadline)}</li>}
+          {/* archived work isn't late or due: the banner says why */}
+          {onHold(p.status) ? (
+            <li>{holdLabel(p.status)}</li>
+          ) : (
+            open && !archived && <li>{daysLeftLabel(p.deadline)}</li>
+          )}
           <li>Managed by {p.manager.name}</li>
         </ul>
       </PageHeader>
 
       {/* the page stays mounted when moving to another project: a refusal belongs to its own */}
       {hold.variables?.id === projectId && <ErrorBanner error={hold.error} />}
-      <HoldBanner project={p} />
+      {archive.variables?.id === projectId && <ErrorBanner error={archive.error} />}
+      <ArchivedBanner
+        project={p}
+        isAdmin={isAdmin}
+        action={archive}
+        onRestore={() => runArchive("restore")}
+        restoreRef={restoreButton}
+      />
+      {/* archived wins: its banner says the project can't change, so Resume or Reopen can wait */}
+      {!archived && <HoldBanner project={p} />}
       {notice.text && notice.projectId === projectId && (
         <div className="banner banner-done" role="status">
           {notice.text}
         </div>
       )}
-      {isAdmin && openPlan && (
+      {canEdit && openPlan && (
         <div className="banner banner-info plan-banner" role="status">
           {openPlan.status === "ready" ? "A plan is ready to review." : "The AI is drafting a plan."}{" "}
           <Link to={`/projects/${p.id}/plan`}>{openPlan.status === "ready" ? "Review the plan" : "See progress"}</Link>
@@ -146,13 +212,14 @@ export function ProjectPage() {
         <div className="project-pace">
           <div className="pace-head">
             <span className="stat-label">{isAdmin ? "Progress" : "Your progress"}</span>
-            <HealthBadge health={p.health} status={p.status} />
+            <HealthBadge health={p.health} status={p.status} archived={archived} />
           </div>
           <PaceBar
             percent={p.stats.progress_percent}
             elapsed={p.time_elapsed_percent}
             health={p.health}
             status={p.status}
+            archived={archived}
           />
         </div>
         <div className="stat-row">
@@ -183,7 +250,7 @@ export function ProjectPage() {
             { value: "board", label: "Board", icon: <Columns3 size={16} aria-hidden="true" /> },
           ]}
         />
-        {isAdmin && (
+        {canEdit && (
           <button className="button primary" onClick={() => setTaskForm("new")}>
             Add task
           </button>
@@ -200,6 +267,7 @@ export function ProjectPage() {
         ) : view === "board" ? (
           <TaskBoard
             projectId={p.id}
+            readOnly={archived}
             filters={filters}
             onOpen={(task) => setTaskForm(task)}
             onShowAll={(status) => setFilters({ status: [status] }, "table")}
@@ -215,12 +283,12 @@ export function ProjectPage() {
                     Clear filters
                   </button>
                 )}
-                {!filtered && isAdmin && <p>Add the first task to get this project moving.</p>}
+                {!filtered && canEdit && <p>Add the first task to get this project moving.</p>}
               </EmptyState>
             )}
             {!!tasks.data?.items.length && (
               <>
-                <TaskTable tasks={tasks.data.items} onOpen={(task) => setTaskForm(task)} />
+                <TaskTable tasks={tasks.data.items} onOpen={(task) => setTaskForm(task)} readOnly={archived} />
                 <Pager
                   total={tasks.data.total}
                   limit={TASK_PAGE_SIZE}
@@ -236,10 +304,21 @@ export function ProjectPage() {
       {editingProject && (
         <ProjectForm project={p} onClose={() => setEditingProject(false)} onSaved={() => setEditingProject(false)} />
       )}
-      {taskForm && isAdmin && (
+      {taskForm && canEdit && (
         <TaskForm projectId={p.id} task={taskForm === "new" ? null : taskForm} onClose={() => setTaskForm(null)} />
       )}
-      {taskForm && taskForm !== "new" && !isAdmin && <TaskDetails task={taskForm} onClose={() => setTaskForm(null)} />}
+      {taskForm && taskForm !== "new" && !canEdit && (
+        <TaskDetails task={taskForm} archived={archived} onClose={() => setTaskForm(null)} />
+      )}
+      {confirmingArchive && !archived && (
+        <ArchiveDialog
+          project={p}
+          openPlan={openPlan}
+          action={archive}
+          onConfirm={() => runArchive("archive")}
+          onClose={closeArchive}
+        />
+      )}
     </section>
   );
 }

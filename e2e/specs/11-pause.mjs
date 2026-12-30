@@ -45,8 +45,8 @@ export default async function (browser, check) {
   await admin.waitForSelector("h1");
   check.ok(
     JSON.stringify(await headerButtons(admin)) ===
-      JSON.stringify(["Plan with AI", "Pause", "Complete", "Edit", "Delete"]),
-    "an ongoing project offers Plan with AI, Pause, Complete, Edit and Delete",
+      JSON.stringify(["Plan with AI", "Pause", "Complete", "Edit", "Archive", "Delete"]),
+    "an ongoing project offers Plan with AI, Pause, Complete, Edit, Archive and Delete",
   );
 
   // Pause asks first, and says an open AI plan will be discarded (the plan list is stood in for
@@ -99,9 +99,10 @@ export default async function (browser, check) {
     "once paused, a banner says since when and what it means, health reads Paused, and nothing says late",
   );
   check.ok(
-    JSON.stringify(await headerButtons(admin)) === JSON.stringify(["Resume", "Complete", "Edit", "Delete"]) &&
+    JSON.stringify(await headerButtons(admin)) ===
+      JSON.stringify(["Resume", "Complete", "Edit", "Archive", "Delete"]) &&
       (await focusLandsOn(admin, "Resume")),
-    "a paused project offers Resume, Complete, Edit and Delete (no Plan with AI); focus is on Resume",
+    "a paused project offers Resume, Complete, Edit, Archive and Delete (no Plan with AI); focus is on Resume",
   );
   const lateRow = admin.locator(`tr:has-text('Late ${s}')`);
   await lateRow.waitFor();
@@ -277,9 +278,9 @@ export default async function (browser, check) {
     (await banner.innerText()).startsWith("Completed. Its tasks are frozen for employees") &&
       (await admin.locator(".project-summary .health-badge").innerText()).trim() === "Completed" &&
       (await notice.count()) === 0 &&
-      JSON.stringify(await headerButtons(admin)) === JSON.stringify(["Reopen", "Edit", "Delete"]) &&
+      JSON.stringify(await headerButtons(admin)) === JSON.stringify(["Reopen", "Edit", "Archive", "Delete"]) &&
       (await focusLandsOn(admin, "Reopen")),
-    "a completed project says so, reads Completed, and offers Reopen, Edit and Delete; focus is on Reopen",
+    "a completed project says so, reads Completed, and offers Reopen, Edit, Archive and Delete; focus is on Reopen",
   );
   await employee.goto(`${BASE}/my-work`);
   await onHold.waitFor();
