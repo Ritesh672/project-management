@@ -78,7 +78,10 @@ class AuthService:
         )
 
     def set_password(self, token: str, password: str) -> User:
-        """Use a one-time link: set the password and make the link unusable."""
+        """Use a one-time link: set the password and make the link unusable.
+
+        A new password also ends any lockout: the old one was what was being guessed.
+        """
         user = self.users.get_by_password_token(hash_one_time_token(token))
         expires = user.password_token_expires_at if user else None
         if user is None or not user.is_active or expires is None or expires <= self.clock.now():
@@ -88,9 +91,12 @@ class AuthService:
         user.password_hash = hash_password(password)
         user.password_token_hash = None
         user.password_token_expires_at = None
+        user.failed_login_attempts = 0
+        user.locked_until = None
         self.session.commit()
         return user
 
 
 def _is_locked(user: User, now: datetime) -> bool:
+    """True while `locked_until` is still ahead; at that moment itself the lock is over."""
     return user.locked_until is not None and user.locked_until > now

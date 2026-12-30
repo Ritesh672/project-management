@@ -24,6 +24,8 @@ the same as the model's, and a test compares the two.
    15 minutes exactly, the lock is over.
 5. **After a lock ends**, a wrong password starts a fresh count at 1; the right one clears
    everything. A correct sign-in also clears any earlier failures below five.
+6. **Setting a new password from a one-time link ends a lockout** at once: the old password was
+   what was being guessed, and the person shouldn't wait 15 minutes to use the new one.
 
 "Now" comes from the injected clock, so the tests freeze time and step it forward (14:59 still locked,
 15:00 open).

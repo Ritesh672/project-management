@@ -295,6 +295,24 @@ def test_link_works_only_once(client: TestClient, db_session: Session, clock: Fr
     assert again.json()["error"]["code"] == "invalid_token"
 
 
+def test_a_new_password_from_a_link_ends_a_lockout(
+    client: TestClient, db_session: Session, employee: User, clock: FrozenClock
+) -> None:
+    for _ in range(5):
+        login(client, "asha@example.com", "wrong password")
+    token = give_link(db_session, employee, clock)
+
+    new_password = "a brand new passphrase"
+    response = client.post(
+        "/api/auth/set-password", json={"token": token, "password": new_password}
+    )
+
+    assert response.status_code == 200
+    assert employee.failed_login_attempts == 0
+    assert employee.locked_until is None
+    assert login(client, "asha@example.com", new_password).status_code == 200
+
+
 def test_expired_link_is_rejected(
     client: TestClient, db_session: Session, clock: FrozenClock
 ) -> None:

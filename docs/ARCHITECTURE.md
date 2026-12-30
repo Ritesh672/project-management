@@ -199,9 +199,10 @@ every request reloads the user, and cancels any unused set-password link.
 
 Five wrong passwords in a row lock an account for 15 minutes (`users.failed_login_attempts`,
 `users.locked_until`); a locked account gets the same "Wrong email or password." as any other failure,
-and a correct sign-in clears the count. The password check runs without a lock; only a change to the
-count locks the user row, and re-reads it, so two failures at once both count. nginx also allows 10
-login requests a minute per client IP (burst 5), then answers 429 in the API's JSON error shape.
+and a correct sign-in or a new password from a one-time link clears it. The password check runs
+without a lock; only a change to the count locks the user row, and re-reads it, so two failures at
+once both count. nginx also allows 10 login requests a minute per client IP (burst 5), then answers
+429 in the API's JSON error shape.
 
 **Rules that depend on a person's current state.** Only active employees hold open tasks; only
 active admins manage projects. The check and the change run in different requests, so they are
