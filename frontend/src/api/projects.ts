@@ -6,11 +6,21 @@ import type { Dashboard, Page, Project, ProjectInput, ProjectOverview, ProjectRe
 
 export const PROJECT_PAGE_SIZE = 25;
 
-export function useProjects(q: string, offset: number) {
+/** Active projects, or with `archived` the archived ones, most recently archived first. */
+export function useProjects(q: string, offset: number, archived = false) {
   return useQuery({
-    queryKey: ["projects", { q, offset }],
-    queryFn: () => api<Page<Project>>("GET", "/projects", undefined, { q, limit: PROJECT_PAGE_SIZE, offset }),
-    placeholderData: (previous) => previous,
+    queryKey: ["projects", { q, offset, archived }],
+    queryFn: () =>
+      api<Page<Project>>("GET", "/projects", undefined, {
+        q,
+        limit: PROJECT_PAGE_SIZE,
+        offset,
+        archived: archived || undefined, // the active list asks without it
+      }),
+    // the last page stays on screen while the next loads (search, paging), but not across the
+    // Active/Archived switch: one list's rows must never show under the other's columns
+    placeholderData: (previous, previousQuery) =>
+      (previousQuery?.queryKey[1] as { archived?: boolean } | undefined)?.archived === archived ? previous : undefined,
   });
 }
 
@@ -57,6 +67,31 @@ export function useProjectAction() {
     // pause and complete also discard an open AI plan; a refusal (another admin got there first)
     // refreshes too, so the page shows the project as it now is
     onSettled: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ["plans"] })]),
+  });
+}
+
+/** Archive or restore. Archiving takes the project out of every list, count and email, and
+ *  discards its open AI plan; restoring puts it all back. So everything refreshes, as on pause;
+ *  a refusal (another admin got there first) too, so the page shows the project as it now is. */
+export function useArchiveProject() {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateWork();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: number; action: "archive" | "restore" }) =>
+      api<Project>("POST", `/projects/${id}/${action}`),
+    onSettled: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ["plans"] })]),
+  });
+}
+
+/** Hand a project to another admin: the one change an archived project takes, so an admin who
+ *  leaves can pass it on. Only `manager_id` is sent; the manager's name shows on every list. A
+ *  refusal refreshes too, so an admin who is no longer active leaves the picker. */
+export function useChangeManager() {
+  const invalidate = useInvalidateWork();
+  return useMutation({
+    mutationFn: ({ id, manager_id }: { id: number; manager_id: number }) =>
+      api<Project>("PATCH", `/projects/${id}`, { manager_id }),
+    onSettled: () => invalidate(),
   });
 }
 

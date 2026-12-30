@@ -19,6 +19,15 @@ export function formatWhen(iso: string): string {
   return `${at.getDate()} ${MONTHS[at.getMonth()]}, ${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
+/** A moment as the viewer's calendar day and time, in the same style as `formatDate`:
+ *  "Dec 30, 2026 at 14:46". */
+export function formatDateTime(iso: string): string {
+  const at = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  return `${formatDate(day)} at ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
 /** "12 Jan 2027" — dates are calendar days, so no time zone conversion. */
 export function formatDate(iso: string | null): string {
   if (!iso) return "—";

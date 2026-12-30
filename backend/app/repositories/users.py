@@ -117,9 +117,9 @@ class UserRepository(Repository[User]):
 
     @staticmethod
     def _with_workload(today: date) -> Select:
-        """Users left-joined to an aggregate of their open tasks."""
+        """Users left-joined to an aggregate of their open tasks (archived projects' left out)."""
         week_end = today + timedelta(days=WEEK_DAYS)
-        ongoing = Project.ongoing  # paused or completed projects' work isn't late or this week's
+        ongoing = Project.ongoing  # paused, completed or archived work isn't late or this week's
         open_work = (
             select(
                 Task.assignee_id.label("user_id"),
@@ -131,7 +131,11 @@ class UserRepository(Repository[User]):
                 .label("week_hours"),
             )
             .join(Task.project)
-            .where(Task.assignee_id.is_not(None), Task.status != TaskStatus.COMPLETED)
+            .where(
+                Task.assignee_id.is_not(None),
+                Task.status != TaskStatus.COMPLETED,
+                ~Project.archived,
+            )
             .group_by(Task.assignee_id)
             .subquery()
         )

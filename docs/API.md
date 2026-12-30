@@ -25,7 +25,7 @@ that failed validation (422); `request_id` matches the `X-Request-ID` header and
 - [health](#health): 1 endpoint
 - [auth](#auth): 4 endpoints
 - [people](#people): 5 endpoints
-- [projects](#projects): 10 endpoints
+- [projects](#projects): 12 endpoints
 - [tasks](#tasks): 6 endpoints
 - [me](#me): 1 endpoint
 - [dashboard](#dashboard): 1 endpoint
@@ -258,7 +258,7 @@ Responses:
 
 **Projects** · **Access:** signed in
 
-Newest first, with task counts and progress. Employees see projects they have tasks in.
+Newest first, with task counts and progress; archived projects only with `archived=true`. Employees see projects they have tasks in, and never archived ones.
 
 Query parameters:
 
@@ -268,6 +268,7 @@ Query parameters:
 | `offset` | integer | no | at least 0; default `0`; How many items to skip |
 | `q` | string or null | no | at most 120 characters; Part of the name |
 | `status` | [ProjectStatus](#projectstatus) or null | no |  |
+| `archived` | boolean | no | default `false`; Only archived projects, most recently archived first |
 
 Responses:
 
@@ -328,7 +329,7 @@ Responses:
 
 **Edit a project** · **Access:** admin
 
-Partial update of name, description, dates or manager.
+Partial update of name, description, dates or manager. On an archived project only `manager_id`, sent alone, may change, so an admin who leaves can hand it over.
 
 Path parameters:
 
@@ -354,7 +355,7 @@ Responses:
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
 | 403 | Admins only | [ErrorResponse](#errorresponse) |
 | 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
-| 409 | Name already used | [ErrorResponse](#errorresponse) |
+| 409 | Name already used, or archived (then only a new manager may be set) | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
 ### `DELETE /api/projects/{project_id}`
@@ -492,6 +493,52 @@ Responses:
 | 409 | Not allowed from its current state | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
+### `POST /api/projects/{project_id}/archive`
+
+**Archive a project** · **Access:** admin
+
+Put a project away with who and when; it keeps its status. Until restored it leaves the lists and every count, gets no emails, is read-only for everyone and is 404 to employees. Its open AI plan is discarded.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [ProjectRead](#projectread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | Not allowed from its current state | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/projects/{project_id}/restore`
+
+**Restore an archived project** · **Access:** admin
+
+Back exactly as it was: same status and dates, nothing moves.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [ProjectRead](#projectread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Admins only | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | Not allowed from its current state | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
 ## tasks
 
 ### `GET /api/projects/{project_id}/tasks`
@@ -516,7 +563,7 @@ Query parameters:
 | `q` | string or null | no | at most 100 characters; Words to find in the title or description |
 | `overdue` | boolean | no | default `false` |
 | `blocked` | boolean | no | default `false`; Only open tasks flagged as blocked |
-| `ongoing` | boolean | no | default `false`; Only tasks of projects that are neither paused nor completed |
+| `ongoing` | boolean | no | default `false`; Only tasks of ongoing projects: not archived, paused or completed |
 | `due_by` | date or null | no | Only tasks due on or before this date (undated ones excluded) |
 | `sort` | [TaskSort](#tasksort) | no | default `"created_at"` |
 | `order` | [SortOrder](#sortorder) or null | no |  |
@@ -565,6 +612,7 @@ Responses:
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
 | 403 | Admins only | [ErrorResponse](#errorresponse) |
 | 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | The project is archived | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
 ### `GET /api/tasks`
@@ -583,7 +631,7 @@ Query parameters:
 | `q` | string or null | no | at most 100 characters; Words to find in the title or description |
 | `overdue` | boolean | no | default `false` |
 | `blocked` | boolean | no | default `false`; Only open tasks flagged as blocked |
-| `ongoing` | boolean | no | default `false`; Only tasks of projects that are neither paused nor completed |
+| `ongoing` | boolean | no | default `false`; Only tasks of ongoing projects: not archived, paused or completed |
 | `due_by` | date or null | no | Only tasks due on or before this date (undated ones excluded) |
 | `sort` | [TaskSort](#tasksort) | no | default `"created_at"` |
 | `order` | [SortOrder](#sortorder) or null | no |  |
@@ -654,6 +702,7 @@ Responses:
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
 | 403 | Employees may only change the status | [ErrorResponse](#errorresponse) |
 | 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
 ### `DELETE /api/tasks/{task_id}`
@@ -676,6 +725,7 @@ Responses:
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
 | 403 | Admins only | [ErrorResponse](#errorresponse) |
 | 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | The project is archived | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
 ## me
@@ -1306,6 +1356,8 @@ A project with its manager and task counts.
 | `paused_at` | date-time or null | yes | When it was paused; null unless paused |
 | `paused_on` | date or null | yes | The team's date it was paused on, which resume moves dates from |
 | `manager` | [PersonRef](#personref) | yes |  |
+| `archived_at` | date-time or null | yes | When it was archived; null unless archived |
+| `archived_by` | [PersonRef](#personref) or null | yes | Who archived it; null unless archived |
 | `stats` | [ProjectStats](#projectstats) | yes |  |
 | `health` | [Health](#health) | yes | Progress against time elapsed; see docs/ARCHITECTURE.md |
 | `time_elapsed_percent` | integer | yes | Share of start-to-deadline gone, from the server's date |

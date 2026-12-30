@@ -1507,6 +1507,30 @@
       "ProjectRead": {
         "description": "A project with its manager and task counts.",
         "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was archived; null unless archived",
+            "title": "Archived At"
+          },
+          "archived_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who archived it; null unless archived"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1601,6 +1625,8 @@
           "paused_at",
           "paused_on",
           "manager",
+          "archived_at",
+          "archived_by",
           "stats",
           "health",
           "time_elapsed_percent",
@@ -3384,7 +3410,7 @@
     },
     "/api/projects": {
       "get": {
-        "description": "Newest first, with task counts and progress. Employees see projects they have tasks in.",
+        "description": "Newest first, with task counts and progress; archived projects only with\n`archived=true`. Employees see projects they have tasks in, and never archived ones.",
         "operationId": "list_projects",
         "parameters": [
           {
@@ -3448,6 +3474,18 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "description": "Only archived projects, most recently archived first",
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only archived projects, most recently archived first",
+              "title": "Archived",
+              "type": "boolean"
             }
           }
         ],
@@ -3718,7 +3756,7 @@
         "x-access": "signed in"
       },
       "patch": {
-        "description": "Partial update of name, description, dates or manager.",
+        "description": "Partial update of name, description, dates or manager. On an archived project only\n`manager_id`, sent alone, may change, so an admin who leaves can hand it over.",
         "operationId": "update_project",
         "parameters": [
           {
@@ -3794,7 +3832,7 @@
                 }
               }
             },
-            "description": "Name already used"
+            "description": "Name already used, or archived (then only a new manager may be set)"
           },
           "422": {
             "content": {
@@ -3813,6 +3851,99 @@
           }
         ],
         "summary": "Edit a project",
+        "tags": [
+          "projects"
+        ],
+        "x-access": "admin"
+      }
+    },
+    "/api/projects/{project_id}/archive": {
+      "post": {
+        "description": "Put a project away with who and when; it keeps its status. Until restored it leaves the\nlists and every count, gets no emails, is read-only for everyone and is 404 to employees.\nIts open AI plan is discarded.",
+        "operationId": "archive_project",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Admins only"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such project, or not one of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not allowed from its current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Archive a project",
         "tags": [
           "projects"
         ],
@@ -4369,6 +4500,99 @@
         "x-access": "admin"
       }
     },
+    "/api/projects/{project_id}/restore": {
+      "post": {
+        "description": "Back exactly as it was: same status and dates, nothing moves.",
+        "operationId": "restore_project",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Admins only"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such project, or not one of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not allowed from its current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Restore an archived project",
+        "tags": [
+          "projects"
+        ],
+        "x-access": "admin"
+      }
+    },
     "/api/projects/{project_id}/resume": {
       "post": {
         "description": "Paused becomes active. Open due dates and the deadline move later by the working days it\nwas paused (from the day it was paused up to, not including, today).",
@@ -4564,13 +4788,13 @@
             }
           },
           {
-            "description": "Only tasks of projects that are neither paused nor completed",
+            "description": "Only tasks of ongoing projects: not archived, paused or completed",
             "in": "query",
             "name": "ongoing",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Only tasks of projects that are neither paused nor completed",
+              "description": "Only tasks of ongoing projects: not archived, paused or completed",
               "title": "Ongoing",
               "type": "boolean"
             }
@@ -4766,6 +4990,16 @@
             },
             "description": "No such task or project, or not one of yours"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The project is archived"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4878,13 +5112,13 @@
             }
           },
           {
-            "description": "Only tasks of projects that are neither paused nor completed",
+            "description": "Only tasks of ongoing projects: not archived, paused or completed",
             "in": "query",
             "name": "ongoing",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Only tasks of projects that are neither paused nor completed",
+              "description": "Only tasks of ongoing projects: not archived, paused or completed",
               "title": "Ongoing",
               "type": "boolean"
             }
@@ -5073,6 +5307,16 @@
             },
             "description": "No such task or project, or not one of yours"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The project is archived"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -5234,6 +5478,16 @@
               }
             },
             "description": "No such task or project, or not one of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The project is archived, or paused or completed (employees)"
           },
           "422": {
             "content": {

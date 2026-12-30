@@ -27,11 +27,14 @@ export function TaskBoard({
   filters,
   onOpen,
   onShowAll,
+  readOnly = false,
 }: {
   projectId: number;
   filters: TaskFilters;
   onOpen: (task: Task) => void;
   onShowAll: (status: TaskStatus) => void;
+  /** An archived project: cards have no Move. */
+  readOnly?: boolean;
 }) {
   const changeStatus = useChangeStatus();
   const headings = useRef<Partial<Record<TaskStatus, HTMLHeadingElement | null>>>({});
@@ -75,7 +78,7 @@ export function TaskBoard({
             status={status}
             headingRef={(el) => (headings.current[status] = el)}
             onOpen={onOpen}
-            onMove={move}
+            onMove={readOnly ? undefined : move}
             onShowAll={() => onShowAll(status)}
           />
         ))}
@@ -98,7 +101,7 @@ function BoardColumn({
   status: TaskStatus;
   headingRef: (el: HTMLHeadingElement | null) => void;
   onOpen: (task: Task) => void;
-  onMove: Move;
+  onMove?: Move;
   onShowAll: () => void;
 }) {
   const column = useBoardColumn(projectId, filters, status);
@@ -140,11 +143,12 @@ function BoardColumn({
   );
 }
 
-function BoardCard({ task, onOpen, onMove }: { task: Task; onOpen: (task: Task) => void; onMove: Move }) {
+/** Without `onMove` (an archived project) the card has no Move. */
+function BoardCard({ task, onOpen, onMove }: { task: Task; onOpen: (task: Task) => void; onMove?: Move }) {
   const { data: me } = useMe();
   const isAdmin = me?.role === "admin";
   const frozen = !isAdmin && onHold(task.project.status); // the server refuses an employee's change
-  const canMove = isAdmin || (task.assignee?.id === me?.id && !frozen);
+  const canMove = !!onMove && (isAdmin || (task.assignee?.id === me?.id && !frozen));
   const [choosing, setChoosing] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const choicesId = useId();
@@ -181,7 +185,7 @@ function BoardCard({ task, onOpen, onMove }: { task: Task; onOpen: (task: Task) 
         )}
         {frozen && <span className="frozen-note">{frozenLabel(task.project.status)}</span>}
       </div>
-      {choosing && (
+      {choosing && onMove && (
         <StatusChoices
           id={choicesId}
           label={`Move "${task.title}" to`}

@@ -62,6 +62,8 @@ class ProjectRead(BaseModel):
         description="The team's date it was paused on, which resume moves dates from"
     )
     manager: PersonRef
+    archived_at: datetime | None = Field(description="When it was archived; null unless archived")
+    archived_by: PersonRef | None = Field(description="Who archived it; null unless archived")
     stats: ProjectStats
     health: Health = Field(description="Progress against time elapsed; see docs/ARCHITECTURE.md")
     time_elapsed_percent: int = Field(

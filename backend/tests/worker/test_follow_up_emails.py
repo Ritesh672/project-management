@@ -29,6 +29,7 @@ MAIL = Settings(
     app_base_url="https://taskflow.lab",
 )
 MON, TUE, WED = date(2027, 1, 11), date(2027, 1, 12), date(2027, 1, 13)
+QUIET = "The project is paused, completed or archived."
 
 
 @pytest.fixture()
@@ -375,8 +376,40 @@ def test_a_follow_up_whose_project_was_paused_meanwhile_is_skipped(
     sender.run_pass()
 
     for task, kind in ((soon, NotificationKind.REMINDER), (late, NotificationKind.ESCALATION)):
-        assert row_of(db_session, task, kind).error == "The project is paused or completed."
+        assert row_of(db_session, task, kind).error == QUIET
     assert [m for m in server.inbox if "Weekly" not in str(m["Subject"])] == []
+
+
+def test_emails_about_a_project_archived_meanwhile_are_skipped(
+    db_session: Session,
+    clock: FrozenClock,
+    sender: MailSender,
+    server: FakeMailServer,
+    site: Project,
+    asha: User,
+    meera: User,
+) -> None:
+    soon = make_task(db_session, project=site, assignee=asha, due_date=TUE)
+    late = make_task(db_session, project=site, due_date=date(2027, 1, 7))
+    blocked = make_task(db_session, project=site, assignee=asha, due_date=WED)
+    TaskService(db_session, clock, MAIL).update(
+        asha, blocked.id, TaskUpdate(blocked_reason="Waiting for the copy")
+    )
+    queue_daily(db_session, clock)
+    site.archived_at, site.archived_by_id = clock.now(), meera.id
+    db_session.flush()
+
+    sender.run_pass()
+
+    for task, kind in (
+        (soon, NotificationKind.REMINDER),
+        (late, NotificationKind.ESCALATION),
+        (blocked, NotificationKind.BLOCKED_ALERT),
+    ):
+        assert row_of(db_session, task, kind).error == QUIET
+    [report] = report_rows(db_session)
+    assert report.error == "No projects to report on."
+    assert server.inbox == []
 
 
 def test_a_follow_up_to_someone_deactivated_meanwhile_is_skipped(

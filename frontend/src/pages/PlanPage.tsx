@@ -117,7 +117,12 @@ export function PlanPage() {
           Nothing is created until you do.
         </p>
       </PageHeader>
-      {!plannable ? (
+      {p.archived_at ? (
+        <EmptyState title="An archived project can't be planned.">
+          <p>Restore it from its page first.</p>
+          <Link to={`/projects/${p.id}`}>Back to {p.name}</Link>
+        </EmptyState>
+      ) : !plannable ? (
         <EmptyState title={`A ${p.status} project can't be planned.`}>
           <Link to={`/projects/${p.id}`}>Back to {p.name}</Link>
         </EmptyState>

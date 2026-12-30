@@ -74,6 +74,9 @@ export type Project = {
   paused_at: string | null;
   paused_on: string | null;
   manager: PersonRef;
+  /** When and by whom it was put away (both null unless archived): read-only until restored. */
+  archived_at: string | null;
+  archived_by: PersonRef | null;
   stats: ProjectStats;
   health: Health;
   /** Share of start-to-deadline gone, from the server's date. */

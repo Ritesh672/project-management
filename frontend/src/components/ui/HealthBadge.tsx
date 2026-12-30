@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, CircleCheckBig, CirclePause, XCircle } from "lucide-react";
+import { AlertTriangle, Archive, CheckCircle2, CircleCheckBig, CirclePause, XCircle } from "lucide-react";
 
 import type { Health, ProjectStatus } from "../../api/types";
 import { holdLabel, onHold } from "../projectState";
@@ -13,9 +13,26 @@ const ICON = { on_track: CheckCircle2, at_risk: AlertTriangle, off_track: XCircl
 
 /**
  * How a project is doing, from the server: an icon and words, never colour alone. A paused or
- * completed project shows that instead, neutral: on hold is a state, not an alarm.
+ * completed project shows that instead, neutral: on hold is a state, not an alarm. So does an
+ * archived one: nothing in it moves until it's restored.
  */
-export function HealthBadge({ health, status }: { health: Health; status?: ProjectStatus }) {
+export function HealthBadge({
+  health,
+  status,
+  archived = false,
+}: {
+  health: Health;
+  status?: ProjectStatus;
+  archived?: boolean;
+}) {
+  if (archived) {
+    return (
+      <span className="health-badge health-on-hold">
+        <Archive size={14} aria-hidden="true" />
+        Archived
+      </span>
+    );
+  }
   if (status && onHold(status)) {
     const Icon = status === "paused" ? CirclePause : CircleCheckBig;
     return (

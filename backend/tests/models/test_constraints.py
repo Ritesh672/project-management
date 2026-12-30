@@ -102,6 +102,15 @@ def test_paused_project_needs_paused_at_and_only_paused_ones_have_it(db_session:
     )
 
 
+def test_an_archived_project_records_both_when_and_who(db_session: Session) -> None:
+    admin = make_admin(db_session)
+    base = {"manager_id": admin.id, "start_date": date(2027, 1, 4), "deadline": date(2027, 2, 1)}
+    expect_rejected(db_session, Project(name="P1", archived_at=datetime.now(UTC), **base))
+    admin = make_admin(db_session)
+    base["manager_id"] = admin.id
+    expect_rejected(db_session, Project(name="P2", archived_by_id=admin.id, **base))
+
+
 def test_manager_with_projects_cannot_be_deleted(db_session: Session) -> None:
     admin = make_admin(db_session)
     make_project(db_session, manager=admin)

@@ -69,8 +69,9 @@ class DashboardRepository:
     # the admin's Home
 
     def task_totals(self, today: date) -> TaskTotals:
-        """Every task counted once, in one pass. Counts by status take every task; the attention
-        counts (overdue, blocked, open and unassigned) only ongoing work."""
+        """Every task outside archived projects counted once, in one pass. Counts by status take
+        all of them; the attention counts (overdue, blocked, open and unassigned) only ongoing
+        work."""
         unassigned = Task.assignee_id.is_(None)
         row = self.session.execute(
             select(
@@ -84,19 +85,22 @@ class DashboardRepository:
             )
             .select_from(Task)
             .join(Task.project)
+            .where(~Project.archived)
         ).one()
         return TaskTotals(*row)
 
     def project_count(self) -> int:
-        return self.session.scalar(select(func.count()).select_from(Project)) or 0
+        """Projects that aren't archived."""
+        return self.session.scalar(select(func.count()).where(~Project.archived)) or 0
 
     def open_projects(self) -> list[Project]:
-        """Every project not completed, managers loaded in one query (counts come from
-        ProjectRepository.counts). Not cut short: the health sort has to see them all."""
+        """Every project neither completed nor archived, managers loaded in one query (counts
+        come from ProjectRepository.counts). Not cut short: the health sort has to see them
+        all."""
         return list(
             self.session.scalars(
                 select(Project)
-                .where(Project.status != ProjectStatus.COMPLETED)
+                .where(Project.status != ProjectStatus.COMPLETED, ~Project.archived)
                 .options(selectinload(Project.manager))
                 .order_by(Project.deadline, Project.id)
             )
@@ -104,7 +108,8 @@ class DashboardRepository:
 
     def people(self, today: date) -> list[PersonRow]:
         """Active employees, and anyone else who holds tasks (someone deactivated, or made an
-        admin, keeps their completed work), with tasks by status and this week's open hours."""
+        admin, keeps their completed work), with tasks by status and this week's open hours.
+        Archived projects' tasks aren't counted, as on the task list."""
         week_end = today + timedelta(days=WEEK_DAYS)
         todo, in_progress, completed, overdue = _by_status(today)
         work = (
@@ -119,7 +124,7 @@ class DashboardRepository:
                 .label("week_hours"),
             )
             .join(Task.project)
-            .where(Task.assignee_id.is_not(None))
+            .where(Task.assignee_id.is_not(None), ~Project.archived)
             .group_by(Task.assignee_id)
             .subquery()
         )

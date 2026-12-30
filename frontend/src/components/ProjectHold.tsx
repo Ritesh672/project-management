@@ -32,6 +32,14 @@ export function resumedNotice({ moved_working_days: days, moved_tasks: tasks }: 
     : `Resumed. The deadline ${later}`;
 }
 
+/** What pausing, completing or archiving does to an open AI plan: it's discarded. */
+export function openPlanNote(openPlan: Plan | null | undefined): string | null {
+  if (!openPlan) return null;
+  return openPlan.status === "ready"
+    ? "The AI plan waiting for review is discarded."
+    : "The AI plan being drafted is discarded.";
+}
+
 /**
  * Pause, Resume, Complete or Reopen, as the project's state allows, for the page header (admins).
  * Pause and Complete confirm in a dialog that says what will happen; Resume and Reopen act at
@@ -91,11 +99,7 @@ export function HoldActions({
         ? { label: "Reopen", go: () => run("reopen") }
         : { label: "Pause", go: () => confirm("pause") };
   const openTasks = project.stats.total_tasks - project.stats.completed;
-  const planNote =
-    openPlan &&
-    (openPlan.status === "ready"
-      ? "The AI plan waiting for review is discarded."
-      : "The AI plan being drafted is discarded.");
+  const planNote = openPlanNote(openPlan);
 
   return (
     <>

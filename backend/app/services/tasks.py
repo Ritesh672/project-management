@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import Clock
 from app.core.config import Settings
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
-from app.models import Task, User
+from app.models import Project, Task, User
 from app.models.enums import ProjectStatus, TaskStatus
 from app.repositories.projects import ProjectRepository
 from app.repositories.tasks import TaskRepository
@@ -23,7 +23,7 @@ from app.schemas.tasks import (
     TaskUpdate,
 )
 from app.services.notifications import NotificationService
-from app.services.projects import ProjectService
+from app.services.projects import ProjectService, ensure_not_archived
 
 EMPLOYEE_EDITABLE = {"status", "blocked_reason"}
 FROZEN = {  # why an employee can't change a task of a project on hold
@@ -51,7 +51,8 @@ class TaskService:
     # reading
 
     def search(self, actor: User, query: TaskQuery) -> Page[TaskRead]:
-        """Tasks across projects; employees only ever get their own."""
+        """Tasks across projects; employees only ever get their own. Archived projects' tasks
+        only when an admin asks for that project."""
         return self._search(actor, query, query.project_id)
 
     def search_project(
@@ -69,6 +70,7 @@ class TaskService:
             today=self.clock.today(),
             project_id=project_id,
             assignee_scope=None if actor.is_admin else actor.id,
+            include_archived=actor.is_admin and project_id is not None,
         )
         return Page(
             items=[self._read(t) for t in tasks],
@@ -84,9 +86,8 @@ class TaskService:
     # writing
 
     def create(self, project_id: int, data: TaskCreate) -> TaskRead:
-        """Add a task to a project (admins only, enforced by the route)."""
-        if self.projects.get(project_id) is None:
-            raise NotFoundError(f"Project {project_id} not found.")
+        """Add a task to a project (admins only, enforced by the route); not to an archived one."""
+        self._project_for_change(project_id)
         self._ensure_assignable(data.assignee_id)
         task = Task(**data.model_dump(exclude={"status"}), project_id=project_id)
         self._set_status(task, data.status)
@@ -102,11 +103,9 @@ class TaskService:
             raise PermissionDeniedError(
                 "Employees can only change a task's status or its blocked flag."
             )
-        if not actor.is_admin and changes:
-            # share-locked, so a pause can't land between this check and the change
-            project = self.projects.get_for_share(task.project_id)
-            if project is not None and not project.ongoing:
-                raise ConflictError(FROZEN[project.status])
+        project = self._project_for_change(task.project_id)
+        if not actor.is_admin and changes and not project.ongoing:
+            raise ConflictError(FROZEN[project.status])
         # Only a new assignee is checked: a finished task keeps the person who did it, even
         # after they leave, so re-saving it unchanged must still work.
         reassigned = "assignee_id" in changes and changes["assignee_id"] != task.assignee_id
@@ -143,10 +142,11 @@ class TaskService:
         return self._read(self._reload(task.id))
 
     def delete(self, task_id: int) -> None:
-        """Delete a task (admins only, enforced by the route)."""
+        """Delete a task (admins only, enforced by the route); not in an archived project."""
         task = self.tasks.get(task_id)
         if task is None:
             raise NotFoundError(f"Task {task_id} not found.")
+        self._project_for_change(task.project_id)
         self.tasks.delete(task)
         self.session.commit()
 
@@ -176,9 +176,21 @@ class TaskService:
                 field="assignee_id",
             )
 
+    def _project_for_change(self, project_id: int) -> Project:
+        """The project, share-locked so an archive or pause can't land between this
+        check and the change; 409 if it is archived."""
+        project = self.projects.get_for_share(project_id)
+        if project is None:
+            raise NotFoundError(f"Project {project_id} not found.")
+        ensure_not_archived(project)
+        return project
+
     def _get_visible(self, actor: User, task_id: int) -> Task:
+        """The task; someone else's, or one in an archived project, is 404 for an employee."""
         task = self.tasks.get_loaded(task_id)
-        if task is None or not (actor.is_admin or task.assignee_id == actor.id):
+        if task is None or not (
+            actor.is_admin or (task.assignee_id == actor.id and not task.project.archived)
+        ):
             raise NotFoundError(f"Task {task_id} not found.")
         return task
 
@@ -209,7 +221,7 @@ def to_task_read(task: Task, today: date) -> TaskRead:
         is_overdue=task.status != TaskStatus.COMPLETED
         and task.due_date is not None
         and task.due_date < today
-        and task.project.ongoing,  # nothing in a paused or completed project is late
+        and task.project.ongoing,  # nothing in a paused, completed or archived project is late
         blocked_reason=task.blocked_reason,
         source=task.source,
         completed_at=task.completed_at,

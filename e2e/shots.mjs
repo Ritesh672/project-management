@@ -1,6 +1,6 @@
 // Screenshots of the main screens, as an admin and as an employee, at laptop and phone widths:
 // Home, projects, a project's overview, table and board, Plan with AI (form and review), all
-// tasks, the task form, people, and the employee's My work. The tester runs `seed-sample` first, so the charts have history.
+// tasks, the task form, people, archiving a project, and the employee's My work. The tester runs `seed-sample` first, so the charts have history.
 // The frontend agent, the reviewer and the tester look at these against the UI checklist
 // (.claude/skills/taskflow-ui/review-checklist.md). scripts/tester.py runs this after the checks.
 //
@@ -110,6 +110,28 @@ async function withMyWork(api, project) {
   return project;
 }
 
+/**
+ * A project to archive for the archive screens, made fresh and deleted after, so it never shows
+ * in the other screenshots. Its long name shows how the banner and the list wrap.
+ */
+async function toArchive(api) {
+  const name = "Office move to the new Pune building, with the network cut-over and the desk plan";
+  for (const archived of [false, true]) {
+    const left = (await api.get(`/projects?archived=${archived}&q=${encodeURIComponent(name)}`)).items[0];
+    if (left) await api.delete(`/projects/${left.id}`); // from a crashed run
+  }
+  const project = await api.post("/projects", { name, start_date: day(-20), deadline: day(30) });
+  const asha = (await api.get("/users")).items.find((p) => p.email === EMPLOYEE);
+  for (const [title, status] of [
+    ["Book the movers", "completed"],
+    ["Order the network switches", "in_progress"],
+    ["Draw the desk plan", "todo"],
+  ]) {
+    await api.post(`/projects/${project.id}/tasks`, { title, status, assignee_id: asha.id, due_date: day(7) });
+  }
+  return project;
+}
+
 /** Reduced motion turns transitions off, so a drawer is never caught halfway open. */
 const contextFor = (browser, size) => browser.newContext({ viewport: SIZES[size], reducedMotion: "reduce" });
 
@@ -205,6 +227,28 @@ try {
     await admin.goto(`${BASE}/people`);
     await admin.waitForSelector("table");
     await shoot(admin, `admin-people-${size}`);
+    // archive: the empty Archived list, the confirmation, an archived project and its Change
+    // manager, the list with it
+    await admin.goto(`${BASE}/projects?archived=true`);
+    await admin.waitForSelector("text=No archived projects.");
+    await shoot(admin, `admin-projects-archived-empty-${size}`);
+    const moving = await toArchive(apiOf(admin));
+    await admin.goto(`${BASE}/projects/${moving.id}`);
+    await admin.waitForSelector("text=Draw the desk plan");
+    await admin.click(".head-actions button:has-text('Archive')");
+    await admin.waitForSelector("dialog[open]");
+    await shoot(admin, `admin-archive-dialog-${size}`);
+    await admin.click("dialog[open] button:has-text('Archive project')");
+    await admin.waitForSelector(".banner-archived");
+    await shoot(admin, `admin-project-archived-${size}`);
+    await admin.click(".head-actions button:has-text('Change manager')");
+    await admin.waitForSelector("dialog[open] option:has-text('(you)')", { state: "attached" }); // admins loaded
+    await shoot(admin, `admin-archived-manager-${size}`);
+    await admin.keyboard.press("Escape");
+    await admin.goto(`${BASE}/projects?archived=true`);
+    await admin.waitForSelector("table");
+    await shoot(admin, `admin-projects-archived-${size}`);
+    await apiOf(admin).delete(`/projects/${moving.id}`);
     if (size === "phone") {
       await admin.click("button[aria-label='Open navigation']");
       await shoot(admin, "admin-navigation-phone");
