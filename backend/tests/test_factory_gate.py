@@ -160,10 +160,12 @@ def test_guard_blocks_push_without_a_report_and_allows_it_after(repo: Path) -> N
     ids=["-C", "--no-pager", "git.exe", "after &&", "second line"],
 )
 def test_guard_sees_every_way_of_writing_a_push(repo: Path, command: str) -> None:
-    assert guard(repo, command.format(repo=repo)).returncode == 2  # no report yet
+    # forward slashes: in a shell command a Windows backslash is an escape, not a separator
+    shell_command = command.format(repo=repo.as_posix())
+    assert guard(repo, shell_command).returncode == 2  # no report yet
 
     write_report(repo, head(repo), "PASS")
-    assert guard(repo, command.format(repo=repo)).returncode == 0
+    assert guard(repo, shell_command).returncode == 0
 
 
 @pytest.mark.parametrize(
