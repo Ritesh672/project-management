@@ -205,6 +205,10 @@ export default async function (browser, check) {
     await goneRow.locator("a.seg-completed").click();
     await admin.waitForURL("**status=completed**");
     await admin.waitForSelector(`text=Finished before leaving ${s}`);
+    // the people list loads on its own; wait until the filter has the former member's option
+    await admin
+      .waitForSelector(`select[aria-label=Assignee] option:has-text('Gone ${s}')`, { state: "attached" })
+      .catch(() => {});
     const chosen = await admin.locator("select[aria-label=Assignee] option:checked").innerText();
     check.ok(
       chosen.includes(`Gone ${s}`) && chosen.includes("deactivated"),
