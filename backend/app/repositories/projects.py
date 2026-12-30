@@ -49,11 +49,13 @@ class ProjectRepository(Repository[Project]):
         member_id: int | None,
         search: str | None,
         status: ProjectStatus | None,
+        archived: bool,
         limit: int,
         offset: int,
     ) -> tuple[list[Project], int]:
-        """Projects newest first; `member_id` limits them to projects that person works on."""
-        query = select(Project)
+        """Projects that aren't archived, newest first; or with `archived`, only archived ones,
+        most recently archived first. `member_id` limits them to projects that person works on."""
+        query = select(Project).where(Project.archived if archived else ~Project.archived)
         if member_id is not None:
             query = query.where(
                 Project.id.in_(select(Task.project_id).where(Task.assignee_id == member_id))
@@ -63,9 +65,10 @@ class ProjectRepository(Repository[Project]):
         if status is not None:
             query = query.where(Project.status == status)
         total = self.session.scalar(select(func.count()).select_from(query.subquery())) or 0
+        newest = Project.archived_at if archived else Project.created_at
         page = (
-            query.options(selectinload(Project.manager))
-            .order_by(Project.created_at.desc(), Project.id.desc())
+            query.options(selectinload(Project.manager), selectinload(Project.archived_by))
+            .order_by(newest.desc(), Project.id.desc())
             .limit(limit)
             .offset(offset)
         )
@@ -89,12 +92,12 @@ class ProjectRepository(Repository[Project]):
         return self.session.scalar(query)
 
     def reported(self, manager_id: int | None = None) -> list[Project]:
-        """Projects that aren't completed, with their managers, for the Monday report; one
-        manager's, or everyone's (by manager, then name)."""
+        """Projects neither completed nor archived, with their managers, for the Monday report;
+        one manager's, or everyone's (by manager, then name)."""
         query = (
             select(Project)
             .options(selectinload(Project.manager))
-            .where(Project.status != ProjectStatus.COMPLETED)
+            .where(Project.status != ProjectStatus.COMPLETED, ~Project.archived)
             .order_by(Project.manager_id, func.lower(Project.name))
         )
         if manager_id is not None:

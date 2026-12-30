@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.api.deps import AdminUser, ClockDep, CurrentUser, DashboardServiceDep, DbSession
 from app.api.params import Limit, Offset, PathId, Search
@@ -35,9 +35,15 @@ def list_projects(
     offset: Offset = 0,
     q: Search = None,
     status: ProjectStatus | None = None,
+    archived: Annotated[
+        bool, Query(description="Only archived projects, most recently archived first")
+    ] = False,
 ) -> Page[ProjectRead]:
-    """Newest first, with task counts and progress. Employees see projects they have tasks in."""
-    return service.list(actor, search=q, status=status, limit=limit, offset=offset)
+    """Newest first, with task counts and progress; archived projects only with
+    `archived=true`. Employees see projects they have tasks in, and never archived ones."""
+    return service.list(
+        actor, search=q, status=status, archived=archived, limit=limit, offset=offset
+    )
 
 
 @router.post(
@@ -83,7 +89,7 @@ def project_overview(
     responses={
         **_ADMIN_ONLY,
         **_NOT_FOUND,
-        409: {"model": ErrorResponse, "description": "Name already used"},
+        409: {"model": ErrorResponse, "description": "Name already used, or archived"},
     },
 )
 def update_project(
@@ -142,6 +148,30 @@ def complete_project(actor: AdminUser, project_id: PathId, service: Service) -> 
 def reopen_project(actor: AdminUser, project_id: PathId, service: Service) -> ProjectRead:
     """Completed becomes active."""
     return service.reopen(actor, project_id)
+
+
+@router.post(
+    "/{project_id}/archive",
+    response_model=ProjectRead,
+    summary="Archive a project",
+    responses=_STATE_CHANGE,
+)
+def archive_project(actor: AdminUser, project_id: PathId, service: Service) -> ProjectRead:
+    """Put a project away with who and when; it keeps its status. Until restored it leaves the
+    lists and every count, gets no emails, is read-only for everyone and is 404 to employees.
+    Its open AI plan is discarded."""
+    return service.archive(actor, project_id)
+
+
+@router.post(
+    "/{project_id}/restore",
+    response_model=ProjectRead,
+    summary="Restore an archived project",
+    responses=_STATE_CHANGE,
+)
+def restore_project(actor: AdminUser, project_id: PathId, service: Service) -> ProjectRead:
+    """Back exactly as it was: same status and dates, nothing moves."""
+    return service.restore(actor, project_id)
 
 
 @router.delete(

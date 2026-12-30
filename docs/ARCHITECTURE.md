@@ -89,6 +89,7 @@ Where OOP earns its place:
 ```mermaid
 erDiagram
     USERS ||--o{ PROJECTS : manages
+    USERS |o--o{ PROJECTS : archived
     USERS |o--o{ TASKS : "is assigned (SET NULL)"
     PROJECTS ||--o{ TASKS : "contains (CASCADE)"
     PROJECTS ||--o{ AI_PLANS : "has (CASCADE)"
@@ -118,6 +119,8 @@ erDiagram
         date start_date
         date deadline ">= start_date"
         datetime paused_at "set iff paused"
+        datetime archived_at "set iff archived_by_id is"
+        int archived_by_id FK "who archived it"
     }
     TASKS {
         int id PK
@@ -182,8 +185,9 @@ erDiagram
 
 | Action | Admin | Employee |
 |---|---|---|
-| See projects, tasks, people | all | projects they have tasks in; only their own tasks |
+| See projects, tasks, people | all | projects they have tasks in, not archived ones; only their own tasks |
 | Create/edit/delete/pause projects, plan with AI | yes | no (403) |
+| Archive and restore projects | yes | no (403) |
 | Create, edit, reassign, delete tasks | yes | no (403) |
 | Change status, flag blocked | any task | own tasks only |
 | Manage people | yes | no (403) |
@@ -242,21 +246,23 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `GET /api/users/{id}` | admin | one person with workload | 403, 404 |
 | `PATCH /api/users/{id}` | admin | edit, change role, deactivate | 403, 404, 409, 422 |
 | `POST /api/users/{id}/invite` | admin | new invite emailed, or a link to copy (`"send": "link"`; always for a reset or with email off) | 403, 404, 409, 422 |
-| `GET /api/projects` | signed in | projects with counts and progress | 401 |
+| `GET /api/projects` | signed in | projects with counts and progress; `?archived=true` lists archived ones (admins) | 401, 422 |
 | `POST /api/projects` | admin | create | 403, 409, 422 |
-| `GET /api/projects/{id}` | signed in | details with counts | 404 |
-| `PATCH /api/projects/{id}` | admin | edit | 403, 404, 409, 422 |
+| `GET /api/projects/{id}` | signed in | details with counts (employees: 404 when archived) | 404 |
+| `PATCH /api/projects/{id}` | admin | edit (409 when archived) | 403, 404, 409, 422 |
 | `DELETE /api/projects/{id}` | admin | delete with its tasks | 403, 404 |
 | `POST /api/projects/{id}/pause` | admin | pause (planning or active) | 403, 404, 409 |
 | `POST /api/projects/{id}/resume` | admin | resume; moves open due dates and the deadline by the days paused | 403, 404, 409 |
 | `POST /api/projects/{id}/complete` | admin | complete (planning, active or paused) | 403, 404, 409 |
 | `POST /api/projects/{id}/reopen` | admin | reopen a completed project | 403, 404, 409 |
+| `POST /api/projects/{id}/archive` | admin | archive with who and when; keeps its status | 403, 404, 409 |
+| `POST /api/projects/{id}/restore` | admin | restore an archived project as it was | 403, 404, 409 |
 | `GET /api/projects/{id}/tasks` | signed in | a project's tasks (task query) | 404, 422 |
-| `POST /api/projects/{id}/tasks` | admin | create a task | 403, 404, 422 |
-| `GET /api/tasks` | signed in | all tasks (admin) or own tasks (employee) | 422 |
+| `POST /api/projects/{id}/tasks` | admin | create a task (409 when archived) | 403, 404, 409, 422 |
+| `GET /api/tasks` | signed in | all tasks (admin) or own tasks (employee), not archived projects' | 422 |
 | `GET /api/tasks/{id}` | signed in | one task | 404 |
-| `PATCH /api/tasks/{id}` | signed in | admin: any field; employee: status and blocked flag of own task, not in a paused or completed project | 403, 404, 409, 422 |
-| `DELETE /api/tasks/{id}` | admin | delete a task | 403, 404 |
+| `PATCH /api/tasks/{id}` | signed in | admin: any field; employee: status and blocked flag of own task, not in a paused or completed project; nobody in an archived one | 403, 404, 409, 422 |
+| `DELETE /api/tasks/{id}` | admin | delete a task (409 when archived) | 403, 404, 409 |
 | `GET /api/me/summary` | signed in | My work: your tasks grouped by when they're due, and the counts for the attention strip | 401 |
 | `GET /api/dashboard` | admin | Home: the brief's totals, attention counts, projects by health, people's workload and tasks by status | 403 |
 | `POST /api/projects/{id}/plans` | admin | Ask for a plan (from a scope, given steps or a transcript); 202, the worker drafts it | 403, 404, 409, 422, 503 |
@@ -271,7 +277,8 @@ table's routes or access differ from the app's (M8). The table is the short vers
 Task query: `status` (repeatable), `assignee_id`, `unassigned`, `q`, `overdue`,
 `blocked=true` (open tasks flagged as blocked), `ongoing=true` (tasks of projects neither paused nor
 completed), `due_by=YYYY-MM-DD` (due on or before; undated ones excluded), `sort=created_at|priority|due_date|attention`, `order=asc|desc`, `limit` (1–100), `offset`, and
-`project_id` (only on `/api/tasks`; the project route takes it from the path). `q` matches tasks that
+`project_id` (only on `/api/tasks`; the project route takes it from the path). `/api/tasks` leaves
+out archived projects' tasks unless an admin names the project with `project_id`. `q` matches tasks that
 contain every word, each in the title or the description. Without `order`, sorts run newest first,
 highest priority first, and soonest due first; undated tasks always come last. `attention` (the
 app's default) has one fixed order, so `order` is refused with it: open tasks of ongoing projects,
@@ -314,13 +321,32 @@ reopen moves nothing. Resume and reopen restart the two-day grace before an esca
 (`last_activity_at` = now on open, assigned tasks). Pause and complete discard an open AI plan, and
 applying a plan share-locks the project. While a project is paused or completed, employees can't
 change its tasks (409; the update share-locks the project row); admins can. One rule,
-`Project.ongoing` (a hybrid property: neither paused nor completed), decides what counts: only
+`Project.ongoing` (a hybrid property: not archived, and neither paused nor completed), decides what counts: only
 ongoing work is late (`is_overdue` and every overdue count), counts as this week's work
 (`week_hours`, over capacity, the planner's queued hours), sits on My work's attention strip, counts
 on Home's blocked and unassigned tiles and in the Monday report's blocked and due-soon numbers, and
 comes first in "needs attention first". Counts by status still count every task. The task list's
 `ongoing=true` filter is the same rule, so Home's counts open exactly their tasks. Home lists paused
 projects after ongoing ones; a paused project's health is as of `paused_on`.
+
+**Archive and restore** (M10). Archiving is a flag beside the status (`archived_at`,
+`archived_by_id`, both set or both empty by a CHECK), not a fifth status, so a project keeps
+whatever state it was in and restore just clears the flag: same status, `paused_at` and dates.
+Nothing moves on restore, not even due dates that passed meanwhile (unlike resume: an archived
+project is put away, not paused, so a deadline that passed shows). Both actions lock the project
+row; archiving twice, or restoring a project that isn't archived, is a 409. Archive discards an
+open AI plan, as pause does; restore restarts the two-day grace before an escalation, as resume
+does. `Project.ongoing` is false for an archived project, so everything above that follows it
+(late, this week's work, attention, emails) skips its work. Counts by status and the task list
+leave archived work out too (`~Project.archived`, `NOT_ARCHIVED` in `app/repositories/tasks.py`):
+Home's totals and people, the People list's open work, My work's every group (`on_hold` and
+`recently_done` included) and `/api/tasks`, so every number still matches the list it opens. An
+archived project is read-only for everyone: creating, changing or deleting its tasks, editing it,
+pausing, resuming, completing or reopening it, and asking for, applying or retrying a plan are a
+409 ("This project is archived. Restore it first."), checked under a share lock so an archive
+can't land between check and change. Employees get 404 for the project and everything in it
+(visibility before state). Admins still read it (`GET /api/projects?archived=true`, most recently
+archived first, with who and when), and may delete it.
 
 **Dashboard** (`GET /api/dashboard`, admins). The brief's totals; attention counts (overdue,
 blocked, open and unassigned, people over capacity); projects not completed, ongoing before paused,
@@ -424,8 +450,8 @@ characters (a raw .vtt carries cue numbers and timing lines) and must be at most
 normalised (about two hours of talk); the normalised text is what is stored and sent. Steps are 1–12, each 1–80 characters, none blank, no two the
 same ignoring case; `meeting_date` is today or earlier; `team_ids`, when given, is not empty and holds
 only active employees. A project that already has a plan queued, running or ready gets a 409 naming
-that plan (two clicks at once end the same way, from the unique index), as does a paused or
-completed project.
+that plan (two clicks at once end the same way, from the unique index), as does a paused,
+completed or archived project.
 
 **Preparing the text** (`app/ai/transcript.py`, `app/ai/redact.py`):
 - A transcript is normalised the same way whether pasted or read from a file: cue identifiers (a
@@ -477,8 +503,8 @@ used), `ai_unavailable`, `worker_restarted`, `internal_error` (a bug; logged wit
 happened, never with the input), each with a sentence for the screen (`app/ai/plan_errors.py`). Try again
 (`POST /api/plans/{id}/retry`) queues the same plan again with its stored text, so the admin doesn't
 need the text at hand, and clears `error`, `result`, `parts_done` and `model`. It is a 409 when the plan hasn't
-failed, another plan for the project is open, the text has been deleted, or the project is paused or
-completed.
+failed, another plan for the project is open, the text has been deleted, or the project is paused,
+completed or archived.
 
 **Checks in code.** The model suggests and code verifies, so a wrong answer is flagged, not trusted:
 - Roles: compared after case-folding and collapsing spaces, the same way the enum was built.
@@ -586,7 +612,7 @@ assignee must still be an active employee, and so on). Failing rows come back to
 `business_rule_violation` naming each (`tasks.3.assignee_id`), and nothing is created. Otherwise the
 tasks are created in one transaction with `source = ai`, a meeting task's description ending with
 `From the meeting on 11 Jan 2027 (12:04): "…"`, and the plan becomes applied. It is a 409 if the
-plan isn't ready or the project is paused or completed. `DELETE /api/plans/{id}` removes a plan in
+plan isn't ready or the project is paused, completed or archived. `DELETE /api/plans/{id}` removes a plan in
 any state but applied, and its input text with it.
 
 **Privacy.**
@@ -662,7 +688,7 @@ rolled-back change queues nothing, and a crash loses nothing.
      recipient, due in the window; escalation: open, still late and still unmoved, recipient still
      the manager; blocked alert: still blocked, recipient still the manager; report: recipient still
      an active admin with a project to report; and for all, the recipient active and the project
-     neither paused nor completed. A reminder or escalation not sent on the team date it was queued
+     ongoing (not paused, completed or archived). A reminder or escalation not sent on the team date it was queued
      is stale and skipped; an invite, alert or report not sent within 24 hours of being queued is
      `failed` ("not sent within a day: check the mail settings").
   3. *Send*, one email per recipient and kind (a person's reminders together, a manager's
@@ -722,7 +748,7 @@ someone who has) always returns a link to copy.
 It first marks reminders and escalations still `queued` from an earlier team date as `skipped`
 (stale; their keys free), then decides, so a worker that was down overnight doesn't push them back
 another day.
-It looks at open tasks in projects that are neither paused nor completed:
+It looks at open tasks in ongoing projects (not paused, completed or archived):
 - *Reminder*, to the assignee: due between today and the second working day after it (a task due
   Friday is mentioned on Wednesday; one given a closer date, on the next run). Once per due date and
   assignee, so moving the date or reassigning the task re-arms it.
@@ -737,13 +763,13 @@ It looks at open tasks in projects that are neither paused nor completed:
   blocked alerts and the Monday report are outside this rule: on a Monday a manager can get the
   follow-up and the report.
 
-**Blocked alerts.** When a task in a project that is neither paused nor completed goes from not
+**Blocked alerts.** When a task in an ongoing project (not paused, completed or archived) goes from not
 blocked to blocked, `TaskService` queues an alert to the project manager in the same transaction,
 unless the manager set the flag. It goes out within about 10 seconds; changing the reason while
 still blocked sends nothing new, and a task unblocked before its turn is skipped.
 
 **The Monday report** (the 9:00 job on Mondays, after the follow-up), to each active admin who
-manages a project that isn't completed. For each such project: health, progress against time
+manages a project that is neither completed nor archived. For each such project: health, progress against time
 elapsed, tasks completed in the last 7 days, overdue, blocked and due in the next 7 days, with a
 link; paused projects are listed as paused (and not counted as off track in the subject). One per
 admin per ISO week. Health, progress, time elapsed and overdue come from the same queries as the

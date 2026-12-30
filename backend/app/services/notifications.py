@@ -20,7 +20,6 @@ from app.mail.limits import EXPIRES_AFTER, LEASE_ROWS, MAX_ATTEMPTS, RETRY_DELAY
 from app.mail.message import Email
 from app.models import Notification, Task, User
 from app.models.enums import (
-    QUIET_PROJECT_STATUSES,
     Health,
     NotificationKind,
     NotificationStatus,
@@ -95,11 +94,12 @@ class NotificationService:
 
     def queue_blocked_alert(self, task: Task, flagged_by: User) -> bool:
         """Tell the project's manager that `task` was just flagged as blocked, unless they set
-        the flag themselves or the project is paused or completed. False while email is off."""
+        the flag themselves or the project isn't ongoing (paused, completed or archived). False
+        while email is off."""
         project = task.project
         if (
             not self.settings.mail_enabled
-            or project.status in QUIET_PROJECT_STATUSES
+            or not project.ongoing
             or flagged_by.id == project.manager_id
         ):
             return False
@@ -289,7 +289,7 @@ class NotificationService:
             outcome.failed[row.id] = NOT_SENT_IN_A_DAY
             return
         lines = self.report_lines(recipient.id)
-        if not lines:  # their last project was completed or handed over meanwhile
+        if not lines:  # their last project was completed, archived or handed over meanwhile
             outcome.skipped[row.id] = "No projects to report on."
             return
         outcome.email = Email(
@@ -306,7 +306,8 @@ class NotificationService:
         )
 
     def report_lines(self, manager_id: int) -> list[dict[str, Any]]:
-        """The Monday report's line for each project the manager has that isn't completed:
+        """The Monday report's line for each project the manager has that is neither completed
+        nor archived:
         health, progress, time and overdue from the same queries as the dashboard; blocked and
         due soon by the dashboard's definitions; completions in the last 7 days."""
         projects = self.projects.reported(manager_id)
@@ -343,8 +344,8 @@ class NotificationService:
             return "The task was deleted."
         if task.status == TaskStatus.COMPLETED:
             return "The task was completed."
-        if task.project.status in QUIET_PROJECT_STATUSES:
-            return "The project is paused or completed."
+        if not task.project.ongoing:
+            return "The project is paused, completed or archived."
         return None
 
     def _reminder_obstacle(self, task: Task, recipient: User) -> str | None:

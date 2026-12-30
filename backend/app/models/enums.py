@@ -22,7 +22,8 @@ class ProjectStatus(StrEnum):
 
 
 # A paused or completed project is on hold: its tasks get no reminders, escalations or blocked
-# alerts, aren't late or this week's work, and are frozen for employees (`Project.ongoing`).
+# alerts, aren't late or this week's work, and are frozen for employees. An archived project
+# (whatever its status) is quiet too: `Project.ongoing` is the one rule for both.
 QUIET_PROJECT_STATUSES = frozenset({ProjectStatus.PAUSED, ProjectStatus.COMPLETED})
 
 

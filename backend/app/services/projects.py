@@ -32,7 +32,14 @@ ON_HOLD_BEFORE = {  # what each state says to an action that it doesn't allow
     ProjectStatus.PAUSED: "This project is already paused.",
     ProjectStatus.COMPLETED: "This project is completed. Reopen it first.",
 }
+ARCHIVED = "This project is archived. Restore it first."
 _NO_TASKS = ProjectCounts(0, 0, 0, 0, 0, 0, 0.0, 0.0)
+
+
+def ensure_not_archived(project: Project) -> None:
+    """An archived project is read-only for everyone until an admin restores it (409)."""
+    if project.archived:
+        raise ConflictError(ARCHIVED)
 
 
 def _stats(counts: ProjectCounts) -> ProjectStats:
@@ -71,14 +78,19 @@ class ProjectService:
         *,
         search: str | None = None,
         status: ProjectStatus | None = None,
+        archived: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> Page[ProjectRead]:
-        """Every project for admins; only their own projects for employees."""
+        """Every project for admins; only their own projects for employees. Archived projects
+        only with `archived`, and never for employees."""
+        if archived and not actor.is_admin:
+            return Page(items=[], total=0, limit=limit, offset=offset)
         projects, total = self.projects.find(
             member_id=None if actor.is_admin else actor.id,
             search=search,
             status=status,
+            archived=archived,
             limit=limit,
             offset=offset,
         )
@@ -91,9 +103,13 @@ class ProjectService:
         return self._read_with_counts(actor, self.get_visible(actor, project_id))
 
     def get_visible(self, actor: User, project_id: int) -> Project:
-        """The project if the actor may see it. Employees get 404, not 403, for other projects."""
+        """The project if the actor may see it. Employees get 404, not 403, for other projects
+        and for archived ones."""
         project = self.projects.get(project_id)
-        if project is None or not (actor.is_admin or self.projects.is_member(project_id, actor.id)):
+        if project is None or not (
+            actor.is_admin
+            or (not project.archived and self.projects.is_member(project_id, actor.id))
+        ):
             raise NotFoundError(f"Project {project_id} not found.")
         return project
 
@@ -113,7 +129,8 @@ class ProjectService:
 
     def update(self, actor: User, project_id: int, data: ProjectUpdate) -> ProjectRead:
         """Partial update; the date order is checked against the values that will result."""
-        project = self._get_or_404(project_id)
+        project = self._locked(project_id)
+        ensure_not_archived(project)
         changes = data.model_dump(exclude_unset=True)
         if "name" in changes and self.projects.name_taken(changes["name"], except_id=project_id):
             raise self._name_conflict(changes["name"])
@@ -131,13 +148,14 @@ class ProjectService:
             self.session.commit()
         return self._read_with_counts(actor, project)
 
-    # pause, resume, complete, reopen (each locks the project row and checks its state inside the
-    # lock, so two clicks can't both act)
+    # pause, resume, complete, reopen, archive, restore (each locks the project row and checks its
+    # state inside the lock, so two clicks can't both act; an archived project only restores)
 
     def pause(self, actor: User, project_id: int) -> ProjectRead:
         """Planning or active becomes paused: its tasks freeze for employees, stop counting as
         late or as this week's work, and get no emails, until it is resumed."""
         project = self._locked(project_id)
+        ensure_not_archived(project)
         if not project.ongoing:
             raise ConflictError(ON_HOLD_BEFORE[project.status])
         project.status, project.paused_at = ProjectStatus.PAUSED, self.clock.now()
@@ -149,6 +167,7 @@ class ProjectService:
         """Paused becomes active, and every open due date and the deadline move later by the
         working days it was paused, so the pause doesn't turn into lateness."""
         project = self._locked(project_id)
+        ensure_not_archived(project)
         if project.status == ProjectStatus.COMPLETED:
             raise ConflictError(ON_HOLD_BEFORE[ProjectStatus.COMPLETED])
         if project.status != ProjectStatus.PAUSED or project.paused_at is None:
@@ -172,6 +191,7 @@ class ProjectService:
         """Planning, active or paused becomes completed. Open tasks stay as they are; nothing
         moves. A completed project can be reopened."""
         project = self._locked(project_id)
+        ensure_not_archived(project)
         if project.status == ProjectStatus.COMPLETED:
             raise ConflictError("This project is already completed.")
         project.status, project.paused_at = ProjectStatus.COMPLETED, None
@@ -182,9 +202,32 @@ class ProjectService:
     def reopen(self, actor: User, project_id: int) -> ProjectRead:
         """Completed becomes active. Nothing moves: a deadline that passed meanwhile shows."""
         project = self._locked(project_id)
+        ensure_not_archived(project)
         if project.status != ProjectStatus.COMPLETED:
             raise ConflictError("This project isn't completed.")
         project.status = ProjectStatus.ACTIVE
+        TaskRepository(self.session).restart_grace(project.id, self.clock.now())
+        self.session.commit()
+        return self._read_with_counts(actor, project)
+
+    def archive(self, actor: User, project_id: int) -> ProjectRead:
+        """Put the project away, whatever its status, recording who and when. It keeps its
+        status; its open AI plan is discarded, as on pause."""
+        project = self._locked(project_id)
+        if project.archived:
+            raise ConflictError("This project is already archived.")
+        project.archived_at, project.archived_by = self.clock.now(), actor
+        AIPlanRepository(self.session).discard_open(project.id)
+        self.session.commit()
+        return self._read_with_counts(actor, project)
+
+    def restore(self, actor: User, project_id: int) -> ProjectRead:
+        """Back exactly as it was: same status, pause time and dates (nothing moves). The
+        two-day grace before an escalation starts again, as on resume."""
+        project = self._locked(project_id)
+        if not project.archived:
+            raise ConflictError("This project isn't archived.")
+        project.archived_at, project.archived_by = None, None
         TaskRepository(self.session).restart_grace(project.id, self.clock.now())
         self.session.commit()
         return self._read_with_counts(actor, project)
@@ -262,6 +305,8 @@ class ProjectService:
             paused_at=project.paused_at,
             paused_on=self.paused_on(project) if project.paused_at else None,
             manager=PersonRef.model_validate(project.manager),
+            archived_at=project.archived_at,
+            archived_by=PersonRef.model_validate(project.archived_by) if project.archived else None,
             stats=stats,
             health=health,
             time_elapsed_percent=elapsed,

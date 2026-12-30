@@ -28,6 +28,7 @@ from app.repositories.ai_plans import AIPlanRepository
 from app.repositories.projects import ProjectRepository
 from app.schemas.plans import DraftEdits, PlanApplied, PlanCreate, PlanDraft, PlanRead
 from app.services.common import unique_or_conflict
+from app.services.projects import ensure_not_archived
 
 PLANNABLE = (ProjectStatus.PLANNING, ProjectStatus.ACTIVE)
 DESCRIPTION_CHARS = 5_000  # tasks.description
@@ -221,11 +222,12 @@ class PlanService:
         return project
 
     def _plannable(self, project_id: int) -> Project:
-        """The project, share-locked so a pause or completion can't land before this
-        transaction's tasks or plan are saved."""
+        """The project, share-locked so a pause, completion or archive can't land before this
+        transaction's tasks or plan are saved. An archived project can't be planned (409)."""
         project = ProjectRepository(self.session).get_for_share(project_id)
         if project is None:
             raise NotFoundError(f"Project {project_id} not found.")
+        ensure_not_archived(project)
         if project.status not in PLANNABLE:
             raise ConflictError(f"A {project.status.value} project can't be planned.")
         return project

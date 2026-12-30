@@ -17,6 +17,7 @@ from app.repositories.notifications import NotificationRepository
 from app.schemas.tasks import TaskUpdate
 from app.services.dashboards import DashboardService
 from app.services.notifications import STALE, NotificationService
+from app.services.projects import ProjectService
 from app.services.tasks import TaskService
 from tests.factories import make_admin, make_project, make_task, make_user
 from tests.fakes import FrozenClock
@@ -122,6 +123,43 @@ def test_paused_and_completed_projects_and_completed_tasks_get_no_follow_up(
     service(db_session, clock).queue_daily()
 
     assert follow_ups(db_session) == []
+
+
+def archive(db_session: Session, project: Project, by: User) -> None:
+    project.archived_at, project.archived_by_id = datetime(2027, 1, 8, tzinfo=UTC), by.id
+    db_session.flush()
+
+
+def test_archived_projects_get_no_follow_up(
+    db_session: Session, clock: FrozenClock, meera: User, asha: User, site: Project
+) -> None:
+    due(db_session, site, asha, TUE)
+    due(db_session, site, None, date(2027, 1, 4))
+    due(db_session, site, asha, date(2027, 1, 4), created_at=datetime(2027, 1, 1, tzinfo=UTC))
+    archive(db_session, site, meera)
+
+    run = service(db_session, clock).queue_daily()
+
+    assert follow_ups(db_session) == []
+    assert (run.reminders, run.escalations) == (0, 0)
+
+
+def test_after_a_restore_a_late_task_waits_two_working_days_before_escalating(
+    db_session: Session, clock: FrozenClock, meera: User, asha: User, site: Project
+) -> None:
+    late = due(
+        db_session, site, asha, date(2027, 1, 4), created_at=datetime(2027, 1, 1, tzinfo=UTC)
+    )
+    archive(db_session, site, meera)
+    ProjectService(db_session, clock).restore(meera, site.id)
+
+    clock.advance(days=1)  # Tuesday
+    service(db_session, clock).queue_daily()
+    assert queued(db_session, NotificationKind.ESCALATION) == []
+
+    clock.advance(days=2)  # Thursday: untouched since before Tuesday
+    service(db_session, clock).queue_daily()
+    assert task_ids(queued(db_session, NotificationKind.ESCALATION)) == {late.id}
 
 
 def test_running_twice_the_same_day_queues_nothing_new(
@@ -375,6 +413,21 @@ def test_mondays_queue_one_report_per_manager_with_a_project_to_report(
     assert [r.recipient_id for r in rows] == [meera.id]
     assert rows[0].dedupe_key == f"weekly:user:{meera.id}:2027-W02"
     assert (run.reports, tuesday.reports) == (1, 0)
+
+
+def test_the_monday_report_leaves_archived_projects_out(
+    db_session: Session, clock: FrozenClock, site: Project, meera: User
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead", email="lead@example.com")
+    archive(db_session, make_project(db_session, manager=lead), lead)
+    shelved = make_project(db_session, manager=meera, name="Shelved")
+    archive(db_session, shelved, lead)
+
+    service(db_session, clock).queue_daily()
+
+    rows = queued(db_session, NotificationKind.WEEKLY_REPORT)
+    assert [r.recipient_id for r in rows] == [meera.id]  # the lead's only project is archived
+    assert [line["id"] for line in service(db_session, clock).report_lines(meera.id)] == [site.id]
 
 
 def test_the_reports_numbers_match_the_dashboards(

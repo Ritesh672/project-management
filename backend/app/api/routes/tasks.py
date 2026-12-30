@@ -16,6 +16,8 @@ router = APIRouter(tags=["tasks"], responses=SIGNED_IN)
 _NOT_FOUND = {
     404: {"model": ErrorResponse, "description": "No such task or project, or not one of yours"}
 }
+_ADMIN_ONLY = {403: {"model": ErrorResponse, "description": "Admins only"}}
+_ARCHIVED = {409: {"model": ErrorResponse, "description": "The project is archived"}}
 
 
 def get_task_service(db: DbSession, clock: ClockDep, settings: SettingsDep) -> TaskService:
@@ -46,7 +48,7 @@ def list_project_tasks(
     response_model=TaskRead,
     status_code=status.HTTP_201_CREATED,
     summary="Add a task to a project",
-    responses={**_NOT_FOUND, 403: {"model": ErrorResponse, "description": "Admins only"}},
+    responses={**_NOT_FOUND, **_ADMIN_ONLY, **_ARCHIVED},
 )
 def create_task(_: AdminUser, project_id: PathId, body: TaskCreate, service: Service) -> TaskRead:
     """The assignee, if given, must be an active employee."""
@@ -72,6 +74,10 @@ def get_task(actor: CurrentUser, task_id: PathId, service: Service) -> TaskRead:
     responses={
         **_NOT_FOUND,
         403: {"model": ErrorResponse, "description": "Employees may only change the status"},
+        409: {
+            "model": ErrorResponse,
+            "description": "The project is archived, or paused or completed (employees)",
+        },
     },
 )
 def update_task(
@@ -85,7 +91,7 @@ def update_task(
     "/tasks/{task_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a task",
-    responses={**_NOT_FOUND, 403: {"model": ErrorResponse, "description": "Admins only"}},
+    responses={**_NOT_FOUND, **_ADMIN_ONLY, **_ARCHIVED},
 )
 def delete_task(_: AdminUser, task_id: PathId, service: Service) -> None:
     """Remove one task."""

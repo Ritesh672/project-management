@@ -20,9 +20,11 @@ PRIORITY_RANK = case(
 
 
 OPEN = Task.status != TaskStatus.COMPLETED
-# A task whose project is neither paused nor completed (`Project.ongoing`), for queries that
-# don't join the project.
+# A task whose project is not archived and neither paused nor completed (`Project.ongoing`), for
+# queries that don't join the project.
 IN_ONGOING_PROJECT = Task.project.has(Project.ongoing)
+# A task whose project is not archived: archived work leaves every list and count.
+NOT_ARCHIVED = Task.project.has(~Project.archived)
 # Open work in ongoing projects first, then open work on hold, then finished work; within each,
 # soonest due (late first, no date last), then priority.
 ATTENTION_ORDER = [
@@ -61,13 +63,17 @@ class TaskRepository(Repository[Task]):
         today: date,
         project_id: int | None = None,
         assignee_scope: int | None = None,
+        include_archived: bool = False,
     ) -> tuple[list[Task], int]:
         """Filtered, sorted, paged tasks plus the total.
 
         `assignee_scope` limits results to one person's tasks (how employees are scoped);
-        it is applied in addition to the caller's own filters.
+        it is applied in addition to the caller's own filters. Archived projects' tasks are
+        left out unless `include_archived`.
         """
         stmt = select(Task)
+        if not include_archived:
+            stmt = stmt.where(NOT_ARCHIVED)
         if project_id is not None:
             stmt = stmt.where(Task.project_id == project_id)
         if assignee_scope is not None:
@@ -134,7 +140,7 @@ class TaskRepository(Repository[Task]):
         self, assignee_id: int, *, today: date, done_since: datetime, limit: int
     ) -> dict[str, TaskSlice]:
         """Open tasks by due date (overdue, today, the next 7 days, later), open tasks of paused
-        or completed projects (on hold), and recent completions.
+        or completed projects (on hold), and recent completions; archived projects' in none.
 
         A task is in exactly one group. Each group holds its first `limit` tasks and its total.
         """
@@ -162,7 +168,9 @@ class TaskRepository(Repository[Task]):
             ),
         }
         return {
-            name: self._slice([Task.assignee_id == assignee_id, *where], order, limit)
+            name: self._slice(
+                [Task.assignee_id == assignee_id, ~Project.archived, *where], order, limit
+            )
             for name, (where, order) in groups.items()
         }
 
