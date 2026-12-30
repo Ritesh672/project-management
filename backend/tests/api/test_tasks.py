@@ -412,15 +412,17 @@ def test_employee_cross_project_list_is_only_their_tasks(
 # one task
 
 
-def test_employee_sees_own_task_but_404_for_others(
+def test_an_employee_opens_any_task_of_their_project_and_404_elsewhere(
     db_session: Session, sign_in: SignIn, project: Project, asha: User
 ) -> None:
     mine = make_task(db_session, project=project, assignee=asha)
-    theirs = make_task(db_session, project=project)
+    colleagues = make_task(db_session, project=project)
+    elsewhere = make_task(db_session, project=make_project(db_session, manager=project.manager))
     client = sign_in(asha)
 
     assert client.get(f"/api/tasks/{mine.id}").status_code == 200
-    assert client.get(f"/api/tasks/{theirs.id}").status_code == 404
+    assert client.get(f"/api/tasks/{colleagues.id}").status_code == 200
+    assert client.get(f"/api/tasks/{elsewhere.id}").status_code == 404
 
 
 def test_missing_task_is_404(as_admin: TestClient) -> None:

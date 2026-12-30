@@ -93,6 +93,12 @@ class InboxService:
         bell = Bell(task.project.manager_id, kind, text, task.project_id, task.id)
         return self._ring([bell], actor)
 
+    def mentioned(self, actor: User, task: Task, people: set[int]) -> None:
+        """Tell the people a comment names. Not what it says: a deleted comment is gone."""
+        text = f'{actor.name} mentioned you on "{task.title}" in {task.project.name}'
+        kind = UserNotificationKind.MENTIONED
+        self._ring([Bell(p, kind, text, task.project_id, task.id) for p in sorted(people)], actor)
+
     def daily(self, due: Iterable[Task], untouched: Iterable[Task], today: date) -> int:
         """The 9:00 job's bells: assignees hear what is due soon or overdue, managers what is late
         and untouched. Each once per task, person and due date, so a moved date or a new person

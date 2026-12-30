@@ -1,5 +1,6 @@
 """Projects. Everyone signed in can read the projects they may see; only admins change them."""
 
+from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
@@ -10,7 +11,13 @@ from app.api.responses import SIGNED_IN, ErrorResponse
 from app.models.enums import ProjectStatus
 from app.schemas.common import Page
 from app.schemas.dashboards import ProjectOverview
-from app.schemas.projects import ProjectCreate, ProjectRead, ProjectResumed, ProjectUpdate
+from app.schemas.projects import (
+    PersonRef,
+    ProjectCreate,
+    ProjectRead,
+    ProjectResumed,
+    ProjectUpdate,
+)
 from app.services.projects import ProjectService
 
 router = APIRouter(prefix="/projects", tags=["projects"], responses=SIGNED_IN)
@@ -64,6 +71,19 @@ def create_project(actor: AdminUser, body: ProjectCreate, service: Service) -> P
 def get_project(actor: CurrentUser, project_id: PathId, service: Service) -> ProjectRead:
     """Details with task counts and progress."""
     return service.get(actor, project_id)
+
+
+@router.get(
+    "/{project_id}/members",
+    response_model=list[PersonRef],
+    summary="A project's members",
+    responses=_NOT_FOUND,
+)
+def list_project_members(
+    actor: CurrentUser, project_id: PathId, service: Service
+) -> Sequence[PersonRef]:
+    """Its manager and the active people with a task in it, by name: who a comment can mention."""
+    return service.members(actor, project_id)
 
 
 @router.get(

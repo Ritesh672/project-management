@@ -89,8 +89,8 @@ REST under `/api`, resources as nouns, paged lists (`limit`, `offset`, `total`).
 everything, `{"error": {"code", "message", "details", "request_id"}}`, from one place
 (`core/errors.py`, `register_error_handlers`), so the app has one way to show an error: 401 not
 signed in, 403 not allowed, 404 missing, 409 a conflict such as a taken name, 422 invalid input
-with each failing field in `details` (the forms show it beside the field). Someone else's task is a
-404 for an employee, not a 403, so its existence isn't revealed. The API reference is generated
+with each failing field in `details` (the forms show it beside the field). A task outside their
+projects is a 404 for an employee, not a 403, so its existence isn't revealed. The API reference is generated
 from the app (`api/reference.py`, `docs/API.md`), with who may call each operation read from its
 dependencies (`api/openapi.py`), and a test fails when it falls behind.
 
@@ -156,6 +156,22 @@ reminder's and an escalation's key include the due date, so moving a date re-arm
 blocked alerts are emailed only for High priority tasks (see *In-app notifications*). Email is off until
 `SMTP_HOST` is set, and the 9:00 job still rings the bells; for a demo, Mailpit catches everything and
 delivers nothing.
+
+## Comments and mentions
+
+**Members can open every task of their project.** A mention must never lead to "not found", and a
+team can't discuss work it can't see, so a project's members can open its tasks, read-only unless a
+task is theirs. Lists and counts didn't change: an employee's screens still show only their own work.
+Outsiders still get a 404; a member who tries to change a colleague's task gets a 403, because its
+existence is no longer a secret. *Cost:* colleagues can read each other's task details, such as why
+one is blocked.
+
+**The server decides who is mentioned** (`services/mentions.py`), from the text and the project's
+members, rather than trusting a list of ids from the browser. Two members with the same name are both
+told: a needless notification costs less than a missed one. *Cost:* a mistyped name notifies nobody.
+
+**Plain text, no editing.** No editor library, nothing to sanitise, and a reply always follows what
+was really said. A wrong comment is deleted and written again.
 
 ## In-app notifications
 

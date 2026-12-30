@@ -114,6 +114,7 @@ class UserNotificationKind(StrEnum):
     DUE_SOON = "due_soon"
     OVERDUE = "overdue"
     LATE_UNTOUCHED = "late_untouched"
+    MENTIONED = "mentioned"
 
 
 def text_enum(enum_cls: type[StrEnum], name: str) -> SAEnum:

@@ -61,6 +61,52 @@
         "title": "BurnupPoint",
         "type": "object"
       },
+      "CommentCreate": {
+        "description": "A new comment on a task.",
+        "properties": {
+          "body": {
+            "description": "Plain text; `@Full Name` mentions a project member",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentCreate",
+        "type": "object"
+      },
+      "CommentRead": {
+        "description": "A comment as the API shows it.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "author",
+          "body",
+          "created_at"
+        ],
+        "title": "CommentRead",
+        "type": "object"
+      },
       "Dashboard": {
         "description": "Everything on the admin's Home, worked out with a handful of grouped queries.",
         "properties": {
@@ -810,6 +856,37 @@
           "overdue"
         ],
         "title": "OverviewPerson",
+        "type": "object"
+      },
+      "Page_CommentRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommentRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[CommentRead]",
         "type": "object"
       },
       "Page_NotificationRead_": {
@@ -2485,7 +2562,8 @@
           "task_blocked",
           "due_soon",
           "overdue",
-          "late_untouched"
+          "late_untouched",
+          "mentioned"
         ],
         "title": "UserNotificationKind",
         "type": "string"
@@ -2932,6 +3010,92 @@
           "auth"
         ],
         "x-access": "public"
+      }
+    },
+    "/api/comments/{comment_id}": {
+      "delete": {
+        "description": "Your own; admins may delete any.",
+        "operationId": "delete_comment",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Comment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Someone else's comment (employees)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such comment, or not in a project of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The project is archived, or paused or completed (employees)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete a comment",
+        "tags": [
+          "comments"
+        ],
+        "x-access": "signed in"
       }
     },
     "/api/dashboard": {
@@ -4423,6 +4587,83 @@
         "x-access": "admin"
       }
     },
+    "/api/projects/{project_id}/members": {
+      "get": {
+        "description": "Its manager and the active people with a task in it, by name: who a comment can mention.",
+        "operationId": "list_project_members",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonRef"
+                  },
+                  "title": "Response List Project Members",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such project, or not one of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "A project's members",
+        "tags": [
+          "projects"
+        ],
+        "x-access": "signed in"
+      }
+    },
     "/api/projects/{project_id}/overview": {
       "get": {
         "description": "Health, people by status, completed work over time (burnup) and what's due this week.\nEmployees see the same view of their own tasks.",
@@ -5277,7 +5518,7 @@
                 }
               }
             },
-            "description": "No such task or project, or not one of yours"
+            "description": "No such task or project, or not a project of yours"
           },
           "422": {
             "content": {
@@ -5368,7 +5609,7 @@
                 }
               }
             },
-            "description": "No such task or project, or not one of yours"
+            "description": "No such task or project, or not a project of yours"
           },
           "409": {
             "content": {
@@ -5685,7 +5926,7 @@
                 }
               }
             },
-            "description": "No such task or project, or not one of yours"
+            "description": "No such task or project, or not a project of yours"
           },
           "409": {
             "content": {
@@ -5720,7 +5961,7 @@
         "x-access": "admin"
       },
       "get": {
-        "description": "Admins see any task; employees see their own.",
+        "description": "Admins see any task; employees any of a project they are a member of.",
         "operationId": "get_task",
         "parameters": [
           {
@@ -5766,7 +6007,7 @@
                 }
               }
             },
-            "description": "No such task or project, or not one of yours"
+            "description": "No such task or project, or not a project of yours"
           },
           "422": {
             "content": {
@@ -5847,7 +6088,7 @@
                 }
               }
             },
-            "description": "Employees may only change the status"
+            "description": "Employees: only the status and blocked flag of their own tasks"
           },
           "404": {
             "content": {
@@ -5857,7 +6098,7 @@
                 }
               }
             },
-            "description": "No such task or project, or not one of yours"
+            "description": "No such task or project, or not a project of yours"
           },
           "409": {
             "content": {
@@ -5888,6 +6129,198 @@
         "summary": "Edit a task or change its status",
         "tags": [
           "tasks"
+        ],
+        "x-access": "signed in"
+      }
+    },
+    "/api/tasks/{task_id}/comments": {
+      "get": {
+        "description": "Newest first.",
+        "operationId": "list_comments",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Task Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size, 1–100",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Page size, 1–100",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many items to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many items to skip",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_CommentRead_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such task, or not in a project of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "A task's comments",
+        "tags": [
+          "comments"
+        ],
+        "x-access": "signed in"
+      },
+      "post": {
+        "description": "`@Full Name` notifies that member of the project in the app; other names are plain text.",
+        "operationId": "add_comment",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such task, or not in a project of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The project is archived, or paused or completed (employees)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Comment on a task",
+        "tags": [
+          "comments"
         ],
         "x-access": "signed in"
       }

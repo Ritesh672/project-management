@@ -44,8 +44,8 @@ PostgreSQL and a demo mail inbox), on a laptop or a lab VM.
 | How tasks are distributed across employees | Home: Tasks by person, Workload this week | `GET /api/dashboard` |
 
 Lists of projects, tasks and people are paged (`limit`, `offset`, `total`), every error has one
-JSON shape, and an employee sees only their own tasks and the projects they have tasks in (someone
-else's task is a 404, so its existence isn't revealed).
+JSON shape, and an employee's lists hold only their own tasks and the projects they have tasks in
+(anything outside those projects is a 404, so its existence isn't revealed).
 
 ### Beyond the brief
 
@@ -58,6 +58,8 @@ else's task is a 404, so its existence isn't revealed).
 - **Plan with AI**: from a scope (or steps you give), or from a meeting transcript (.txt, .vtt, .srt),
   a hosted open-weight model drafts the tasks; code assigns people by role and free time and sets
   due dates on working days; you review and approve. The model never sees names or emails.
+- **Comments**: a project's members can open its tasks, discuss them and call each other in with
+  `@Full Name`, which notifies them in the app.
 - **Follow-up**: in-app notifications when you are given a task or its status changes; at 9:00 on
   working days, to the assignee two working days before a task is due and once it is overdue, and to
   the manager when it's late and nobody is moving it; and to the manager when something is blocked.
@@ -233,9 +235,9 @@ request with the database session and a clock, which is why every rule can be te
 
 ### Database design
 
-Six tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
+Seven tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
 one admin. AI plans belong to a project, notifications are the email outbox and its log,
-and user notifications are the in-app inbox.
+and user notifications are the in-app inbox. Comments belong to a task.
 
 ```mermaid
 erDiagram
@@ -245,6 +247,8 @@ erDiagram
     PROJECTS ||--o{ AI_PLANS : "has (CASCADE)"
     USERS ||--o{ NOTIFICATIONS : receives
     TASKS |o--o{ NOTIFICATIONS : "about (SET NULL)"
+    TASKS ||--o{ COMMENTS : "has (CASCADE)"
+    USERS ||--o{ COMMENTS : writes
     USERS ||--o{ USER_NOTIFICATIONS : "is told"
     TASKS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
 ```
@@ -256,7 +260,7 @@ The rules live in the database as well as in the code, so no bug or script can s
 - Emails are unique ignoring case, as are project names; a deadline can't be before the start; an
   estimate is more than 0 and at most 80 hours (the API asks for half hours from 0.5); an employee
   must have a job role; capacity is 1–60 hours a week.
-- Deleting a project deletes its tasks and plans (CASCADE); a person is never deleted, only
+- Deleting a project deletes its tasks, their comments and its plans (CASCADE); a person is never deleted, only
   deactivated, and a task whose assignee goes keeps its history (SET NULL).
 - Indexes follow the queries: tasks by project and status, by assignee and status, open tasks by
   due date (a partial index), plans by status.

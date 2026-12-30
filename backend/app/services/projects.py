@@ -113,6 +113,11 @@ class ProjectService:
             raise NotFoundError(f"Project {project_id} not found.")
         return project
 
+    def members(self, actor: User, project_id: int) -> Sequence[PersonRef]:
+        """Who can be mentioned in the project: its members, by name; 404 if it isn't visible."""
+        self.get_visible(actor, project_id)
+        return [PersonRef.model_validate(person) for person in self.projects.members(project_id)]
+
     # writing
 
     def create(self, actor: User, data: ProjectCreate) -> ProjectRead:

@@ -96,6 +96,8 @@ erDiagram
     PROJECTS ||--o{ AI_PLANS : "has (CASCADE)"
     USERS ||--o{ NOTIFICATIONS : receives
     TASKS |o--o{ NOTIFICATIONS : "about (SET NULL)"
+    TASKS ||--o{ COMMENTS : "has (CASCADE)"
+    USERS ||--o{ COMMENTS : writes
     USERS ||--o{ USER_NOTIFICATIONS : "is told"
     USERS |o--o{ USER_NOTIFICATIONS : "caused"
     PROJECTS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
@@ -172,10 +174,17 @@ erDiagram
         string message_id "groups rows sent in one email"
         datetime sent_at
     }
+    COMMENTS {
+        int id PK
+        int task_id FK
+        int author_id FK
+        string body "1-2,000 characters, as typed"
+        datetime created_at
+    }
     USER_NOTIFICATIONS {
         int id PK
         int recipient_id FK
-        string kind "task_assigned | status_changed | task_blocked | due_soon | overdue | late_untouched"
+        string kind "task_assigned | status_changed | task_blocked | due_soon | overdue | late_untouched | mentioned"
         int actor_id FK "nullable: scheduled work has no actor"
         int project_id FK "nullable"
         int task_id FK "nullable"
@@ -186,7 +195,8 @@ erDiagram
     }
 ```
 
-- Every table has `created_at` and `updated_at` (UTC); an inbox row has `created_at` and `read_at`.
+- Every table has `created_at` and `updated_at` (UTC); an inbox row has `created_at` and
+  `read_at`, and a comment, never edited, only `created_at`.
 - `NOTIFICATIONS` is the email outbox (see *Email*); `USER_NOTIFICATIONS` is the in-app inbox behind
   the bell (see *In-app notifications*). Deleting a task or project keeps both histories.
 - People are never deleted, only deactivated.
@@ -204,16 +214,25 @@ erDiagram
 
 | Action | Admin | Employee |
 |---|---|---|
-| See projects, tasks, people | all | projects they have tasks in, not archived ones; only their own tasks |
+| See projects, task lists, people | all | projects they are a member of, not archived ones; only their own tasks |
+| Open a task, read its comments | any | any task of those projects |
 | Create/edit/delete/pause projects, plan with AI | yes | no (403) |
 | Archive and restore projects | yes | no (403) |
 | Create, edit, reassign, delete tasks | yes | no (403) |
-| Change status, flag blocked | any task | own tasks only |
+| Change status, flag blocked | any task | own tasks only (a colleague's: 403) |
+| Comment on a task, mention members | any task | any task of those projects, while ongoing |
+| Delete a comment | any | own only (a colleague's: 403), while the project is ongoing |
 | Manage people | yes | no (403) |
 | Read notifications, mark them read | own only (404) | own only (404) |
 
-Someone else's task returns 404 to an employee, so its existence is not revealed. Project counts follow
-the same rule: whole-project numbers for admins, only their own tasks for employees.
+**Members** of a project are its manager and the active people with a task in it, finished ones
+included. `IS_MEMBER` in `app/repositories/projects.py` is the one definition, used for access, for
+mentions and for `GET /api/projects/{id}/members`. Admins need no membership.
+
+A member can open any task of the project, read-only unless it is theirs, so a mention never leads to
+"not found"; anything outside their projects is a 404, so its existence is not revealed. Being able
+to open a task doesn't list it: an employee's lists, My work, project counts and overview still hold
+only their own tasks, where admins get the whole project.
 
 Login sets a signed JWT in an httpOnly, SameSite=Strict cookie (12 h). Passwords use Argon2id.
 Set-password links carry their one-time token after `#`, so it never reaches server access logs; only
@@ -283,9 +302,13 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `GET /api/projects/{id}/tasks` | signed in | a project's tasks (task query) | 404, 422 |
 | `POST /api/projects/{id}/tasks` | admin | create a task (409 when archived) | 403, 404, 409, 422 |
 | `GET /api/tasks` | signed in | all tasks (admin) or own tasks (employee), not archived projects' | 422 |
-| `GET /api/tasks/{id}` | signed in | one task | 404 |
+| `GET /api/tasks/{id}` | signed in | one task (employees: any of a project they are a member of) | 404 |
 | `PATCH /api/tasks/{id}` | signed in | admin: any field; employee: status and blocked flag of own task, not in a paused or completed project; nobody in an archived one | 403, 404, 409, 422 |
 | `DELETE /api/tasks/{id}` | admin | delete a task (409 when archived) | 403, 404, 409 |
+| `GET /api/tasks/{id}/comments` | signed in | a task's comments, newest first | 401, 404, 422 |
+| `POST /api/tasks/{id}/comments` | signed in | comment on a task; `@Full Name` notifies that member | 401, 404, 409, 422 |
+| `DELETE /api/comments/{id}` | signed in | delete your own comment (admins any) | 401, 403, 404, 409 |
+| `GET /api/projects/{id}/members` | signed in | who a comment can mention: ids and names, by name | 401, 404 |
 | `GET /api/me/summary` | signed in | My work: your tasks grouped by when they're due, and the counts for the attention strip | 401 |
 | `GET /api/notifications` | signed in | your in-app notifications, newest first; `?unread=true` for unread ones | 401, 422 |
 | `GET /api/notifications/unread-count` | signed in | the number on the bell | 401 |
@@ -660,6 +683,24 @@ review becomes theirs (`admin`) and is kept by Re-plan dates; clearing it hands 
 allocator. `seed-sample` adds a plan waiting for review on "Mobile app beta" (a fixed draft put
 through the real checks and allocator, no model call), for the demo and the browser checks.
 
+## Comments (M11)
+
+Whoever may open a task may read its comments and add one (`app/services/comments.py`). Comments are
+plain text, never edited; you delete your own, admins any. When a project is paused or completed they
+are read-only for employees, and when it is archived for everyone, deleting included (409). Someone
+who leaves keeps their comments; deleting a task deletes its comments. Their text is never logged.
+
+**Mentions** are matched once, on the server, when the comment is added (`app/services/mentions.py`):
+- `@` and a member's full name, ignoring case and extra spaces. A first name alone isn't a mention;
+  the picker writes the full name.
+- The longest name wins (`@Asha Rao` isn't a member called Asha), and the name must end where the
+  word does: `@Asha Rao's` counts, `@Asha Raoul` doesn't, and neither does the `@` of an email address.
+- Members who share a name are all told, since the text can't tell them apart.
+- Each person hears once per comment, never the author, and anyone who isn't a member is plain text.
+
+A mention rings the bell in the same transaction and never emails. The notification doesn't quote the
+comment, so deleting a comment removes what it said.
+
 ## In-app notifications (M11)
 
 `user_notifications` is what the bell shows. `InboxService` (`app/services/inbox.py`) inserts the
@@ -670,6 +711,7 @@ rows in the same transaction as the change, so a refused or rolled-back change t
 | Task created with an assignee, or reassigned | the new assignee | no |
 | Task status changed | the project's manager and the assignee | no |
 | AI plan applied | each assignee once, with how many tasks they got | no |
+| Mentioned in a comment | the members named | no |
 | Task flagged as blocked | the project's manager | High priority |
 | Due soon (today to the second working day after) | the assignee | High priority |
 | Overdue | the assignee | High priority |
@@ -682,17 +724,17 @@ whatever its priority. The bell works with email off.
 - Nobody is told of their own action, and inactive people are told nothing: one method (`_ring`)
   applies both rules to every event. If one edit reassigns a task and moves it, the new assignee
   hears only that it is theirs.
-- Assignments and status changes are told whatever state the project is in: a person did something,
+- Assignments, status changes and mentions are told whatever state the project is in: a person did something,
   so the people concerned hear of it. Blocked flags and the 9:00 events are only told in ongoing
   projects.
-- The last three rows are written by the 9:00 job, which runs with email on or off. `dedupe_key`
+- The last three rows of the table are written by the 9:00 job, which runs with email on or off. `dedupe_key`
   (`<kind>:task:<id>:<due date>:<person id>`, unique) rings each once per task, person and due date:
   a second run adds nothing, and moving the date or handing the task (or the project) to someone else
   rings again. The emails' one-a-day rule doesn't hold bells back.
 - `text` is saved whole when the event happens (it fits the longest names and titles) and the API
   returns it with the actor and the project and task ids for a link, never anything read from the
-  project or task as it is now. Opening the link checks access as always, so an archived project or
-  a task that moved on is a 404 to an employee and the row has told them nothing new.
+  project or task as it is now. Opening the link checks access as always, so an archived project, or
+  one they are no longer a member of, is a 404 to an employee and the row has told them nothing new.
 - Every query names the signed-in person as the recipient; someone else's id is a 404.
 - The app asks for the unread count every 30 seconds (the index on recipient, read state and date
   answers it).
