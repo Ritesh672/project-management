@@ -83,9 +83,19 @@ Strict layering, dependencies point downward only:
 - A bug fix starts with a failing test.
 
 ## Git rules
-- Branch `factory/<milestone>`; one commit per backlog task, conventional messages
-  (`feat(auth): add login endpoint`, `test(...)`, `docs(...)`, `chore(...)`).
-- Never commit to or push `main` directly; never force-push.
+Full guide: `docs/GIT_WORKFLOW.md`.
+- `main` holds releases (tagged `v1.0`, `v2.0`); `develop` holds integrated work. Both change only
+  through pull requests; never commit to or push either directly; never force-push.
+- Every change starts from `develop` on `feature/…`, `fix/…`, `docs/…` or `chore/…`, one branch per
+  milestone. One commit per backlog task, conventional messages
+  (`feat(board): T36 move API with permission checks`, `test(...)`, `docs(...)`, `chore(...)`).
+- Each branch is pushed and opened as one pull request into `develop`, using the PR template
+  (summary, how it works, test evidence). It merges with a merge commit once CI, the reviewer and
+  the tester have passed and the owner approves. Ask the owner before every push and every merge.
+- No Claude attribution anywhere: no `Co-Authored-By: Claude` trailer in commits and no
+  "Generated with Claude Code" line in pull requests.
+- No secrets and no uploaded files in the repo: `.env*` and `uploads/` are ignored, and the
+  pre-push check refuses commits that add a key or password.
 
 ## Definition of done
 1. `python scripts/verify.py` passes.

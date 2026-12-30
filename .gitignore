@@ -1,6 +1,9 @@
 .env
 .env.*
 !.env.example
+
+# uploaded files live on a Docker volume, never in git
+uploads/
 __pycache__/
 *.pyc
 .venv/

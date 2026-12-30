@@ -294,6 +294,9 @@ def add_note(text: str, fail: bool) -> int:
 
 
 def main() -> int:
+    # Browser check names hold characters such as "→"; a Windows console (cp1252) can't print
+    # them, and the run must not crash after the report is written.
+    sys.stdout.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(description="The tester's release check.")
     parser.add_argument("--note", help="add an exploratory check to HEAD's report")
     parser.add_argument("--fail", help="add a failed check and a final VERDICT: FAIL")

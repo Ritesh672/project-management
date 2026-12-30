@@ -174,6 +174,8 @@ def test_guard_sees_every_way_of_writing_a_push(repo: Path, command: str) -> Non
         ("git push origin main", "main"),
         ("git -C {repo} push origin HEAD:main", "main"),
         ("git push origin factory/m3:refs/heads/master", "main"),
+        ("git push origin develop", "develop"),
+        ("git push origin HEAD:refs/heads/develop", "develop"),
         ("git push --no-verify origin factory/m3", "--no-verify"),
         ("git -c core.hooksPath=/dev/null push origin factory/m3", "hooksPath"),
         ("git push --force origin factory/m3", "force"),
@@ -300,3 +302,86 @@ def test_deleting_main_is_refused_by_the_hook(repo: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr("sys.stdin", io.StringIO(hook_input))
 
     assert prepush.main(["--repo", str(repo)]) == 1
+
+
+def test_pushing_to_develop_is_refused_even_with_a_pass(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sha = head(repo)
+    write_report(repo, sha, "PASS")
+    hook_input = f"refs/heads/factory/m3 {sha} refs/heads/develop {'0' * 40}\n"
+    monkeypatch.setattr("sys.stdin", io.StringIO(hook_input))
+
+    assert prepush.main(["--repo", str(repo)]) == 1
+    assert "refs/heads/develop" in capsys.readouterr().err
+
+
+# secret scan: built at run time, so this file never holds a key-shaped string itself
+FAKE_GROQ_KEY = "gsk_" + "Ab3" * 18
+FAKE_PRIVATE_KEY = "-----BEGIN " + "RSA PRIVATE KEY-----"
+FAKE_ASSIGNMENT = "SMTP_PASSWORD" + "=hunter2hunter2"
+
+
+def _diff(path: str, *added: str) -> str:
+    lines = [f"diff --git a/{path} b/{path}", "--- /dev/null", f"+++ b/{path}"]
+    return "\n".join([*lines, *(f"+{line}" for line in added)]) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("line", "what"),
+    [
+        (f'KEY = "{FAKE_GROQ_KEY}"', "Groq API key"),
+        (FAKE_PRIVATE_KEY, "private key"),
+        (FAKE_ASSIGNMENT, "password or key"),
+        ("SECRET_KEY" + "='a-long-random-value'", "password or key"),
+    ],
+)
+def test_the_secret_scan_finds_keys_in_added_lines(line: str, what: str) -> None:
+    findings = prepush.find_secrets(_diff("app/settings.py", "x = 1", line))
+
+    assert len(findings) == 1
+    assert findings[0].startswith("app/settings.py:")
+    assert what in findings[0]
+    assert line not in findings[0]  # the secret itself is never echoed
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'KEY = "gsk_test_secret_value"',  # the short fakes the tests already use
+        "LLM_API_KEY=gsk_x",
+        "SMTP_PASSWORD=...",  # documentation placeholders
+        "SECRET_KEY=${SECRET_KEY}",
+        "SMTP_PASSWORD=",
+        "SECRET_KEY=<generate one>",
+    ],
+)
+def test_the_secret_scan_ignores_fakes_and_placeholders(line: str) -> None:
+    assert prepush.find_secrets(_diff("docs/x.md", line)) == []
+
+
+def test_removed_lines_are_not_scanned() -> None:
+    diff = "+++ b/a.py\n-" + FAKE_ASSIGNMENT + "\n"
+
+    assert prepush.find_secrets(diff) == []
+
+
+def test_a_tested_commit_with_a_key_is_still_refused(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (repo / "settings.py").write_text(f'KEY = "{FAKE_GROQ_KEY}"\n')
+    subprocess.run(["git", "add", "settings.py"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "oops"], cwd=repo, check=True)
+    write_report(repo, head(repo), "PASS")
+
+    assert prepush.main(["--head", "--repo", str(repo)]) == 1
+    err = capsys.readouterr().err
+    assert "settings.py" in err
+    assert FAKE_GROQ_KEY not in err
+
+
+def test_the_gitignore_keeps_env_files_and_uploads_out() -> None:
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+    assert {".env", ".env.*", "uploads/"} <= set(ignored)
+    assert "!.env.example" in ignored
