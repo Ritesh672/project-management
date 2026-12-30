@@ -28,6 +28,7 @@ that failed validation (422); `request_id` matches the `X-Request-ID` header and
 - [projects](#projects): 12 endpoints
 - [tasks](#tasks): 6 endpoints
 - [me](#me): 1 endpoint
+- [notifications](#notifications): 4 endpoints
 - [dashboard](#dashboard): 1 endpoint
 - [ai plans](#ai-plans): 7 endpoints
 - [Schemas](#schemas)
@@ -744,6 +745,79 @@ Responses:
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
+## notifications
+
+### `GET /api/notifications`
+
+**Your notifications** · **Access:** signed in
+
+What you were told, newest first.
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `unread` | boolean | no | default `false`; Only the ones you haven't read |
+| `limit` | integer | no | 1–100; default `50`; Page size, 1–100 |
+| `offset` | integer | no | at least 0; default `0`; How many items to skip |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_NotificationRead_](#page_notificationread_) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/notifications/unread-count`
+
+**How many you haven't read** · **Access:** signed in
+
+The number on the bell; the app asks every 30 seconds.
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [UnreadCount](#unreadcount) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/notifications/{notification_id}/read`
+
+**Mark one read** · **Access:** signed in
+
+Marking it again changes nothing.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `notification_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such notification, or not yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/notifications/read-all`
+
+**Mark all your notifications read** · **Access:** signed in
+
+Other people's are untouched.
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
 ## dashboard
 
 ### `GET /api/dashboard`
@@ -1145,6 +1219,21 @@ What needs the signed-in person, across every project they work on.
 | `counts` | [MyWorkCounts](#myworkcounts) | yes |  |
 | `groups` | [MyWorkGroups](#myworkgroups) | yes |  |
 
+### NotificationRead
+
+One thing you were told. The text was saved when it happened; the ids are for linking, and opening one checks access as usual. Nothing about the project or task as it is now is here, because you may no longer be able to see it.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `kind` | [UserNotificationKind](#usernotificationkind) | yes |  |
+| `text` | string | yes |  |
+| `actor` | [PersonRef](#personref) or null | yes |  |
+| `project_id` | integer or null | yes |  |
+| `task_id` | integer or null | yes |  |
+| `read_at` | date-time or null | yes |  |
+| `created_at` | date-time | yes |  |
+
 ### OverviewPerson
 
 Someone with tasks on the project.
@@ -1157,6 +1246,15 @@ Someone with tasks on the project.
 | `id` | integer | yes |  |
 | `name` | string | yes |  |
 | `overdue` | integer | yes |  |
+
+### Page_NotificationRead_
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | list of [NotificationRead](#notificationread) | yes |  |
+| `total` | integer | yes |  |
+| `limit` | integer | yes |  |
+| `offset` | integer | yes |  |
 
 ### Page_ProjectRead_
 
@@ -1546,6 +1644,14 @@ The brief's totals: projects, tasks, and tasks by status.
 | `projects` | integer | yes |  |
 | `tasks` | integer | yes |  |
 
+### UnreadCount
+
+The number on the bell.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `unread` | integer | yes |  |
+
 ### UserCreate
 
 A new person; they set their own password from the invite link.
@@ -1557,6 +1663,12 @@ A new person; they set their own password from the invite link.
 | `role` | [Role](#role) | no | default `"employee"` |
 | `job_role` | string or null | no | 1–80 characters |
 | `weekly_capacity_hours` | integer | no | 1–60; default `40` |
+
+### UserNotificationKind
+
+Every kind of in-app notification: what the bell can say (not emails).
+
+One of: `task_assigned`, `status_changed`.
 
 ### UserRead
 

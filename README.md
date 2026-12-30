@@ -231,8 +231,9 @@ request with the database session and a clock, which is why every rule can be te
 
 ### Database design
 
-Five tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
-one admin. AI plans belong to a project, and notifications are the email outbox and its log.
+Six tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
+one admin. AI plans belong to a project, notifications are the email outbox and its log,
+and user notifications are the in-app inbox.
 
 ```mermaid
 erDiagram
@@ -242,6 +243,8 @@ erDiagram
     PROJECTS ||--o{ AI_PLANS : "has (CASCADE)"
     USERS ||--o{ NOTIFICATIONS : receives
     TASKS |o--o{ NOTIFICATIONS : "about (SET NULL)"
+    USERS ||--o{ USER_NOTIFICATIONS : "is told"
+    TASKS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
 ```
 
 The rules live in the database as well as in the code, so no bug or script can store a bad row:
@@ -319,7 +322,7 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 
 - `docs/DECISIONS.md`: why it's built this way, where each requirement lives, how to change it
 - `docs/DEMO.md`: a five-minute demo, which doubles as a recording script
-- `docs/ARCHITECTURE.md`: the full design: data model, access, API, AI planning, email
+- `docs/ARCHITECTURE.md`: the full design: data model, access, API, AI planning, notifications, email
 - `docs/API.md` and `docs/api/openapi.json`: the generated API reference
 - `docs/DESIGN.md`: the design system (colours, type, components, checks)
 - `docs/DEPLOY_NUTANIX.md`: deploying on a VM with HTTPS and the demo inbox

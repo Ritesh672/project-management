@@ -95,6 +95,10 @@ erDiagram
     PROJECTS ||--o{ AI_PLANS : "has (CASCADE)"
     USERS ||--o{ NOTIFICATIONS : receives
     TASKS |o--o{ NOTIFICATIONS : "about (SET NULL)"
+    USERS ||--o{ USER_NOTIFICATIONS : "is told"
+    USERS |o--o{ USER_NOTIFICATIONS : "caused"
+    PROJECTS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
+    TASKS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
 
     USERS {
         int id PK
@@ -167,9 +171,23 @@ erDiagram
         string message_id "groups rows sent in one email"
         datetime sent_at
     }
+    USER_NOTIFICATIONS {
+        int id PK
+        int recipient_id FK
+        string kind "task_assigned | status_changed"
+        int actor_id FK "nullable: scheduled work has no actor"
+        int project_id FK "nullable"
+        int task_id FK "nullable"
+        string text "the sentence, saved when it happened"
+        string dedupe_key UK "nullable; scheduled work only"
+        datetime read_at "null = unread"
+        datetime created_at
+    }
 ```
 
-- Every table has `created_at` and `updated_at` (UTC).
+- Every table has `created_at` and `updated_at` (UTC); an inbox row has `created_at` and `read_at`.
+- `NOTIFICATIONS` is the email outbox (see *Email*); `USER_NOTIFICATIONS` is the in-app inbox behind
+  the bell (see *In-app notifications*). Deleting a task or project keeps both histories.
 - People are never deleted, only deactivated.
 - Only active employees hold open tasks: deactivating an employee, or making them an admin, unassigns
   their unfinished tasks (finished ones keep their history).
@@ -191,6 +209,7 @@ erDiagram
 | Create, edit, reassign, delete tasks | yes | no (403) |
 | Change status, flag blocked | any task | own tasks only |
 | Manage people | yes | no (403) |
+| Read notifications, mark them read | own only (404) | own only (404) |
 
 Someone else's task returns 404 to an employee, so its existence is not revealed. Project counts follow
 the same rule: whole-project numbers for admins, only their own tasks for employees.
@@ -214,7 +233,10 @@ serialised with row locks rather than trusted to timing:
 - assigning someone (`TaskService._ensure_assignable`) or naming a manager
   (`ProjectService._ensure_manager`) reads that person `FOR SHARE` until commit;
 - changing a person (`UserService.update`) locks first the active admins, in id order, when role or
-  active flag may change, and then the person `FOR UPDATE`.
+  active flag may change, and then the person `FOR UPDATE`. The admins are locked `FOR NO KEY
+  UPDATE`, which still excludes every check above but not a row that merely references an admin: a
+  task change holds its assignee while it writes the manager's notification, so waiting there would
+  deadlock with that assignee's deactivation.
 
 Every path takes locks in that order (admins, then the person), so two requests wait for each other
 and never deadlock. Tested with two real sessions in `tests/services/test_locking.py`.
@@ -264,6 +286,10 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `PATCH /api/tasks/{id}` | signed in | admin: any field; employee: status and blocked flag of own task, not in a paused or completed project; nobody in an archived one | 403, 404, 409, 422 |
 | `DELETE /api/tasks/{id}` | admin | delete a task (409 when archived) | 403, 404, 409 |
 | `GET /api/me/summary` | signed in | My work: your tasks grouped by when they're due, and the counts for the attention strip | 401 |
+| `GET /api/notifications` | signed in | your in-app notifications, newest first; `?unread=true` for unread ones | 401, 422 |
+| `GET /api/notifications/unread-count` | signed in | the number on the bell | 401 |
+| `POST /api/notifications/{id}/read` | signed in | mark one of yours read (again changes nothing) | 401, 404, 422 |
+| `POST /api/notifications/read-all` | signed in | mark all of yours read | 401 |
 | `GET /api/dashboard` | admin | Home: the brief's totals, attention counts, projects by health, people's workload and tasks by status | 403 |
 | `POST /api/projects/{id}/plans` | admin | Ask for a plan (from a scope, given steps or a transcript); 202, the worker drafts it | 403, 404, 409, 422, 503 |
 | `GET /api/projects/{id}/plans` | admin | The project's plans, newest first | 403, 404 |
@@ -632,6 +658,30 @@ any state but applied, and its input text with it.
 review becomes theirs (`admin`) and is kept by Re-plan dates; clearing it hands it back to the
 allocator. `seed-sample` adds a plan waiting for review on "Mobile app beta" (a fixed draft put
 through the real checks and allocator, no model call), for the demo and the browser checks.
+
+## In-app notifications (M11)
+
+`user_notifications` is what the bell shows. `InboxService` (`app/services/inbox.py`) inserts the
+rows in the same transaction as the change, so a refused or rolled-back change tells nobody.
+
+| Event | Told |
+|---|---|
+| Task created with an assignee, or reassigned | the new assignee |
+| Task status changed | the project's manager and the assignee |
+| AI plan applied | each assignee once, with how many tasks they got |
+
+- Nobody is told of their own action, and inactive people are told nothing: one method (`_ring`)
+  applies both rules to every event. If one edit reassigns a task and moves it, the new assignee
+  hears only that it is theirs.
+- These rows are written whatever state the project is in: a person did something, so the people
+  concerned hear of it.
+- `text` is saved whole when the event happens (it fits the longest names and titles) and the API
+  returns it with the actor and the project and task ids for a link, never anything read from the
+  project or task as it is now. Opening the link checks access as always, so an archived project or
+  a task that moved on is a 404 to an employee and the row has told them nothing new.
+- Every query names the signed-in person as the recipient; someone else's id is a 404.
+- The app asks for the unread count every 30 seconds (the index on recipient, read state and date
+  answers it).
 
 ## Email (M6)
 

@@ -50,9 +50,11 @@ def list_project_tasks(
     summary="Add a task to a project",
     responses={**_NOT_FOUND, **_ADMIN_ONLY, **_ARCHIVED},
 )
-def create_task(_: AdminUser, project_id: PathId, body: TaskCreate, service: Service) -> TaskRead:
+def create_task(
+    actor: AdminUser, project_id: PathId, body: TaskCreate, service: Service
+) -> TaskRead:
     """The assignee, if given, must be an active employee."""
-    return service.create(project_id, body)
+    return service.create(actor, project_id, body)
 
 
 @router.get("/tasks", response_model=Page[TaskRead], summary="Tasks across projects")

@@ -696,6 +696,83 @@
         "title": "MyWorkSummary",
         "type": "object"
       },
+      "NotificationRead": {
+        "description": "One thing you were told. The text was saved when it happened; the ids are for linking, and\nopening one checks access as usual. Nothing about the project or task as it is now is here,\nbecause you may no longer be able to see it.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UserNotificationKind"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "actor",
+          "project_id",
+          "task_id",
+          "read_at",
+          "created_at"
+        ],
+        "title": "NotificationRead",
+        "type": "object"
+      },
       "OverviewPerson": {
         "description": "Someone with tasks on the project.",
         "properties": {
@@ -733,6 +810,37 @@
           "overdue"
         ],
         "title": "OverviewPerson",
+        "type": "object"
+      },
+      "Page_NotificationRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[NotificationRead]",
         "type": "object"
       },
       "Page_ProjectRead_": {
@@ -2309,6 +2417,20 @@
         "title": "Totals",
         "type": "object"
       },
+      "UnreadCount": {
+        "description": "The number on the bell.",
+        "properties": {
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread"
+        ],
+        "title": "UnreadCount",
+        "type": "object"
+      },
       "UserCreate": {
         "description": "A new person; they set their own password from the invite link.",
         "properties": {
@@ -2354,6 +2476,15 @@
         ],
         "title": "UserCreate",
         "type": "object"
+      },
+      "UserNotificationKind": {
+        "description": "Every kind of in-app notification: what the bell can say (not emails).",
+        "enum": [
+          "task_assigned",
+          "status_changed"
+        ],
+        "title": "UserNotificationKind",
+        "type": "string"
       },
       "UserRead": {
         "description": "A person as the API shows them; never includes hashes or tokens.",
@@ -2928,6 +3059,251 @@
         "summary": "My work",
         "tags": [
           "me"
+        ],
+        "x-access": "signed in"
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "description": "What you were told, newest first.",
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "description": "Only the ones you haven't read",
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only the ones you haven't read",
+              "title": "Unread",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Page size, 1–100",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Page size, 1–100",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many items to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many items to skip",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotificationRead_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Your notifications",
+        "tags": [
+          "notifications"
+        ],
+        "x-access": "signed in"
+      }
+    },
+    "/api/notifications/read-all": {
+      "post": {
+        "description": "Other people's are untouched.",
+        "operationId": "mark_all_notifications_read",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Mark all your notifications read",
+        "tags": [
+          "notifications"
+        ],
+        "x-access": "signed in"
+      }
+    },
+    "/api/notifications/unread-count": {
+      "get": {
+        "description": "The number on the bell; the app asks every 30 seconds.",
+        "operationId": "count_unread_notifications",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "How many you haven't read",
+        "tags": [
+          "notifications"
+        ],
+        "x-access": "signed in"
+      }
+    },
+    "/api/notifications/{notification_id}/read": {
+      "post": {
+        "description": "Marking it again changes nothing.",
+        "operationId": "mark_notification_read",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Notification Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such notification, or not yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Mark one read",
+        "tags": [
+          "notifications"
         ],
         "x-access": "signed in"
       }

@@ -155,6 +155,22 @@ Each row has a dedupe key, unique while it is queued or sent, so nothing is sent
 reminder's and an escalation's key include the due date, so moving a date re-arms them. Email is off until `SMTP_HOST` is set; for a demo, Mailpit catches everything and
 delivers nothing.
 
+## In-app notifications
+
+**Rows written with the change.** Assignments and status changes insert `user_notifications` rows in
+the transaction that makes the change (`services/inbox.py`), so there is never a notification about
+something that didn't happen, or a change nobody heard of. The sentence is saved, not rebuilt, so
+history survives renames and deletions and can't reveal what a person may no longer see. *Cost:* an
+old row can use an old name.
+
+**Polling, not a live connection.** The app asks for the unread count every 30 seconds: one indexed
+count. WebSockets would need long-lived connections through nginx and a way to pass events between
+processes. *Cost:* the bell can be half a minute late, which doesn't matter for this work.
+
+**Separate from the email outbox.** `notifications` is a queue with attempts, retries and server
+replies; an inbox row has a reader and a read time. One table for both would leave half its columns
+empty in every row.
+
 ## Testing
 
 PostgreSQL in every test, never SQLite, because the constraints, locks and SQL counting are the

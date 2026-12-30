@@ -22,6 +22,7 @@ from app.schemas.tasks import (
     TaskRead,
     TaskUpdate,
 )
+from app.services.inbox import InboxService
 from app.services.notifications import NotificationService
 from app.services.projects import ProjectService, ensure_not_archived
 
@@ -43,6 +44,7 @@ class TaskService:
         self.session = session
         self.clock = clock
         self.notifications = NotificationService(session, clock, settings)
+        self.inbox = InboxService(session, clock)
         self.tasks = TaskRepository(session)
         self.projects = ProjectRepository(session)
         self.users = UserRepository(session)
@@ -85,13 +87,14 @@ class TaskService:
 
     # writing
 
-    def create(self, project_id: int, data: TaskCreate) -> TaskRead:
+    def create(self, actor: User, project_id: int, data: TaskCreate) -> TaskRead:
         """Add a task to a project (admins only, enforced by the route); not to an archived one."""
-        self._project_for_change(project_id)
+        project = self._project_for_change(project_id)
         self._ensure_assignable(data.assignee_id)
         task = Task(**data.model_dump(exclude={"status"}), project_id=project_id)
         self._set_status(task, data.status)
         self.tasks.add(task)
+        self.inbox.tasks_assigned(actor, project, [task])
         self.session.commit()
         return self._read(self._reload(task.id))
 
@@ -136,8 +139,13 @@ class TaskService:
             # Reopened work of someone who has since left or become an admin goes back to the
             # pool, as their open tasks did when that happened.
             task.assignee_id = None
+        # Who hears of it, in this same transaction and once the assignee is settled.
+        if reassigned:
+            self.inbox.tasks_assigned(actor, project, [task])
+        if moved:
+            self.inbox.status_changed(actor, task, newly_assigned=reassigned)
         if newly_blocked and task.status != TaskStatus.COMPLETED:
-            self.notifications.queue_blocked_alert(task, actor)  # in this same transaction
+            self.notifications.queue_blocked_alert(task, actor)
         self.session.commit()
         return self._read(self._reload(task.id))
 

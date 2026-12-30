@@ -5,5 +5,6 @@ from app.models.notification import Notification
 from app.models.project import Project
 from app.models.task import Task
 from app.models.user import User
+from app.models.user_notification import UserNotification
 
-__all__ = ["AIPlan", "Notification", "Project", "Task", "User"]
+__all__ = ["AIPlan", "Notification", "Project", "Task", "User", "UserNotification"]

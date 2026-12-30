@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import ConflictError
-from app.models import AIPlan, Notification, Project, Task, User
+from app.models import AIPlan, Notification, Project, Task, User, UserNotification
 from app.models.enums import NotificationKind, PlanStatus, ProjectStatus, Role, TaskStatus
 from app.repositories.projects import ProjectRepository
 from app.repositories.users import UserRepository
@@ -56,9 +56,11 @@ def people(engine: Engine) -> Iterator[dict[str, int]]:
         }
     yield ids
     with engine.begin() as connection:
+        person_ids = [ids["admin"], ids["other_admin"], ids["employee"]]
+        told = UserNotification.recipient_id.in_(person_ids)
+        connection.execute(delete(UserNotification).where(told))
         connection.execute(delete(Task).where(Task.project_id == ids["project"]))
         connection.execute(delete(Project).where(Project.id == ids["project"]))
-        person_ids = [ids["admin"], ids["other_admin"], ids["employee"]]
         connection.execute(delete(User).where(User.id.in_(person_ids)))
 
 
@@ -319,7 +321,9 @@ def test_applying_a_plan_and_pausing_never_deadlock(
     def apply() -> None:
         with production_session(engine) as applying:
             try:
-                PlanService(applying, clock, get_settings()).apply(ready_plan, DraftEdits(tasks=[]))
+                admin = applying.get_one(User, people["admin"])
+                service = PlanService(applying, clock, get_settings())
+                service.apply(admin, ready_plan, DraftEdits(tasks=[]))
                 outcome["apply"] = "ok"
             except ConflictError as exc:
                 outcome["apply"] = str(exc)
@@ -347,3 +351,25 @@ def test_applying_a_plan_and_pausing_never_deadlock(
     with Session(engine) as check:
         assert check.get_one(Project, people["project"]).status == ProjectStatus.PAUSED
         assert check.get(AIPlan, ready_plan) is None  # the pause discarded it
+
+
+# M11: a change writes inbox rows, which reference the people told
+
+
+def test_a_task_change_never_waits_for_an_access_change_that_waits_for_it(
+    engine: Engine, people: dict[str, int], held_task: int, clock: FrozenClock
+) -> None:
+    """Deactivating someone locks the admins, then that person. A task change holds that person
+    while it tells the manager, an admin: were it to wait for the admins, the two would
+    deadlock."""
+    with production_session(engine) as deactivating, production_session(engine) as moving:
+        UserRepository(deactivating).lock_active_admin_ids()
+
+        employee = impatient(moving).get(User, people["employee"])
+        TaskService(moving, clock, get_settings()).update(
+            employee, held_task, TaskUpdate(status=TaskStatus.IN_PROGRESS)
+        )
+
+    with Session(engine) as check:
+        told = select(UserNotification.recipient_id).where(UserNotification.task_id == held_task)
+        assert list(check.scalars(told)) == [people["admin"]]
