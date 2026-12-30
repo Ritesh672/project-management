@@ -126,7 +126,47 @@ def test_the_lockout_migration_default_matches_the_model(db_session: Session) ->
         )
     ).scalar_one()
 
-    assert default == "0"
+    assert default == str(User.__table__.c.failed_login_attempts.server_default.arg)
+
+
+def test_the_lockout_still_holds_one_second_before_it_ends(
+    client: TestClient, employee: User, clock: FrozenClock
+) -> None:
+    for _ in range(5):
+        login(client, "asha@example.com", "wrong password")
+    clock.advance(minutes=14, seconds=59)
+
+    assert login(client, "asha@example.com").status_code == 401
+
+
+def test_wrong_passwords_during_a_lockout_do_not_extend_it(
+    client: TestClient, employee: User, clock: FrozenClock
+) -> None:
+    for _ in range(5):
+        login(client, "asha@example.com", "wrong password")
+    locked_until = employee.locked_until
+    clock.advance(minutes=10)
+
+    assert login(client, "asha@example.com", "wrong password").status_code == 401
+
+    assert employee.locked_until == locked_until
+    assert employee.failed_login_attempts == 5
+
+
+@pytest.mark.parametrize("account", ["deactivated", "no password yet"])
+def test_failures_on_an_account_that_cannot_sign_in_are_not_counted(
+    client: TestClient, db_session: Session, account: str
+) -> None:
+    if account == "deactivated":
+        user = make_user(
+            db_session, email="ravi@example.com", password_hash=PASSWORD_HASH, active=False
+        )
+    else:
+        user = make_user(db_session, email="ravi@example.com", password_hash=None)
+
+    assert login(client, "ravi@example.com", "wrong password").status_code == 401
+
+    assert user.failed_login_attempts == 0
 
 
 def test_successful_login_clears_failures_before_lockout(

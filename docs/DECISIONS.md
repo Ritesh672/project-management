@@ -106,7 +106,10 @@ access at once. *Cost:* setting a new password doesn't end other open sessions (
 login requests a minute per client IP (burst 5, then 429), so guessing a password is slow. *Cost:*
 anyone who knows an email address can lock that account for 15 minutes; the per-IP limit narrows
 this but doesn't remove it. A locked account gets the same "Wrong email or password." as any other
-failure, so the lockout reveals nothing about which accounts exist.
+failure, so the lockout reveals nothing about which accounts exist. The slow password check runs
+before any row lock, so sign-ins to one account don't queue up in a way that times out differently
+from an unknown email; only an account with failures to count or clear does one extra small write,
+a difference far smaller than the password check's own variation.
 
 ## Two requests at once
 

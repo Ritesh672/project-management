@@ -1,6 +1,6 @@
 """Signing in and setting a password from a one-time link."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -37,31 +37,39 @@ class AuthService:
         Unknown email, wrong password, no password yet and deactivated account all get the same
         error, and the hash check always runs, so the response reveals nothing about the account.
         Five wrong passwords in a row lock the account for 15 minutes; a locked account gets the
-        same error too. The row is locked while counting, so two failures at once both count.
+        same error too.
+
+        The slow hash check runs without any lock, so sign-ins to one account don't queue behind
+        each other. Only a change to the count takes a row lock, and the row is re-read under it,
+        because another sign-in may have changed it meanwhile.
         """
-        user = self.users.get_by_email_for_login(email)
+        user = self.users.get_by_email(email)
         stored_hash = user.password_hash if user and user.password_hash else DUMMY_PASSWORD_HASH
         password_ok = verify_password(stored_hash, password)
         if user is None or not user.is_active or user.password_hash is None:
             raise AuthenticationError(WRONG_CREDENTIALS)
         now = self.clock.now()
-        locked_until = user.locked_until
-        if locked_until is not None and locked_until > now:
+        if _is_locked(user, now):
             raise AuthenticationError(WRONG_CREDENTIALS)
-        if not password_ok:
-            if locked_until is not None:
-                user.failed_login_attempts = 0
-                user.locked_until = None
-            user.failed_login_attempts += 1
-            if user.failed_login_attempts >= MAX_FAILED_LOGINS:
-                user.locked_until = now + LOGIN_LOCKOUT
-            self.session.commit()
+        if password_ok and user.failed_login_attempts == 0:
+            return user
+
+        user = self.users.lock(user.id)
+        if _is_locked(user, now):
             raise AuthenticationError(WRONG_CREDENTIALS)
-        if user.failed_login_attempts or user.locked_until is not None:
+        if password_ok:
             user.failed_login_attempts = 0
             user.locked_until = None
             self.session.commit()
-        return user
+            return user
+        if user.locked_until is not None:  # a lockout that has ended: count afresh
+            user.failed_login_attempts = 0
+            user.locked_until = None
+        user.failed_login_attempts += 1
+        if user.failed_login_attempts >= MAX_FAILED_LOGINS:
+            user.locked_until = now + LOGIN_LOCKOUT
+        self.session.commit()
+        raise AuthenticationError(WRONG_CREDENTIALS)
 
     def session_token(self, user: User) -> str:
         """A signed token for this user that expires after `session_hours`."""
@@ -82,3 +90,7 @@ class AuthService:
         user.password_token_expires_at = None
         self.session.commit()
         return user
+
+
+def _is_locked(user: User, now: datetime) -> bool:
+    return user.locked_until is not None and user.locked_until > now

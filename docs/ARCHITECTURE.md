@@ -106,6 +106,8 @@ erDiagram
         bool is_active
         string password_token_hash "SHA-256"
         datetime password_token_expires_at
+        int failed_login_attempts "wrong passwords in a row, default 0"
+        datetime locked_until "null unless locked"
     }
     PROJECTS {
         int id PK
@@ -195,6 +197,12 @@ its SHA-256 hash is stored. Known limitation: setting a new password doesn't end
 on other devices (they expire within 12 h); deactivating someone ends their access at once, because
 every request reloads the user, and cancels any unused set-password link.
 
+Five wrong passwords in a row lock an account for 15 minutes (`users.failed_login_attempts`,
+`users.locked_until`); a locked account gets the same "Wrong email or password." as any other failure,
+and a correct sign-in clears the count. The password check runs without a lock; only a change to the
+count locks the user row, and re-reads it, so two failures at once both count. nginx also allows 10
+login requests a minute per client IP (burst 5), then answers 429 in the API's JSON error shape.
+
 **Rules that depend on a person's current state.** Only active employees hold open tasks; only
 active admins manage projects. The check and the change run in different requests, so they are
 serialised with row locks rather than trusted to timing:
@@ -224,7 +232,7 @@ table's routes or access differ from the app's (M8). The table is the short vers
 |---|---|---|---|
 | `GET /` | public | a pointer to the app, `/docs` and `/api/health` (static text, no data) | — |
 | `GET /api/health` | public | API and database check | — |
-| `POST /api/auth/login` | public | sign in, sets the session cookie | 401, 422 |
+| `POST /api/auth/login` | public | sign in, sets the session cookie | 401, 422, 429 (nginx) |
 | `POST /api/auth/logout` | signed in | clears the cookie | — |
 | `GET /api/auth/me` | signed in | the current user | 401 |
 | `POST /api/auth/set-password` | public | use an invite/reset token once, signs in | 400, 422 |
