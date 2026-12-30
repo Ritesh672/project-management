@@ -1,5 +1,6 @@
 import { Archive } from "lucide-react";
 import { useState, type FormEvent, type Ref } from "react";
+import { Link } from "react-router-dom";
 
 import { useMe } from "../api/auth";
 import { ApiError } from "../api/client";
@@ -106,6 +107,7 @@ export function ManagerDialog({ project, onClose }: { project: Project; onClose:
   const admins = adminsQuery.data?.items ?? [];
   const [managerId, setManagerId] = useState(project.manager.id);
   const currentListed = admins.some((admin) => admin.id === project.manager.id);
+  const noOneElse = !!adminsQuery.data && admins.every((admin) => admin.id === project.manager.id);
   const fieldErrors = change.error instanceof ApiError ? change.error.fieldErrors() : {};
 
   const submit = (event: FormEvent) => {
@@ -138,6 +140,11 @@ export function ManagerDialog({ project, onClose }: { project: Project; onClose:
           </select>
           {fieldErrors.manager_id && <span className="field-error">{fieldErrors.manager_id}</span>}
         </label>
+        {noOneElse && (
+          <p className="hint">
+            There's no other active admin. Add one under <Link to="/people">People</Link> first.
+          </p>
+        )}
         <div className="form-actions">
           <button type="button" className="button" onClick={onClose}>
             Cancel

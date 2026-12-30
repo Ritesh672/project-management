@@ -100,6 +100,14 @@ export default async function (browser, check) {
     (await fieldError.innerText()).includes("The manager must be an active admin."),
     "Change manager shows the server's refusal next to the field",
   );
+  check.ok(
+    await dialog
+      .locator(`option[value='${dev.id}']`)
+      .waitFor({ state: "detached", timeout: 5000 })
+      .then(() => true)
+      .catch(() => false),
+    "after the refusal the admin who is no longer active leaves the picker",
+  );
   await admin.screenshot({ path: `${SHOTS}project-archived-manager-refused.png` });
   await dialog.locator("select").selectOption(String(kiran.id));
   await dialog.locator("button:has-text('Save manager')").click();
@@ -237,6 +245,28 @@ export default async function (browser, check) {
   check.ok(
     (await admin.locator("dialog[open]").count()) === 0,
     "after a restore elsewhere the page refreshes without reopening the Archive dialog",
+  );
+
+  // Change manager left open while another admin restores: it closes, and doesn't come back on
+  // the next archive (where it would take focus from Restore)
+  await api.post(`/projects/${project.id}/archive`);
+  await admin.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await admin.click(".head-actions button:has-text('Change manager')");
+  await dialog.waitFor();
+  await api.post(`/projects/${project.id}/restore`);
+  await admin.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await admin.locator(".head-actions button:has-text('Archive')").waitFor();
+  await admin.click(".head-actions button:has-text('Archive')");
+  await dialog.waitFor();
+  await dialog.locator("button:has-text('Archive project')").click();
+  await banner.waitFor();
+  await admin
+    .waitForFunction(() => document.activeElement?.textContent?.trim() === "Restore", null, { timeout: 5000 })
+    .catch(() => null);
+  check.ok(
+    (await admin.locator("dialog[open]:has-text('Change manager')").count()) === 0 &&
+      (await focused(admin)).text === "Restore",
+    "a Change manager dialog closed by a restore elsewhere doesn't reopen on the next archive; focus is on Restore",
   );
 
   await api.delete(`/projects/${project.id}`);

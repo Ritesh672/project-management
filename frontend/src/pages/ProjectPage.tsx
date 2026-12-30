@@ -75,9 +75,10 @@ export function ProjectPage() {
   const archived = !!project.data?.archived_at;
   const [changingManager, setChangingManager] = useState(false);
   useEffect(() => {
-    // Archived from elsewhere while the dialog was open (a refusal, then the refetch): the
-    // question is answered, so it closes instead of coming back by itself after a restore.
+    // Archived or restored from elsewhere while a dialog was open (a refusal, then the refetch):
+    // the question is answered, so it closes instead of coming back by itself on the next change.
     if (archived) setConfirmingArchive(false);
+    else setChangingManager(false);
   }, [archived]);
   // After Archive, focus goes to the banner's Restore; after Restore, back to Archive. In an effect
   // on the change itself, so it runs after the dialog's cleanup hands focus back to a button

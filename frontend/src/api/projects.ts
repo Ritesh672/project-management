@@ -84,13 +84,14 @@ export function useArchiveProject() {
 }
 
 /** Hand a project to another admin: the one change an archived project takes, so an admin who
- *  leaves can pass it on. Only `manager_id` is sent; the manager's name shows on every list. */
+ *  leaves can pass it on. Only `manager_id` is sent; the manager's name shows on every list. A
+ *  refusal refreshes too, so an admin who is no longer active leaves the picker. */
 export function useChangeManager() {
   const invalidate = useInvalidateWork();
   return useMutation({
     mutationFn: ({ id, manager_id }: { id: number; manager_id: number }) =>
       api<Project>("PATCH", `/projects/${id}`, { manager_id }),
-    onSuccess: () => invalidate(),
+    onSettled: () => invalidate(),
   });
 }
 

@@ -242,7 +242,7 @@ try {
     await admin.waitForSelector(".banner-archived");
     await shoot(admin, `admin-project-archived-${size}`);
     await admin.click(".head-actions button:has-text('Change manager')");
-    await admin.waitForFunction(() => document.querySelectorAll("dialog[open] option").length > 1); // admins loaded
+    await admin.waitForSelector("dialog[open] option:has-text('(you)')", { state: "attached" }); // admins loaded
     await shoot(admin, `admin-archived-manager-${size}`);
     await admin.keyboard.press("Escape");
     await admin.goto(`${BASE}/projects?archived=true`);
