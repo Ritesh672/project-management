@@ -1,5 +1,7 @@
 """What the planner loads: the team it may assign, everyone's names, the project's tasks."""
 
+from datetime import UTC, datetime
+
 from sqlalchemy.orm import Session
 
 from app.ai.context import load_context, trial_context
@@ -109,3 +111,22 @@ def test_work_in_a_paused_or_completed_project_isnt_queued_hours(
     hours = {m.id: m.queued_hours for m in context.assignable}
     assert hours[held.id] == 5  # the ongoing project's task only
     assert hours[only_held.id] == 0  # still listed, with nothing queued
+
+
+def test_work_in_an_archived_project_isnt_queued_hours(
+    db_session: Session, clock: FrozenClock
+) -> None:
+    """An archived project is put away, whatever its status: none of its open work is queued."""
+    admin = make_admin(db_session)
+    shelved = make_user(db_session, job_role="Designer")
+    ongoing = make_project(db_session, manager=admin, name="Ongoing")
+    archived = make_project(db_session, manager=admin, name="Archived")
+    make_task(db_session, project=archived, assignee=shelved, estimate_hours=20)
+    archived.archived_at, archived.archived_by_id = datetime(2027, 1, 8, tzinfo=UTC), admin.id
+    db_session.flush()
+
+    context = load_context(db_session, ongoing.id, None, clock.today())
+
+    assert context is not None
+    hours = {m.id: m.queued_hours for m in context.assignable}
+    assert hours[shelved.id] == 0

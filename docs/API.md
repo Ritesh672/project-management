@@ -563,7 +563,7 @@ Query parameters:
 | `q` | string or null | no | at most 100 characters; Words to find in the title or description |
 | `overdue` | boolean | no | default `false` |
 | `blocked` | boolean | no | default `false`; Only open tasks flagged as blocked |
-| `ongoing` | boolean | no | default `false`; Only tasks of projects that are neither paused nor completed |
+| `ongoing` | boolean | no | default `false`; Only tasks of ongoing projects: not archived, paused or completed |
 | `due_by` | date or null | no | Only tasks due on or before this date (undated ones excluded) |
 | `sort` | [TaskSort](#tasksort) | no | default `"created_at"` |
 | `order` | [SortOrder](#sortorder) or null | no |  |
@@ -631,7 +631,7 @@ Query parameters:
 | `q` | string or null | no | at most 100 characters; Words to find in the title or description |
 | `overdue` | boolean | no | default `false` |
 | `blocked` | boolean | no | default `false`; Only open tasks flagged as blocked |
-| `ongoing` | boolean | no | default `false`; Only tasks of projects that are neither paused nor completed |
+| `ongoing` | boolean | no | default `false`; Only tasks of ongoing projects: not archived, paused or completed |
 | `due_by` | date or null | no | Only tasks due on or before this date (undated ones excluded) |
 | `sort` | [TaskSort](#tasksort) | no | default `"created_at"` |
 | `order` | [SortOrder](#sortorder) or null | no |  |

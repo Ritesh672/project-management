@@ -128,10 +128,12 @@ class ProjectService:
         return self._read_with_counts(actor, project)
 
     def update(self, actor: User, project_id: int, data: ProjectUpdate) -> ProjectRead:
-        """Partial update; the date order is checked against the values that will result."""
+        """Partial update; the date order is checked against the values that will result. An
+        archived project only changes manager, so an admin who leaves can hand it over."""
         project = self._locked(project_id)
-        ensure_not_archived(project)
         changes = data.model_dump(exclude_unset=True)
+        if changes.keys() != {"manager_id"}:
+            ensure_not_archived(project)
         if "name" in changes and self.projects.name_taken(changes["name"], except_id=project_id):
             raise self._name_conflict(changes["name"])
         if "manager_id" in changes:

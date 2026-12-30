@@ -4788,13 +4788,13 @@
             }
           },
           {
-            "description": "Only tasks of projects that are neither paused nor completed",
+            "description": "Only tasks of ongoing projects: not archived, paused or completed",
             "in": "query",
             "name": "ongoing",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Only tasks of projects that are neither paused nor completed",
+              "description": "Only tasks of ongoing projects: not archived, paused or completed",
               "title": "Ongoing",
               "type": "boolean"
             }
@@ -5112,13 +5112,13 @@
             }
           },
           {
-            "description": "Only tasks of projects that are neither paused nor completed",
+            "description": "Only tasks of ongoing projects: not archived, paused or completed",
             "in": "query",
             "name": "ongoing",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Only tasks of projects that are neither paused nor completed",
+              "description": "Only tasks of ongoing projects: not archived, paused or completed",
               "title": "Ongoing",
               "type": "boolean"
             }

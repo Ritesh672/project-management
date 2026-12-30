@@ -119,7 +119,7 @@ class UserRepository(Repository[User]):
     def _with_workload(today: date) -> Select:
         """Users left-joined to an aggregate of their open tasks (archived projects' left out)."""
         week_end = today + timedelta(days=WEEK_DAYS)
-        ongoing = Project.ongoing  # paused or completed projects' work isn't late or this week's
+        ongoing = Project.ongoing  # paused, completed or archived work isn't late or this week's
         open_work = (
             select(
                 Task.assignee_id.label("user_id"),

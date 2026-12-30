@@ -146,7 +146,8 @@ class ProjectTaskQuery(BaseModel):
     overdue: bool = False
     blocked: bool = Field(default=False, description="Only open tasks flagged as blocked")
     ongoing: bool = Field(
-        default=False, description="Only tasks of projects that are neither paused nor completed"
+        default=False,
+        description="Only tasks of ongoing projects: not archived, paused or completed",
     )
     due_by: date | None = Field(
         default=None, description="Only tasks due on or before this date (undated ones excluded)"

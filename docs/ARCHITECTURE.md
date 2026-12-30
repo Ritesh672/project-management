@@ -249,7 +249,7 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `GET /api/projects` | signed in | projects with counts and progress; `?archived=true` lists archived ones (admins) | 401, 422 |
 | `POST /api/projects` | admin | create | 403, 409, 422 |
 | `GET /api/projects/{id}` | signed in | details with counts (employees: 404 when archived) | 404 |
-| `PATCH /api/projects/{id}` | admin | edit (409 when archived) | 403, 404, 409, 422 |
+| `PATCH /api/projects/{id}` | admin | edit (409 when archived, except handing it to a new manager) | 403, 404, 409, 422 |
 | `DELETE /api/projects/{id}` | admin | delete with its tasks | 403, 404 |
 | `POST /api/projects/{id}/pause` | admin | pause (planning or active) | 403, 404, 409 |
 | `POST /api/projects/{id}/resume` | admin | resume; moves open due dates and the deadline by the days paused | 403, 404, 409 |
@@ -275,8 +275,8 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `GET /api/projects/{id}/overview` | signed in | a project's dashboard: people by status, burnup, due this week (employees: their part) | 404 |
 
 Task query: `status` (repeatable), `assignee_id`, `unassigned`, `q`, `overdue`,
-`blocked=true` (open tasks flagged as blocked), `ongoing=true` (tasks of projects neither paused nor
-completed), `due_by=YYYY-MM-DD` (due on or before; undated ones excluded), `sort=created_at|priority|due_date|attention`, `order=asc|desc`, `limit` (1–100), `offset`, and
+`blocked=true` (open tasks flagged as blocked), `ongoing=true` (tasks of ongoing projects: not
+archived, paused or completed), `due_by=YYYY-MM-DD` (due on or before; undated ones excluded), `sort=created_at|priority|due_date|attention`, `order=asc|desc`, `limit` (1–100), `offset`, and
 `project_id` (only on `/api/tasks`; the project route takes it from the path). `/api/tasks` leaves
 out archived projects' tasks unless an admin names the project with `project_id`. `q` matches tasks that
 contain every word, each in the title or the description. Without `order`, sorts run newest first,
@@ -346,7 +346,12 @@ pausing, resuming, completing or reopening it, and asking for, applying or retry
 409 ("This project is archived. Restore it first."), checked under a share lock so an archive
 can't land between check and change. Employees get 404 for the project and everything in it
 (visibility before state). Admins still read it (`GET /api/projects?archived=true`, most recently
-archived first, with who and when), and may delete it.
+archived first, with who and when), and may delete it. One edit stays open: a `PATCH` whose only
+field is `manager_id` hands an archived project to another active admin (status and who and when
+archived unchanged), so an admin who manages one can still be demoted or deactivated after the
+handover; any other field, alone or with it, is a 409. Deactivating an employee, or making them an
+admin, unassigns their open tasks in archived projects too: the one write that reaches an archived
+project's tasks, so no open task is left with someone who can no longer hold it.
 
 **Dashboard** (`GET /api/dashboard`, admins). The brief's totals; attention counts (overdue,
 blocked, open and unassigned, people over capacity); projects not completed, ongoing before paused,

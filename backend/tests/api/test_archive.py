@@ -158,15 +158,22 @@ def test_only_admins_archive_and_restore(
     sign_in: SignIn,
     db_session: Session,
     site: Project,
+    admin: User,
     asha: User,
     action: str,
 ) -> None:
     make_task(db_session, project=site, assignee=asha)  # a member of the project, still not allowed
+    archived_at = datetime(2027, 1, 4, tzinfo=UTC)
+    if action == "restore":
+        archive(db_session, site, admin, at=archived_at)
 
     assert client.post(f"/api/projects/{site.id}/{action}").status_code == 401
     assert sign_in(asha).post(f"/api/projects/{site.id}/{action}").status_code == 403
     db_session.refresh(site)
-    assert site.archived_at is None
+    if action == "restore":
+        assert (site.archived_at, site.archived_by_id) == (archived_at, admin.id)
+    else:
+        assert (site.archived_at, site.archived_by_id) == (None, None)
 
 
 @pytest.mark.parametrize("action", ["archive", "restore"])
@@ -382,6 +389,83 @@ def test_an_archived_project_cant_be_edited_or_change_state(
     assert (project.status, project.name) == (status, "Kept")
 
 
+def test_an_archived_project_can_be_handed_to_a_new_manager(
+    as_admin: TestClient, db_session: Session, admin: User
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead", email="lead@example.com")
+    project = make_project(db_session, manager=admin, status=ProjectStatus.PAUSED)
+    archived_at = datetime(2027, 1, 4, tzinfo=UTC)
+    archive(db_session, project, admin, at=archived_at)
+
+    response = as_admin.patch(f"/api/projects/{project.id}", json={"manager_id": lead.id})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["manager"] == {"id": lead.id, "name": "Dev Lead"}
+    assert body["archived_by"] == {"id": admin.id, "name": "Meera Admin"}
+    assert datetime.fromisoformat(body["archived_at"]) == archived_at
+    assert body["status"] == "paused"
+
+
+def test_a_handover_with_any_other_change_is_refused_in_an_archived_project(
+    as_admin: TestClient, db_session: Session, site: Project, admin: User
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead", email="lead@example.com")
+    archive(db_session, site, admin)
+
+    response = as_admin.patch(
+        f"/api/projects/{site.id}", json={"manager_id": lead.id, "name": "Renamed"}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["message"] == ARCHIVED
+    db_session.refresh(site)
+    assert (site.manager_id, site.name) == (admin.id, "Website relaunch")
+
+
+def test_the_new_manager_of_an_archived_project_must_be_an_active_admin(
+    as_admin: TestClient, db_session: Session, site: Project, admin: User, asha: User
+) -> None:
+    archive(db_session, site, admin)
+
+    response = as_admin.patch(f"/api/projects/{site.id}", json={"manager_id": asha.id})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["details"][0]["field"] == "manager_id"
+
+
+def test_an_admin_who_managed_an_archived_project_can_leave_after_the_handover(
+    as_admin: TestClient, db_session: Session, admin: User
+) -> None:
+    leaving = make_admin(db_session, name="Leaving Admin", email="leaving@example.com")
+    project = make_project(db_session, manager=leaving)
+    archive(db_session, project, leaving)
+
+    refused = as_admin.patch(f"/api/users/{leaving.id}", json={"is_active": False})
+    as_admin.patch(f"/api/projects/{project.id}", json={"manager_id": admin.id})
+    done = as_admin.patch(f"/api/users/{leaving.id}", json={"is_active": False})
+
+    assert refused.status_code == 409  # still manages the archived project
+    assert done.status_code == 200
+    db_session.refresh(leaving)
+    assert leaving.is_active is False
+
+
+def test_deactivating_someone_unassigns_their_open_tasks_in_archived_projects_too(
+    as_admin: TestClient, db_session: Session, site: Project, admin: User, asha: User
+) -> None:
+    open_task = make_task(db_session, project=site, assignee=asha)
+    done = make_task(db_session, project=site, assignee=asha, status=TaskStatus.COMPLETED)
+    archive(db_session, site, admin)
+
+    response = as_admin.patch(f"/api/users/{asha.id}", json={"is_active": False})
+
+    assert response.status_code == 200
+    db_session.refresh(open_task)
+    db_session.refresh(done)
+    assert (open_task.assignee_id, done.assignee_id) == (None, asha.id)
+
+
 def test_an_archived_project_can_still_be_deleted(
     as_admin: TestClient, db_session: Session, site: Project, admin: User, asha: User
 ) -> None:
@@ -442,8 +526,13 @@ def test_no_plan_is_asked_for_applied_or_retried_in_an_archived_project(
     for response in (scope, transcript, apply, retry):
         assert response.status_code == 409
         assert response.json()["error"]["message"] == ARCHIVED
-    db_session.refresh(failed)
-    assert failed.status == PlanStatus.FAILED
+    db_session.expire_all()
+    plans = db_session.scalars(select(AIPlan).where(AIPlan.project_id == site.id)).all()
+    assert {(p.id, p.status) for p in plans} == {
+        (failed.id, PlanStatus.FAILED),
+        (ready.id, PlanStatus.READY),
+    }
+    assert db_session.scalars(select(Task).where(Task.project_id == site.id)).all() == []
 
 
 # every number leaves archived work out, and gets it back on restore
