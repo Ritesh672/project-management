@@ -310,8 +310,8 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 - One team and one time zone; working days are Monday to Friday, without public holidays.
 - Setting a new password doesn't end sessions open elsewhere (they expire within 12 hours);
   deactivating someone does, at once.
-- No account lockout or two-factor sign-in yet; no comments, attachments or drag-and-drop on the
-  board. These and other ideas are listed at the end of `docs/BACKLOG.md`.
+- No two-factor sign-in yet; no comments, attachments or drag-and-drop on the board. These and
+  other ideas are listed at the end of `docs/BACKLOG.md`.
 - AI planning needs a free Groq key and the worker running; without them the app works, without
   the planner. Planning a long meeting takes about a minute per 10,000 characters.
 

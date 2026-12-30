@@ -110,3 +110,14 @@ def test_the_image_carries_the_snippet() -> None:
     dockerfile = (NGINX.parent / "Dockerfile").read_text(encoding="utf-8")
 
     assert f"COPY nginx/headers.conf {SNIPPET}" in dockerfile
+
+
+def test_login_is_rate_limited_in_http_and_https_and_only_at_the_login_route() -> None:
+    confs = _confs()
+    assert "limit_req_zone $binary_remote_addr zone=login:10m rate=10r/m;" in confs["http.conf"]
+    assert "limit_req_zone $binary_remote_addr zone=login:10m rate=10r/m;" in confs["https.conf"]
+    locations = dict(_blocks(confs["locations.conf"], "location"))
+    login = locations["= /api/auth/login"]
+    assert "limit_req zone=login burst=5 nodelay;" in login
+    assert "limit_req_status 429;" in login
+    assert "limit_req" not in locations["/api/"]

@@ -1,5 +1,7 @@
 """Signing in and setting a password from a one-time link."""
 
+from datetime import timedelta
+
 from sqlalchemy.orm import Session
 
 from app.core.clock import Clock
@@ -16,6 +18,8 @@ from app.models import User
 from app.repositories.users import UserRepository
 
 WRONG_CREDENTIALS = "Wrong email or password."
+MAX_FAILED_LOGINS = 5
+LOGIN_LOCKOUT = timedelta(minutes=15)
 
 
 class AuthService:
@@ -32,12 +36,31 @@ class AuthService:
 
         Unknown email, wrong password, no password yet and deactivated account all get the same
         error, and the hash check always runs, so the response reveals nothing about the account.
+        Five wrong passwords in a row lock the account for 15 minutes; a locked account gets the
+        same error too. The row is locked while counting, so two failures at once both count.
         """
-        user = self.users.get_by_email(email)
+        user = self.users.get_by_email_for_login(email)
         stored_hash = user.password_hash if user and user.password_hash else DUMMY_PASSWORD_HASH
         password_ok = verify_password(stored_hash, password)
-        if user is None or not user.is_active or user.password_hash is None or not password_ok:
+        if user is None or not user.is_active or user.password_hash is None:
             raise AuthenticationError(WRONG_CREDENTIALS)
+        now = self.clock.now()
+        locked_until = user.locked_until
+        if locked_until is not None and locked_until > now:
+            raise AuthenticationError(WRONG_CREDENTIALS)
+        if not password_ok:
+            if locked_until is not None:
+                user.failed_login_attempts = 0
+                user.locked_until = None
+            user.failed_login_attempts += 1
+            if user.failed_login_attempts >= MAX_FAILED_LOGINS:
+                user.locked_until = now + LOGIN_LOCKOUT
+            self.session.commit()
+            raise AuthenticationError(WRONG_CREDENTIALS)
+        if user.failed_login_attempts or user.locked_until is not None:
+            user.failed_login_attempts = 0
+            user.locked_until = None
+            self.session.commit()
         return user
 
     def session_token(self, user: User) -> str:

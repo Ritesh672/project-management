@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.deps import SESSION_COOKIE
@@ -65,6 +66,78 @@ def test_wrong_credentials_get_the_same_401(
 
     assert response.status_code == 401
     assert response.json()["error"]["message"] == "Wrong email or password."
+
+
+def test_five_failed_attempts_temporarily_lock_the_account(
+    client: TestClient, employee: User, clock: FrozenClock
+) -> None:
+    for _ in range(5):
+        assert login(client, "asha@example.com", "wrong password").status_code == 401
+
+    assert employee.failed_login_attempts == 5
+    assert employee.locked_until == clock.now() + timedelta(minutes=15)
+    assert login(client, "asha@example.com").status_code == 401
+
+    clock.advance(minutes=15)
+    assert login(client, "asha@example.com").status_code == 200
+    assert employee.failed_login_attempts == 0
+    assert employee.locked_until is None
+
+
+def test_four_failed_attempts_do_not_lock(client: TestClient, employee: User) -> None:
+    for _ in range(4):
+        assert login(client, "asha@example.com", "wrong password").status_code == 401
+
+    assert employee.locked_until is None
+    assert login(client, "asha@example.com").status_code == 200
+
+
+def test_a_locked_account_gets_the_same_error_as_a_wrong_password(
+    client: TestClient, employee: User
+) -> None:
+    for _ in range(5):
+        login(client, "asha@example.com", "wrong password")
+
+    response = login(client, "asha@example.com")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["message"] == "Wrong email or password."
+
+
+def test_a_wrong_password_after_the_lockout_expires_starts_a_new_count(
+    client: TestClient, employee: User, clock: FrozenClock
+) -> None:
+    for _ in range(5):
+        login(client, "asha@example.com", "wrong password")
+    clock.advance(minutes=15)
+
+    assert login(client, "asha@example.com", "wrong password").status_code == 401
+
+    assert employee.failed_login_attempts == 1
+    assert employee.locked_until is None
+    assert login(client, "asha@example.com").status_code == 200
+
+
+def test_the_lockout_migration_default_matches_the_model(db_session: Session) -> None:
+    default = db_session.execute(
+        text(
+            "SELECT column_default FROM information_schema.columns "
+            "WHERE table_name = 'users' AND column_name = 'failed_login_attempts'"
+        )
+    ).scalar_one()
+
+    assert default == "0"
+
+
+def test_successful_login_clears_failures_before_lockout(
+    client: TestClient, employee: User
+) -> None:
+    for _ in range(3):
+        assert login(client, "asha@example.com", "wrong password").status_code == 401
+
+    assert login(client, "asha@example.com").status_code == 200
+    assert employee.failed_login_attempts == 0
+    assert employee.locked_until is None
 
 
 def test_person_who_has_not_set_a_password_cannot_sign_in(

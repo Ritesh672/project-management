@@ -22,6 +22,16 @@ class UserRepository(Repository[User]):
         """Emails are stored lowercase, so compare lowercase."""
         return self.session.scalar(select(User).where(User.email == email.lower()))
 
+    def get_by_email_for_login(self, email: str) -> User | None:
+        """Serialize login attempts for one account so concurrent failures can't lose counts."""
+        query = (
+            select(User)
+            .where(User.email == email.lower())
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return self.session.scalar(query)
+
     def get_by_password_token(self, token_hash: str) -> User | None:
         """The user holding this one-time link, if any."""
         return self.session.scalar(select(User).where(User.password_token_hash == token_hash))
