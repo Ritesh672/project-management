@@ -39,6 +39,12 @@ export function useAllTasks(filters: TaskFilters, enabled = true) {
   });
 }
 
+/** One task, for a link that opens it (a notification). Its key is apart from the lists' `["tasks"]`,
+ *  whose entries are pages. */
+export function useTask(id: number | null) {
+  return useQuery({ enabled: id !== null, queryKey: ["task", id], queryFn: () => api<Task>("GET", `/tasks/${id}`) });
+}
+
 /** One board column: the same filters as the table, for one status, first page only. */
 export function useBoardColumn(projectId: number, filters: TaskFilters, status: TaskStatus) {
   const { page: _page, ...query } = filters; // a board has no pages

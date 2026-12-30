@@ -59,8 +59,8 @@ JSON shape, and an employee's lists hold only their own tasks and the projects t
   a hosted open-weight model drafts the tasks; code assigns people by role and free time and sets
   due dates on working days; you review and approve. The model never sees names or emails.
 - **Comments**: a project's members can open its tasks, discuss them and call each other in with
-  `@Full Name`, which notifies them in the app.
-- **Follow-up**: in-app notifications when you are given a task or its status changes; at 9:00 on
+  `@Full Name`, which notifies them in the app. Comments sit beside the task when it's opened.
+- **Follow-up**: in-app notifications (a bell on every screen, with the history on its own page) when you are given a task or its status changes; at 9:00 on
   working days, to the assignee two working days before a task is due and once it is overdue, and to
   the manager when it's late and nobody is moving it; and to the manager when something is blocked.
   Email carries only the crucial ones (High priority tasks, and late ones nobody is moving), invites
@@ -290,7 +290,7 @@ invalid input with the failing fields in `details`.
 |---|---|---|
 | Unit and API | 1,000+ pytest tests on PostgreSQL, each in a rolled-back transaction: every endpoint, role and rule, the database constraints, the migration up, down and up again, locking between requests, the AI planner with a scripted model, email with a fake mail server | `cd backend && python -m pytest -q` |
 | The gate | lint, format, all tests, the colour-contrast check, frontend typecheck and build | `python scripts/verify.py` |
-| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, phone widths | `python scripts/tester.py` |
+| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, archive, notifications and comments, phone widths | `python scripts/tester.py` |
 
 The edge cases the brief names are tests, for example: a project with no tasks lists an empty page
 and counts 0% progress; tasks of a missing project are a 404, not an empty list; invalid task

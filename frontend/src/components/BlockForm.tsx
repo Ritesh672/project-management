@@ -61,7 +61,9 @@ export function BlockForm({
             {problem}
           </span>
         )}
-        <span className="hint">Admins see this on the task. Clear it once you can carry on.</span>
+        <span className="hint">
+          Admins and this project's members can read it on the task. Clear it once you can carry on.
+        </span>
       </label>
       <div className="form-actions">
         <button type="button" className="button" onClick={onCancel}>

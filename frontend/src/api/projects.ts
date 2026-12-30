@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
 import { useInvalidateWork } from "./invalidate";
-import type { Dashboard, Page, Project, ProjectInput, ProjectOverview, ProjectResumed } from "./types";
+import type { Dashboard, Page, PersonRef, Project, ProjectInput, ProjectOverview, ProjectResumed } from "./types";
 
 export const PROJECT_PAGE_SIZE = 25;
 
@@ -34,6 +34,15 @@ export function useProjectOverview(id: number, enabled = true) {
     enabled,
     queryKey: ["projects", id, "overview"],
     queryFn: () => api<ProjectOverview>("GET", `/projects/${id}/overview`),
+  });
+}
+
+/** Who can be mentioned on the project's tasks: its manager and everyone with a task in it. */
+export function useProjectMembers(id: number, enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ["projects", id, "members"],
+    queryFn: () => api<PersonRef[]>("GET", `/projects/${id}/members`),
   });
 }
 
@@ -108,8 +117,9 @@ export function useDeleteProject() {
         (key[0] === "tasks" && (key[1] as { projectId?: number } | undefined)?.projectId === id);
       void queryClient.invalidateQueries({
         predicate: (query) =>
-          ["projects", "tasks", "users", "dashboard", "my-work"].includes(query.queryKey[0] as string) &&
-          !ofDeleted(query.queryKey),
+          ["projects", "tasks", "users", "dashboard", "my-work", "notifications"].includes(
+            query.queryKey[0] as string,
+          ) && !ofDeleted(query.queryKey),
       });
     },
   });
