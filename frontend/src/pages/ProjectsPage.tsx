@@ -5,7 +5,7 @@ import { useMe } from "../api/auth";
 import { PROJECT_PAGE_SIZE, useProjects } from "../api/projects";
 import type { Project } from "../api/types";
 import { EmptyState, ErrorBanner, SkeletonRows } from "../components/Feedback";
-import { daysLeftLabel, formatDate, formatWhen, localToday } from "../components/format";
+import { daysLeftLabel, formatDate, formatDateTime, localToday } from "../components/format";
 import { holdLabel, onHold } from "../components/projectState";
 import { ProjectForm } from "../components/ProjectForm";
 import { HealthBadge } from "../components/ui/HealthBadge";
@@ -45,9 +45,9 @@ function Deadline({ project }: { project: Project }) {
   );
 }
 
-/** "Meera Shah, 24 Dec, 17:40": who put an archived project away, and when. */
+/** "Meera Rao on Dec 30, 2026 at 14:46": who put an archived project away, and when. */
 const archivedBy = (project: Project) =>
-  [project.archived_by?.name, project.archived_at && formatWhen(project.archived_at)].filter(Boolean).join(", ");
+  [project.archived_by?.name, project.archived_at && formatDateTime(project.archived_at)].filter(Boolean).join(" on ");
 
 /** Active or Archived, in the URL (`?archived=true`) so a link or Back keeps the view. Admins only:
  *  employees never see archived projects. */
@@ -162,7 +162,7 @@ export function ProjectsPage() {
                   </td>
                   <td className="hide-sm">
                     {p.archived_by?.name}
-                    {p.archived_at && <div className="hint num">{formatWhen(p.archived_at)}</div>}
+                    {p.archived_at && <div className="hint num">{formatDateTime(p.archived_at)}</div>}
                   </td>
                   <td className="num nowrap">
                     {p.stats.total_tasks ? (

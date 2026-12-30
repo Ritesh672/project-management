@@ -17,7 +17,10 @@ export function useProjects(q: string, offset: number, archived = false) {
         offset,
         archived: archived || undefined, // the active list asks without it
       }),
-    placeholderData: (previous) => previous,
+    // the last page stays on screen while the next loads (search, paging), but not across the
+    // Active/Archived switch: one list's rows must never show under the other's columns
+    placeholderData: (previous, previousQuery) =>
+      (previousQuery?.queryKey[1] as { archived?: boolean } | undefined)?.archived === archived ? previous : undefined,
   });
 }
 
@@ -77,6 +80,17 @@ export function useArchiveProject() {
     mutationFn: ({ id, action }: { id: number; action: "archive" | "restore" }) =>
       api<Project>("POST", `/projects/${id}/${action}`),
     onSettled: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ["plans"] })]),
+  });
+}
+
+/** Hand a project to another admin: the one change an archived project takes, so an admin who
+ *  leaves can pass it on. Only `manager_id` is sent; the manager's name shows on every list. */
+export function useChangeManager() {
+  const invalidate = useInvalidateWork();
+  return useMutation({
+    mutationFn: ({ id, manager_id }: { id: number; manager_id: number }) =>
+      api<Project>("PATCH", `/projects/${id}`, { manager_id }),
+    onSuccess: () => invalidate(),
   });
 }
 

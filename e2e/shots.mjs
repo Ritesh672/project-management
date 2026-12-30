@@ -227,7 +227,8 @@ try {
     await admin.goto(`${BASE}/people`);
     await admin.waitForSelector("table");
     await shoot(admin, `admin-people-${size}`);
-    // archive: the empty Archived list, the confirmation, an archived project, the list with it
+    // archive: the empty Archived list, the confirmation, an archived project and its Change
+    // manager, the list with it
     await admin.goto(`${BASE}/projects?archived=true`);
     await admin.waitForSelector("text=No archived projects.");
     await shoot(admin, `admin-projects-archived-empty-${size}`);
@@ -240,6 +241,10 @@ try {
     await admin.click("dialog[open] button:has-text('Archive project')");
     await admin.waitForSelector(".banner-archived");
     await shoot(admin, `admin-project-archived-${size}`);
+    await admin.click(".head-actions button:has-text('Change manager')");
+    await admin.waitForFunction(() => document.querySelectorAll("dialog[open] option").length > 1); // admins loaded
+    await shoot(admin, `admin-archived-manager-${size}`);
+    await admin.keyboard.press("Escape");
     await admin.goto(`${BASE}/projects?archived=true`);
     await admin.waitForSelector("table");
     await shoot(admin, `admin-projects-archived-${size}`);

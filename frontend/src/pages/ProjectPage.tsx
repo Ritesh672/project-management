@@ -11,7 +11,7 @@ import type { Task } from "../api/types";
 import { useUsers } from "../api/users";
 import { EmptyState, ErrorBanner, SkeletonRows } from "../components/Feedback";
 import { daysLeftLabel, formatDate } from "../components/format";
-import { ArchiveDialog, ArchivedBanner } from "../components/ProjectArchive";
+import { ArchiveDialog, ArchivedBanner, ManagerDialog } from "../components/ProjectArchive";
 import { HoldActions, HoldBanner } from "../components/ProjectHold";
 import { holdLabel, onHold } from "../components/projectState";
 import { ProjectForm } from "../components/ProjectForm";
@@ -73,6 +73,12 @@ export function ProjectPage() {
   const archive = useArchiveProject();
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const archived = !!project.data?.archived_at;
+  const [changingManager, setChangingManager] = useState(false);
+  useEffect(() => {
+    // Archived from elsewhere while the dialog was open (a refusal, then the refetch): the
+    // question is answered, so it closes instead of coming back by itself after a restore.
+    if (archived) setConfirmingArchive(false);
+  }, [archived]);
   // After Archive, focus goes to the banner's Restore; after Restore, back to Archive. In an effect
   // on the change itself, so it runs after the dialog's cleanup hands focus back to a button
   // that's gone. Only for a change made here: another admin's shows no jump.
@@ -132,10 +138,16 @@ export function ProjectPage() {
         actions={
           isAdmin &&
           (archived ? (
-            // Restore is on the banner, next to what it undoes; deleting stays possible
-            <button className="button danger" onClick={deleteProject}>
-              Delete
-            </button>
+            // Restore is on the banner, next to what it undoes. Handing the project over and
+            // deleting it stay possible (the server allows both on an archived project).
+            <>
+              <button className="button" onClick={() => setChangingManager(true)}>
+                Change manager
+              </button>
+              <button className="button danger" onClick={deleteProject}>
+                Delete
+              </button>
+            </>
           ) : (
             <>
               {plannable && (
@@ -186,7 +198,8 @@ export function ProjectPage() {
 
       {/* the page stays mounted when moving to another project: a refusal belongs to its own */}
       {hold.variables?.id === projectId && <ErrorBanner error={hold.error} />}
-      {archive.variables?.id === projectId && <ErrorBanner error={archive.error} />}
+      {/* while the dialog is open it shows its own error; the page's would repeat it behind the backdrop */}
+      {archive.variables?.id === projectId && !confirmingArchive && <ErrorBanner error={archive.error} />}
       <ArchivedBanner
         project={p}
         isAdmin={isAdmin}
@@ -310,6 +323,7 @@ export function ProjectPage() {
       {taskForm && taskForm !== "new" && !canEdit && (
         <TaskDetails task={taskForm} archived={archived} onClose={() => setTaskForm(null)} />
       )}
+      {changingManager && archived && <ManagerDialog project={p} onClose={() => setChangingManager(false)} />}
       {confirmingArchive && !archived && (
         <ArchiveDialog
           project={p}

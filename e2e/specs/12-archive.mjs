@@ -3,6 +3,8 @@
 // seeded project is never left archived, since later specs and the screenshots use them.
 import { ADMIN, BASE, EMPLOYEE, SHOTS, apiOf, focused, newProject, signIn, smallTargets, stamp } from "../lib.mjs";
 
+/** "Dec 30, 2026 at 14:46", as the app writes the moment a project was archived. */
+const WHEN = /[A-Z][a-z]{2} \d{1,2}, \d{4} at \d{2}:\d{2}/;
 const fitsWidth = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const headerButtons = async (page) =>
   (await page.locator(".head-actions :is(a.button, button.button)").allInnerTexts()).map((t) => t.trim());
@@ -69,14 +71,45 @@ export default async function (browser, check) {
     .waitForFunction(() => document.activeElement?.textContent?.trim() === "Restore", null, { timeout: 5000 })
     .catch(() => null);
   check.ok(
-    bannerText.startsWith("Archived by Meera") && (await focused(admin)).text === "Restore",
-    "after Archive the page stays, with a banner saying who archived it, and focus on its Restore",
+    bannerText.startsWith("Archived by Meera") && WHEN.test(bannerText) && (await focused(admin)).text === "Restore",
+    "after Archive the page stays, with a banner saying who archived it and when, and focus on its Restore",
   );
   check.ok(
-    JSON.stringify(await headerButtons(admin)) === JSON.stringify(["Delete"]) &&
+    JSON.stringify(await headerButtons(admin)) === JSON.stringify(["Change manager", "Delete"]) &&
       (await admin.locator("button:has-text('Add task')").count()) === 0 &&
       (await admin.locator(".plan-banner, .banner-hold:not(.banner-archived)").count()) === 0,
-    "an archived project has no Plan with AI, Pause, Complete, Edit, Archive or Add task",
+    "an archived project offers only Change manager and Delete: no Plan with AI, Pause, Complete, Edit or Add task",
+  );
+
+  // the one change an archived project takes: who manages it (so an admin who leaves can hand it over)
+  const admins = [];
+  for (const who of ["Kiran", "Dev"]) {
+    const email = `${who.toLowerCase()}.${s}@example.com`;
+    await api.post("/users", { name: `${who} ${s}`, email, role: "admin" });
+    admins.push((await api.get(`/users?role=admin&q=${encodeURIComponent(email)}`)).items[0]);
+  }
+  const [kiran, dev] = admins;
+  await admin.click(".head-actions button:has-text('Change manager')");
+  await dialog.waitFor();
+  await api.patch(`/users/${dev.id}`, { is_active: false }); // gone behind the dialog's back
+  await dialog.locator("select").selectOption(String(dev.id));
+  await dialog.locator("button:has-text('Save manager')").click();
+  const fieldError = dialog.locator(".field-error");
+  await fieldError.waitFor();
+  check.ok(
+    (await fieldError.innerText()).includes("The manager must be an active admin."),
+    "Change manager shows the server's refusal next to the field",
+  );
+  await admin.screenshot({ path: `${SHOTS}project-archived-manager-refused.png` });
+  await dialog.locator("select").selectOption(String(kiran.id));
+  await dialog.locator("button:has-text('Save manager')").click();
+  await dialog.waitFor({ state: "detached" });
+  await admin.waitForSelector(`.meta-list li:has-text('Managed by Kiran ${s}')`);
+  check.ok(
+    (await banner.count()) === 1 &&
+      (await api.get(`/projects/${project.id}`)).archived_at !== null &&
+      (await focused(admin)).text === "Change manager",
+    "a new manager saves alone: the project stays archived, the banner stays, focus returns to Change manager",
   );
   const row = admin.locator(`tr:has-text('Kept task ${s}')`);
   await row.waitFor();
@@ -106,20 +139,36 @@ export default async function (browser, check) {
   await admin.waitForSelector("text=No project matches that search.");
   check.ok(true, "the archived project is gone from the active list");
   await admin.fill("input[type=search]", "");
+  await admin.waitForSelector("tbody tr");
+  // the archived list answers slowly here: while it loads, the active rows must not stay on screen
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await admin.route("**/api/projects?*archived=true*", async (route) => {
+    await held;
+    await route.continue();
+  });
   await admin.click("[aria-label='Show projects'] button:has-text('Archived')");
+  await admin.waitForSelector(".skeleton");
+  check.ok(
+    (await admin.locator("table").count()) === 0,
+    "switching to Archived shows the loading skeleton, not the active list's rows",
+  );
+  release();
   const archivedRow = admin.locator(`tr:has-text('${name}')`);
   await archivedRow.waitFor();
+  await admin.unroute("**/api/projects?*archived=true*"); // only now: the held request has gone through
   check.ok(
     new URL(admin.url()).searchParams.get("archived") === "true" &&
       (await admin.locator("[aria-label='Show projects'] button[aria-pressed=true]").innerText()).trim() ===
         "Archived" &&
       (await archivedRow.innerText()).includes("Meera") &&
-      /\d{1,2} [A-Z][a-z]{2}, \d{2}:\d{2}/.test(await archivedRow.innerText()),
+      (await archivedRow.innerText()).includes(`Kiran ${s}`) && // managed by, after the handover
+      WHEN.test(await archivedRow.innerText()),
     "Archived (?archived=true) lists it with who archived it and when",
   );
   await admin.screenshot({ path: `${SHOTS}projects-archived.png`, fullPage: true });
   await admin.setViewportSize({ width: 390, height: 800 });
-  await admin.waitForTimeout(200);
+  await admin.waitForFunction(() => window.innerWidth === 390);
   check.ok(
     (await fitsWidth(admin)) &&
       (await archivedRow.locator(".show-sm").innerText()).startsWith("Archived by Meera") &&
@@ -134,6 +183,7 @@ export default async function (browser, check) {
   );
   await admin.screenshot({ path: `${SHOTS}project-archived-phone.png`, fullPage: true });
   await admin.setViewportSize({ width: 1280, height: 900 });
+  await admin.waitForFunction(() => window.innerWidth === 1280);
 
   // the employee loses it altogether
   const hidden = await apiOf(employee).raw("GET", `/projects/${project.id}`);
@@ -178,8 +228,19 @@ export default async function (browser, check) {
     (await refusal.innerText()).includes("This project is already archived."),
     "an Archive another admin beat says why on the page, which then shows the project archived",
   );
+  // that question is answered: a later restore elsewhere doesn't bring the dialog back
+  await api.post(`/projects/${project.id}/restore`);
+  // a refetch, as on coming back to the tab (TanStack Query listens for this on window)
+  await admin.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  // the dialog would open in the same render that brings the Archive button back
+  await admin.locator(".head-actions button:has-text('Archive')").waitFor();
+  check.ok(
+    (await admin.locator("dialog[open]").count()) === 0,
+    "after a restore elsewhere the page refreshes without reopening the Archive dialog",
+  );
 
   await api.delete(`/projects/${project.id}`);
+  for (const person of admins) await api.patch(`/users/${person.id}`, { is_active: false });
   await employee.close();
   await admin.close();
 }

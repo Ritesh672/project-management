@@ -257,9 +257,13 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
   is one key away); Restore puts focus back on Archive and a notice says "Restored.". While
   archived the page hides everything the server would refuse (Plan with AI, Pause/Resume/Complete/
   Reopen, Edit, Add task, status menus, Move, the task form: tasks open read-only) and keeps
-  Delete; health and the pace fill read "Archived" in neutral grey. "Archived" is never a status
-  colour. Projects has an Active / Archived switch (admins only, `?archived=true` in the URL);
-  the Archived list shows who archived each project and when, latest first, and opens the project.
+  Delete and a secondary Change manager (a dialog with only the manager, active admins, so an admin
+  who leaves can hand the project over; it stays archived); health and the pace fill read
+  "Archived" in neutral grey. "Archived" is never a status colour. The archive time reads like the
+  page's dates, with the year ("Dec 30, 2026 at 14:46"). Projects has an Active / Archived switch
+  (admins only, `?archived=true` in the URL; switching shows the skeleton, never the other list's
+  rows); the Archived list shows who archived each project and when, latest first, and opens the
+  project.
 - **Blocked pill**: solid red with a no-entry icon wherever a blocked task appears; the reason is
   read out with it and shown in full on My work and in the task.
 - **StatTile**: number + label, a link; no icons-in-circles, no gradient.
