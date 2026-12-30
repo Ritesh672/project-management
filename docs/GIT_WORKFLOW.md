@@ -155,4 +155,5 @@ one of theirs.
 2. Tag that commit: `git tag -a v2.0 -m "TaskFlow phase 2"` and `git push origin v2.0`.
 3. Deploy that tag to the VM with `deploy/deploy.sh` (`docs/DEPLOY_NUTANIX.md`).
 
-`v1.0` marks phase 1 (M0 to M8): the commit `main` held when phase 2 began.
+`v1.0` marks phase 1 (M0 to M8) with the M9 Git foundation: the merge of pull request #1, the
+first commit on `main` to pass the full gate on Windows and in CI.
