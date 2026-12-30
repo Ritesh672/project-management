@@ -17,7 +17,7 @@ feature/…         ●──●──●    ●──●──●              
 |---|---|---|
 | `main` | Released versions only | A pull request from `develop`, then a tag |
 | `develop` | Finished, tested milestones | A pull request from a work branch |
-| `feature/<name>` | A new module (`feature/project-archive`) | Commits, one per backlog task |
+| `feature/<name>` | A new module (`feature/project-archive`) | Commits, one per backlog task (`scripts/factory.py` runs make one `feature/<task>` branch per task) |
 | `fix/<name>` | A bug fix (`fix/login-lockout`) | Same |
 | `docs/<name>`, `chore/<name>` | Documentation, tooling (`chore/git-workflow`) | Same |
 
@@ -87,7 +87,9 @@ Before a push, `scripts/prepush_check.py` reads every added line in the commits 
 and refuses the push if one looks like a secret: a Groq key (`gsk_` and about 50 characters), a
 private key block, or a real value after `SECRET_KEY`, `SMTP_PASSWORD`, `LLM_API_KEY` or
 `POSTGRES_PASSWORD` and an equals sign. Placeholders (`...`, `${VAR}`, `<...>`, empty) and the short
-fakes in the tests pass. It prints the file and line, never the secret. Tests:
+fakes in the tests pass. It is a safety net, not a scanner: it reads `NAME=value` lines only (not
+YAML or JSON), sees no merge-commit diffs, and also flags a long non-secret value, for example
+`change-me-in-production` set as `SECRET_KEY`. It prints the file and line, never the secret. Tests:
 `backend/tests/test_factory_gate.py`.
 
 If it fires: move the value to an environment variable, rewrite the unpushed commit

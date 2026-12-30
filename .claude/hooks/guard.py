@@ -192,7 +192,7 @@ def _check_git(cmd: str, cwd: str) -> int:
 
 
 def _check_push(args: list[str], repo: str) -> int:
-    """No force, no skipped hooks, nothing to main/master/develop, and a tester PASS for what's pushed."""
+    """No force, no skipped hooks, no main/master/develop, and a tester PASS for what's pushed."""
     for arg in args:
         name = arg.split("=", 1)[0]
         if name.startswith("--") and len(name) >= 4:

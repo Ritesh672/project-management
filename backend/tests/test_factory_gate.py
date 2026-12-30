@@ -340,7 +340,7 @@ def test_the_secret_scan_finds_keys_in_added_lines(line: str, what: str) -> None
     findings = prepush.find_secrets(_diff("app/settings.py", "x = 1", line))
 
     assert len(findings) == 1
-    assert findings[0].startswith("app/settings.py:")
+    assert findings[0].startswith("app/settings.py:2:")
     assert what in findings[0]
     assert line not in findings[0]  # the secret itself is never echoed
 
@@ -385,3 +385,37 @@ def test_the_gitignore_keeps_env_files_and_uploads_out() -> None:
 
     assert {".env", ".env.*", "uploads/"} <= set(ignored)
     assert "!.env.example" in ignored
+
+
+def test_the_line_number_follows_the_hunk_header() -> None:
+    diff = (
+        "+++ b/app/x.py\n@@ -10,3 +10,4 @@\n context\n-old\n\\ No newline at end of file\n"
+        f"+new\n+{FAKE_ASSIGNMENT}\n"
+    )
+
+    assert prepush.find_secrets(diff) == ["app/x.py:12: a password or key"]
+
+
+def test_non_ascii_commits_are_scanned_on_any_platform(repo: Path) -> None:
+    (repo / "notes.md").write_text("Phase 2 — archive → restore\n", encoding="utf-8")
+    subprocess.run(["git", "add", "notes.md"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "docs — notes"], cwd=repo, check=True)
+    write_report(repo, head(repo), "PASS")
+
+    assert prepush.main(["--head", "--repo", str(repo)]) == 0
+
+
+def test_only_commits_no_remote_has_are_scanned(repo: Path, tmp_path_factory) -> None:
+    remote = tmp_path_factory.mktemp("remote")
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    (repo / "old.py").write_text(f'KEY = "{FAKE_GROQ_KEY}"\n')
+    for args in (["add", "old.py"], ["commit", "-qm", "already public"]):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=repo, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "factory/m3"], cwd=repo, check=True)
+    (repo / "new.py").write_text("x = 1\n")
+    for args in (["add", "new.py"], ["commit", "-qm", "clean change"]):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    write_report(repo, head(repo), "PASS")
+
+    assert prepush.main(["--head", "--repo", str(repo)]) == 0  # the old key is not re-reported

@@ -35,7 +35,10 @@ SECRET_PATTERNS = [
 
 
 def git(repo: Path, *args: str) -> str | None:
-    result = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
+    # UTF-8 explicitly: diffs hold characters a Windows locale codec (cp1252) can't decode
+    result = subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, encoding="utf-8", errors="replace"
+    )
     return result.stdout.strip() if result.returncode == 0 else None
 
 
@@ -79,13 +82,16 @@ def find_secrets(diff_text: str) -> list[str]:
                 if pattern.search(line):
                     findings.append(f"{path}:{line_no}: {what}")
                     break
-        elif not line.startswith("-"):
+        elif line.startswith(" "):  # context; "-" lines and "\\ No newline" markers don't count
             line_no += 1
     return findings
 
 
 def unpushed_diff(repo: Path, sha: str) -> str:
-    """Every change in the commits up to `sha` that no remote branch has yet."""
+    """Every change in the commits up to `sha` that no remote branch has yet.
+
+    Empty if git fails (an unknown sha): the push is still refused, since that sha has no report.
+    """
     log = ["log", "-p", "--format=", "--no-color", "--no-ext-diff", sha, "--not", "--remotes"]
     return git(repo, *log) or ""
 
