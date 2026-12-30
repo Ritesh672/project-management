@@ -16,7 +16,7 @@ Phase 2 delivers exactly the five required modules plus disciplined Git, on the 
 
 These would add code and things to explain without being asked for:
 
-- Real-time push, and email copies of in-app notifications.
+- Real-time push, and email copies of every in-app notification: only the crucial ones email (see the table under “How each feature works”).
 - A separate file service (S3 or MinIO) and virus scanning.
 - An explicit project member list, or new roles beyond admin and employee.
 - Editing comments, issue labels, issue deadlines, a notification settings page.
@@ -27,7 +27,7 @@ These would add code and things to explain without being asked for:
 
 ![Phase 2 adds one volume and a few tables, still five containers](images/phase2-architecture.png)
 
-Requests flow as they do today. New rules live in the API’s services, new data lives in PostgreSQL, and only uploaded file bytes go to the volume. The worker is unchanged because nothing new is slow: a notification is one row written in the same transaction as the change that causes it.
+Requests flow as they do today. New rules live in the API’s services, new data lives in PostgreSQL, and only uploaded file bytes go to the volume. The worker gains no new job: a notification is one row written in the same transaction as the change that causes it, and the existing 9:00 job writes the reminder ones.
 
 ## What we use and why
 
@@ -57,7 +57,7 @@ Five new tables, two small changes to existing ones. Every new column that must 
 | Table | Columns | Notes |
 | --- | --- | --- |
 | `comments` | id, task\_id, issue\_id, author\_id, body (up to 2,000 characters), created\_at | Exactly one of task\_id and issue\_id is set (CHECK). Created in M11 with task\_id only; M13 adds issue\_id. Mentions are not stored: the server reads `@Name` once, notifies the members named, and the text stays as typed. |
-| `user_notifications` | id, recipient\_id, kind, actor\_id, project\_id, task\_id, issue\_id, text, read\_at, created\_at | The in-app inbox. `text` is a short sentence saved when the event happens, so history reads the same later. `read_at` empty means unread. Index on recipient, read state and date. Separate from the existing email table `notifications`. |
+| `user_notifications` | id, recipient\_id, kind, actor\_id, project\_id, task\_id, issue\_id, text, dedupe\_key, read\_at, created\_at | The in-app inbox. `text` is a short sentence saved when the event happens, so history reads the same later. `read_at` empty means unread. `dedupe_key` (unique when set) stops the 9:00 job, run twice, from ringing twice. Index on recipient, read state and date. Separate from the existing email table `notifications`. |
 | `issues` | id, project\_id, task\_id, title (200), description, reporter\_id, assignee\_id, severity, status, created\_at, updated\_at, resolved\_at, closed\_at | Severity: critical, high, medium, low. Status: open, in\_progress, resolved, closed. The task must belong to the same project (checked in the service). Index on project and status. |
 | `issue_events` | id, issue\_id, actor\_id, kind, from\_value, to\_value, created\_at | The activity history: created, assigned, severity changed, status changed, reopened, linked, commented. One row per change, never edited. |
 | `attachments` | id, project\_id, task\_id, filename, content\_type, size\_bytes, storage\_key, uploaded\_by\_id, created\_at | `project_id` is always set; `task_id` only for a task file. `content_type` is what we detected, not what the browser said. `storage_key` is a random id and the only part used in the file path. |
@@ -100,6 +100,26 @@ Each feature follows the same path: route, service, repository, table. The servi
 3. In an archived project, creating tasks, issues, comments or uploads returns 409. Existing tasks are kept, read-only, and visible in the Archived view.
 4. `POST /api/projects/{id}/restore` clears the flag. The project returns with the status it had.
 
+### Which events ring the bell, and which also email
+
+A fixed rule, with no settings page. An event is *crucial*, and also sends an email, when it is about a High priority task, a Critical issue, or a late task nobody has touched. Low and Medium are both normal.
+
+| Event | To | Bell | Email |
+| --- | --- | --- | --- |
+| Invite and set-password link | The new person | No | Yes: they can't sign in yet |
+| Task assigned or reassigned | The new assignee | Yes | No |
+| Task status changed | Manager and assignee | Yes | No |
+| Mention in a comment | The members named | Yes | No |
+| Due soon (from two working days before) | Assignee | Yes, once per due date | High priority only |
+| Overdue | Assignee | Yes, once per due date | High priority only |
+| Late and untouched for two working days | Manager | Yes, once per due date | Yes, any priority |
+| Task flagged as blocked | Manager | Yes | High priority only |
+| Issue raised or assigned (M13) | Manager, assignee | Yes | Critical severity only |
+| Issue status changed (M13) | Reporter and assignee | Yes | No |
+| Monday report | Managers | No | Yes: once a week |
+
+The bell works with email off. Nobody is notified of their own action. Applying an AI plan rings each person once, with the number of tasks they got.
+
 ### Notifications and comments
 
 1. When a change happens (assignment, status change, comment with a mention, issue raised or assigned), the service inserts `user_notifications` rows in the same transaction. The person who made the change is never notified.
@@ -127,7 +147,7 @@ A project member is an employee with at least one task in the project (today’s
 
 | Action | Admin | Member | Notes |
 | --- | --- | --- | --- |
-| See a project, its tasks, issues and files | Yes | Yes | Not archived: employees never see archived projects. |
+| See a project, its tasks, issues and files | Yes | Yes | Not archived: employees never see archived projects. A member can open any task of the project; their lists and counts still show only their own. |
 | Archive or restore a project | Yes | No |  |
 | Move a card or change task status | Any task | Own tasks | Employees only while the project is ongoing. |
 | Write a task comment, mention someone | Yes | Yes | The mention only reaches project members. |
@@ -170,7 +190,8 @@ Branch `feature/project-archive`. Size: small.
 Branch `feature/notifications`. Size: large.
 
 - **In scope:** task comments (add, list, delete your own) with `@Name` mentions; the inbox table; notifications for assignment, reassignment, status change and mention; list, unread count, mark one and mark all read; the header bell, a Notifications page, a Mention button in the comment box.
-- **Left out:** issue notifications (M13 adds them using what this builds), email copies, settings.
+- **Also in scope:** the 9:00 job writes bell notifications for due soon, overdue and late tasks, and emails only the crucial ones; any project member can open a task of the project and comment on it (changing it stays with its assignee and admins).
+- **Left out:** issue notifications (M13 adds them using what this builds), a settings page.
 - **Tasks:** T32 comments. T33 inbox, event hooks, API and own-only tests. T34 screens.
 - **Done when:** assigning a task lights the assignee’s bell within 30 seconds; nobody can read another person’s notifications; Mark all read clears the badge.
 
@@ -269,7 +290,7 @@ Tell me if any is wrong; each is easy to change before M9.
 2. A project member is the manager or anyone with a task in the project; there is no separate member list.
 3. Only admins archive and restore, and archived tasks are kept read-only.
 4. Files live on a Docker volume, up to 10 MB, as PNG, JPEG, GIF, WebP or PDF.
-5. In-app notifications do not also send email.
+5. Only crucial in-app notifications also send email: a High priority task, a Critical issue, or a late and untouched task. The rule is fixed; there is no settings page.
 6. The two new libraries (`python-multipart`, `@dnd-kit`) are acceptable.
 7. A friend can review one of your pull requests and open one for you to review.
 
