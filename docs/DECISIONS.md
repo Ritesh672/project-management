@@ -152,10 +152,20 @@ takes about a minute per 10,000 characters (`ai/pacer.py` keeps under them).
 Reminders, escalations, blocked alerts and the Monday report are composed by
 `services/notifications.py` and sent by the worker (`worker/sender.py`) through `mail/mailer.py`.
 Each row has a dedupe key, unique while it is queued or sent, so nothing is sent twice; a
-reminder's and an escalation's key include the due date, so moving a date re-arms them. Email is off until `SMTP_HOST` is set; for a demo, Mailpit catches everything and
+reminder's and an escalation's key include the due date, so moving a date re-arms them. Reminders and
+blocked alerts are emailed only for High priority tasks (see *In-app notifications*). Email is off until
+`SMTP_HOST` is set, and the 9:00 job still rings the bells; for a demo, Mailpit catches everything and
 delivers nothing.
 
 ## In-app notifications
+
+**A bell for everything, email for the crucial.** A daily reminder per task by email becomes noise,
+and noise gets filtered, including the one that mattered. So every event rings the bell, and only a
+High priority task (due soon, overdue or blocked) or a late task nobody is moving also emails. One
+function decides (`is_crucial` in `services/notifications.py`), when the email is queued and again
+just before it is sent, so a task lowered from High in between isn't emailed. It is a fixed rule with
+no settings page: one thing to explain, and nothing to configure wrongly. *Cost:* someone who never
+opens the app misses the normal ones.
 
 **Rows written with the change.** Assignments and status changes insert `user_notifications` rows in
 the transaction that makes the change (`services/inbox.py`), so there is never a notification about

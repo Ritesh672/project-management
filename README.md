@@ -4,7 +4,7 @@ A small project and task manager for a team, built for the junior engineering as
 (project managers) create projects, add tasks and assign them to employees; employees see their own
 work across projects and move it along. On top of the brief's projects, tasks, search and dashboard,
 it keeps work from slipping: a home screen of what needs attention, health and workload at a
-glance, an AI planner that drafts tasks from a scope or a meeting transcript, email follow-up when
+glance, an AI planner that drafts tasks from a scope or a meeting transcript, follow-up when
 something is late or blocked, and pausing a project without making everything in it late.
 
 Python 3.12 and FastAPI, SQLAlchemy and Alembic on PostgreSQL 16, React and TypeScript (Vite), and
@@ -58,9 +58,11 @@ else's task is a 404, so its existence isn't revealed).
 - **Plan with AI**: from a scope (or steps you give), or from a meeting transcript (.txt, .vtt, .srt),
   a hosted open-weight model drafts the tasks; code assigns people by role and free time and sets
   due dates on working days; you review and approve. The model never sees names or emails.
-- **Email follow-up**: at 9:00, a reminder to the assignee two working days before a task is due
-  and an escalation to the manager when it's late and nobody is moving it; an alert when something
-  is blocked; and a Monday report.
+- **Follow-up**: in-app notifications when you are given a task or its status changes; at 9:00 on
+  working days, to the assignee two working days before a task is due and once it is overdue, and to
+  the manager when it's late and nobody is moving it; and to the manager when something is blocked.
+  Email carries only the crucial ones (High priority tasks, and late ones nobody is moving), invites
+  and a Monday report. The notifications work with email off.
 - **Pause and resume**: a paused project's tasks freeze for employees and stop counting as late;
   resuming moves open due dates and the deadline by the working days it was paused.
 
@@ -143,7 +145,7 @@ npm run dev                                              # http://localhost:5173
 ```
 
 For AI plans and email, the worker in a third terminal (`backend`, venv active):
-`python -m app.worker`. It runs queued plans, sends queued email and the 9:00 jobs. To see email,
+`python -m app.worker`. It runs queued plans, sends queued email and runs the 9:00 job (notifications, with email off too). To see email,
 add the Mailpit lines from the end of `.env.example` to `backend/.env`, restart the API and the
 worker, and open `http://localhost:8025`. `python -m app.cli check-mail you@example.com` sends one
 test email; `python -m app.cli check-llm` tests the AI key; `python -m app.cli try-plan --scope

@@ -5,7 +5,7 @@ import smtplib
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.cli import check_mail, create_admin, seed_demo, seed_sample
@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import ConflictError
 from app.core.security import verify_password
 from app.mail.mailer import Mailer
-from app.models import AIPlan, Notification, Project, Task, User
+from app.models import AIPlan, Notification, Project, Task, User, UserNotification
 from app.models.enums import PlanSource, PlanStatus, Role
 from app.seed import DEFAULT_DEMO_PASSWORD, queue_sample_alerts
 from tests.fakes import FakeMailServer, FrozenClock
@@ -393,38 +393,47 @@ def test_check_mail_says_when_an_address_cant_be_used(
     assert server.connections == 0
 
 
-def test_the_sample_projects_queue_their_blocked_alerts_when_email_is_on(
-    db_session: Session, clock: FrozenClock
+def blocked_emails(db_session: Session) -> list[Notification]:
+    query = select(Notification).where(Notification.kind == "blocked_alert")
+    return list(db_session.scalars(query))
+
+
+def test_the_sample_projects_ring_for_their_blocked_task_with_email_off(
+    db_session: Session, clock: FrozenClock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seed_sample(db_session, NO_MAIL, clock)
+    seed_sample(db_session, NO_MAIL, clock)  # running it again changes nothing
+
+    blocked = db_session.scalars(select(Task).where(Task.blocked_reason.is_not(None))).all()
+    rung = db_session.scalars(select(UserNotification)).all()
+    assert [b.task_id for b in rung] == [t.id for t in blocked] and len(rung) == 1
+    assert rung[0].recipient_id == blocked[0].project.manager_id
+    assert blocked_emails(db_session) == []
+    out = capsys.readouterr().out
+    assert out.count("Notified the manager of 1 blocked task(s).") == 1
+    assert "email(s)" not in out
+
+
+def test_the_sample_projects_email_their_blocked_task_when_email_is_on(
+    db_session: Session, clock: FrozenClock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     settings = Settings(
-        _env_file=None, smtp_host="mailpit", smtp_starttls=False, smtp_from="T <t@example.com>"
-    )
-    seed_sample(db_session, NO_MAIL, clock)  # email off: nothing queued
-    assert (
-        db_session.scalars(select(Notification).where(Notification.kind == "blocked_alert")).all()
-        == []
-    )
-
-    names = list(db_session.scalars(select(Project.name)))
-    blocked_in = {
-        name: db_session.scalar(
-            select(func.count())
-            .select_from(Task)
-            .join(Task.project)
-            .where(Project.name == name, Task.blocked_reason.is_not(None))
-        )
-        for name in names
-    }
-    one = next(name for name, count in blocked_in.items() if count)
-
-    assert queue_sample_alerts(db_session, clock, settings, [one]) == blocked_in[one]  # only it
-    queued = blocked_in[one] + queue_sample_alerts(
-        db_session, clock, settings, [n for n in names if n != one]
+        _env_file=None,
+        environment="development",
+        smtp_host="mailpit",
+        smtp_starttls=False,
+        smtp_from="T <t@example.com>",
     )
 
-    alerts = db_session.scalars(
-        select(Notification).where(Notification.kind == "blocked_alert")
-    ).all()
-    blocked = db_session.scalars(select(Task).where(Task.blocked_reason.is_not(None))).all()
-    assert queued == len(alerts) == len(blocked) >= 1
-    assert {a.recipient_id for a in alerts} <= {t.project.manager_id for t in blocked}
+    seed_sample(db_session, settings, clock)
+
+    [email] = blocked_emails(db_session)  # the sample's blocked task is High priority
+    assert db_session.get_one(Task, email.task_id).blocked_reason is not None
+    assert "Queued 1 blocked alert email(s) for the demo inbox." in capsys.readouterr().out
+
+
+def test_only_the_named_projects_alert(db_session: Session, clock: FrozenClock) -> None:
+    seed_sample(db_session, NO_MAIL, clock)
+
+    assert queue_sample_alerts(db_session, clock, NO_MAIL, ["Mobile app beta"]) == (0, 0)
+    assert queue_sample_alerts(db_session, clock, NO_MAIL, ["Website relaunch"]) == (1, 0)

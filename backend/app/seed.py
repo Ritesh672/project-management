@@ -122,7 +122,7 @@ SAMPLE_TASKS = (
         "Website relaunch",
         "Fix password reset email",
         ASHA,
-        M,
+        H,  # High, so that with email on the demo inbox shows a blocked alert
         TODO,
         -1,
         3,
@@ -347,9 +347,10 @@ def seed_invites(session: Session, now: datetime) -> list[str]:
 
 def queue_sample_alerts(
     session: Session, clock: Clock, settings: Settings, project_names: list[str]
-) -> int:
-    """The sample projects set their blocked flags directly, so queue the alerts the app would
-    have sent for the projects named (those just added); nothing while email is off."""
+) -> tuple[int, int]:
+    """The sample projects set their blocked flags directly, so tell their managers as the app
+    would have, for the projects named (those just added): how many bells rang, and how many
+    emails were queued (High priority tasks, with email on)."""
     service = NotificationService(session, clock, settings)
     blocked = session.scalars(
         select(Task)
@@ -357,8 +358,6 @@ def queue_sample_alerts(
         .where(Project.name.in_(project_names))
         .where(Task.blocked_reason.is_not(None), Task.assignee_id.is_not(None))
     )
-    queued = sum(
-        service.queue_blocked_alert(task, task.assignee) for task in blocked if task.assignee
-    )
+    alerts = [service.alert_blocked(task, task.assignee) for task in blocked if task.assignee]
     session.commit()
-    return queued
+    return sum(a.rang for a in alerts), sum(a.emailed for a in alerts)

@@ -9,6 +9,7 @@ matter: `app/services/notifications.py`.
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+from datetime import date
 
 from sqlalchemy.orm import Session
 
@@ -85,6 +86,38 @@ class InboxService:
         kind = UserNotificationKind.STATUS_CHANGED
         self._ring([Bell(p, kind, text, task.project_id, task.id) for p in sorted(people)], actor)
 
+    def task_blocked(self, actor: User, task: Task) -> int:
+        """Tell the project's manager that `task` was just flagged; how many bells rang."""
+        text = f'{actor.name} flagged "{task.title}" in {task.project.name} as blocked'
+        kind = UserNotificationKind.TASK_BLOCKED
+        bell = Bell(task.project.manager_id, kind, text, task.project_id, task.id)
+        return self._ring([bell], actor)
+
+    def daily(self, due: Iterable[Task], untouched: Iterable[Task], today: date) -> int:
+        """The 9:00 job's bells: assignees hear what is due soon or overdue, managers what is late
+        and untouched. Each once per task, person and due date, so a moved date or a new person
+        rings again and a second run doesn't. How many rang."""
+        bells = []
+        for task in due:
+            assert task.assignee_id is not None and task.due_date is not None  # by the query
+            where = f'"{task.title}" in {task.project.name}'
+            if task.due_date < today:
+                kind = UserNotificationKind.OVERDUE
+                text = f"{where} is overdue: it was due {_day(task.due_date)}"
+            else:
+                kind = UserNotificationKind.DUE_SOON
+                text = f"{where} is due {_day(task.due_date)}"
+            bells.append(_daily_bell(kind, task, task.assignee_id, text))
+        for task in untouched:
+            assert task.due_date is not None  # by the query
+            text = (
+                f'"{task.title}" in {task.project.name} was due {_day(task.due_date)} '
+                "and nobody is moving it"
+            )
+            kind = UserNotificationKind.LATE_UNTOUCHED
+            bells.append(_daily_bell(kind, task, task.project.manager_id, text))
+        return self._ring(bells, actor=None)
+
     def _ring(self, bells: list[Bell], actor: User | None) -> int:
         """Save the rows; how many were new (a dedupe key already there adds nothing)."""
         wanted = [bell for bell in bells if actor is None or bell.recipient_id != actor.id]
@@ -114,3 +147,13 @@ class InboxService:
         """Mark all of yours read."""
         self.inbox.mark_all_read(actor.id, self.clock.now())
         self.session.commit()
+
+
+def _daily_bell(kind: UserNotificationKind, task: Task, person_id: int, text: str) -> Bell:
+    key = f"{kind}:task:{task.id}:{task.due_date}:{person_id}"
+    return Bell(person_id, kind, text, task.project_id, task.id, key)
+
+
+def _day(day: date) -> str:
+    """Fri 8 Jan: a date, not "tomorrow", because the sentence is kept."""
+    return f"{day:%a} {day.day} {day:%b}"

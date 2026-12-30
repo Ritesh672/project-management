@@ -1,11 +1,16 @@
 {% extends "base.html" %}
 {% block body %}
-<p style="margin:0 0 12px;">Hi {{ name }}, {{ "this is" if tasks|length == 1 else "these are" }} due soon:</p>
+{% set late = tasks|selectattr("days_late")|list %}
+{% set soon = tasks|rejectattr("days_late")|list %}
+<p style="margin:0 0 12px;">Hi {{ name }},</p>
+{% for words, group in (("overdue", late), ("due soon", soon)) if group %}
+<p style="margin:0 0 12px;">{{ "This is" if group|length == 1 else "These are" }} {{ words }}:</p>
 <ul style="margin:0 0 20px;padding-left:20px;">
-{% for t in tasks %}
-<li style="margin:0 0 8px;"><strong>{{ t.title }}</strong><br><span style="color:#475467;">{{ t.project }}, due {{ t.due_words or (t.due|day) }}</span></li>
+{% for t in group %}
+<li style="margin:0 0 8px;"><strong>{{ t.title }}</strong><br><span style="color:#475467;">{{ t.project }}, {% if t.days_late %}was due {{ t.due|day }} ({{ t.days_late }} {{ "day" if t.days_late == 1 else "days" }} late){% else %}due {{ t.due_words or (t.due|day) }}{% endif %}</span></li>
 {% endfor %}
 </ul>
+{% endfor %}
 <p style="margin:0;"><a href="{{ app_url }}/my-work" style="display:inline-block;background:#0b6e8c;color:#ffffff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:6px;">Open My work</a></p>
 {% endblock %}
 {% block footer %}You get this because tasks in {{ projects|join(", ") }} are assigned to you.{% endblock %}

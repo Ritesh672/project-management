@@ -110,6 +110,10 @@ class UserNotificationKind(StrEnum):
 
     TASK_ASSIGNED = "task_assigned"
     STATUS_CHANGED = "status_changed"
+    TASK_BLOCKED = "task_blocked"
+    DUE_SOON = "due_soon"
+    OVERDUE = "overdue"
+    LATE_UNTOUCHED = "late_untouched"
 
 
 def text_enum(enum_cls: type[StrEnum], name: str) -> SAEnum:

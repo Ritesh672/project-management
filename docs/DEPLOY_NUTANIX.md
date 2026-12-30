@@ -91,7 +91,7 @@ limits change often, so check the console's **Limits** page.
 ## 5b. Email (optional)
 
 Email is off until `SMTP_HOST` is set in `.env`: invites then show a link to copy, as before, and
-no follow-up email is sent. Two ways to turn it on:
+no follow-up email is sent (the in-app notifications work all the same). Two ways to turn it on:
 
 **The demo inbox (Mailpit).** It runs with the stack, catches every email the app sends and
 delivers none, so reviewers can see the invites, reminders, alerts and the Monday report without

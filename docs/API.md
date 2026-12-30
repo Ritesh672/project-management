@@ -1668,7 +1668,7 @@ A new person; they set their own password from the invite link.
 
 Every kind of in-app notification: what the bell can say (not emails).
 
-One of: `task_assigned`, `status_changed`.
+One of: `task_assigned`, `status_changed`, `task_blocked`, `due_soon`, `overdue`, `late_untouched`.
 
 ### UserRead
 

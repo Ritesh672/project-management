@@ -145,7 +145,7 @@ class TaskService:
         if moved:
             self.inbox.status_changed(actor, task, newly_assigned=reassigned)
         if newly_blocked and task.status != TaskStatus.COMPLETED:
-            self.notifications.queue_blocked_alert(task, actor)
+            self.notifications.alert_blocked(task, actor)
         self.session.commit()
         return self._read(self._reload(task.id))
 

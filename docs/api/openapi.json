@@ -2481,7 +2481,11 @@
         "description": "Every kind of in-app notification: what the bell can say (not emails).",
         "enum": [
           "task_assigned",
-          "status_changed"
+          "status_changed",
+          "task_blocked",
+          "due_soon",
+          "overdue",
+          "late_untouched"
         ],
         "title": "UserNotificationKind",
         "type": "string"

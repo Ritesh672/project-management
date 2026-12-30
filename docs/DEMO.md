@@ -49,8 +49,9 @@ it was paused." Show the banner; press *Resume*.
 overdue, today, the next 7 days, later. They see only their own tasks; another person's task is a
 404, so they can't even tell it exists." Move a task to *In progress*.
 
-**9. Blocked.** Press *Flag blocked* on a task, give a reason. "The task shows as blocked on the
-admin's Home, and, with email on, the manager gets an alert (in the demo inbox)."
+**9. Blocked.** Press *Flag blocked* on a High priority task, give a reason. "The task shows as blocked on the
+admin's Home, and the manager is notified. Because it is High priority, with email on they get an
+email too (in the demo inbox)."
 
 ## The code, if asked
 
