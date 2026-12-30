@@ -102,7 +102,14 @@ browser storage and no CSRF token to manage. Passwords are hashed with Argon2id.
 a set-password link whose token is stored only as a hash and travels after `#` in the URL, so it
 never reaches a server log. Every request reloads the user, so deactivating someone ends their
 access at once. *Cost:* setting a new password doesn't end other open sessions (they expire within
-12 hours). No account lockout yet; listed under "Later" in `docs/BACKLOG.md`.
+12 hours). Five failed sign-ins in a row lock an account for 15 minutes, and nginx allows 10
+login requests a minute per client IP (burst 5, then 429), so guessing a password is slow. *Cost:*
+anyone who knows an email address can lock that account for 15 minutes; the per-IP limit narrows
+this but doesn't remove it. A locked account gets the same "Wrong email or password." as any other
+failure, so the lockout reveals nothing about which accounts exist. The slow password check runs
+before any row lock, so sign-ins to one account don't queue up in a way that times out differently
+from an unknown email; only an account with failures to count or clear does one extra small write,
+a difference far smaller than the password check's own variation.
 
 ## Two requests at once
 

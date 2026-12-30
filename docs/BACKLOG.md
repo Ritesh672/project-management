@@ -990,8 +990,9 @@ Design: "Notifications and comments".
 
 # Later
 Ideas that did not pass the "removes a chore" test for v1 (comments, attachments and Kanban
-drag-and-drop are now built in phase 2): time tracking, task dependencies, account lockout,
-two-factor login, continuous deployment, dark mode, custom dashboards, timeline (Gantt) view.
+drag-and-drop are now built in phase 2, account lockout in T29a): time tracking, task
+dependencies, two-factor login, continuous deployment, dark mode, custom dashboards, timeline
+(Gantt) view.
 
 After v1, for email: an email log screen for admins (Mailpit shows the demo's; the People list shows
 invite failures), per-person email settings, public holidays in the working-day calendar, a task

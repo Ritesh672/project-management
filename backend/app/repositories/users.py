@@ -22,6 +22,17 @@ class UserRepository(Repository[User]):
         """Emails are stored lowercase, so compare lowercase."""
         return self.session.scalar(select(User).where(User.email == email.lower()))
 
+    def lock(self, user_id: int) -> User:
+        """Re-read this user with a row lock held until commit, so two writes can't overwrite
+        each other (failed sign-in counts, for example)."""
+        query = (
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return self.session.scalars(query).one()
+
     def get_by_password_token(self, token_hash: str) -> User | None:
         """The user holding this one-time link, if any."""
         return self.session.scalar(select(User).where(User.password_token_hash == token_hash))
