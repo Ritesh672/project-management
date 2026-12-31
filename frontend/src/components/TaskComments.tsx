@@ -69,7 +69,14 @@ export function TaskComments({
       {reason ? (
         <p className="hint">{reason}</p>
       ) : (
-        <CommentForm task={task} onDraft={onDraft} onAdded={() => setAnnouncement("Comment added.")} />
+        <CommentForm
+          task={task}
+          onDraft={(text) => {
+            setAnnouncement(""); // so the next "Comment added." is a change, and is read out too
+            onDraft(text);
+          }}
+          onAdded={() => setAnnouncement("Comment added.")}
+        />
       )}
       <p className="sr-only" role="status">
         {announcement}

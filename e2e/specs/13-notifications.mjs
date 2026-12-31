@@ -168,12 +168,19 @@ export default async function (browser, check) {
     first !== "" && second !== "" && first !== second && (await focused(employee)).tag === "TEXTAREA",
     "arrow keys move through the names while focus stays in the box, and the box names the current one",
   );
+  let questions = 0; // Escape reaching the task would ask about the comment, not close it
+  const question = (d) => {
+    questions += 1;
+    void d.dismiss();
+  };
+  employee.on("dialog", question);
   await employee.keyboard.press("Escape");
   await options.first().waitFor({ state: "detached" });
   check.ok(
-    (await dialog.count()) === 1 && (await comment.inputValue()) === "Can you check this, @",
-    "Escape closes the list, not the task",
+    questions === 0 && (await dialog.count()) === 1 && (await comment.inputValue()) === "Can you check this, @",
+    `Escape closes the list, not the task, and asks nothing (${questions} questions)`,
   );
+  employee.off("dialog", question);
   await employee.keyboard.press("Backspace");
   await employee.keyboard.type("@rav");
   await options.first().waitFor();
@@ -192,6 +199,14 @@ export default async function (browser, check) {
       (await comment.inputValue()) === "",
     "the comment shows as plain text, markup and all, and the box is empty again",
   );
+  const spoken = dialog.locator(".comments > .sr-only[role=status]");
+  const afterAdding = await spoken.innerText();
+  await comment.fill("Next");
+  check.ok(
+    afterAdding === "Comment added." && (await spoken.innerText()) === "",
+    "adding is read out, and typing the next comment clears it so that one is read out too",
+  );
+  await comment.fill("");
   await dialog.locator("button:has-text('Add comment')").click();
   await dialog.locator(".field-error:has-text('Write a comment first.')").waitFor();
   await comment.fill("x".repeat(2003));
