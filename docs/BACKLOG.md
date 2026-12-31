@@ -958,10 +958,16 @@ Design: "Notifications and comments".
 - Size counted while streaming (10 MB; over is 413); type from the first bytes (PNG, JPEG, GIF,
   WebP, PDF; anything else 415; empty 422); display name cleaned.
 - Upload, list, download (`nosniff`, stored type, images inline, PDFs as attachment), delete.
-- Permissions as in the design's table; refused in archived projects, and for employees in paused.
+- Permissions as in the design's table; refused in archived projects, and for employees in paused
+  and completed ones.
+- The last extension must match the detected type (415); a path or control character in the name is
+  422; 20 files on a task and 20 on the project itself, then 409.
+- A refused or failed upload leaves neither a row nor a file. An upload to a task that is being
+  deleted ends in 404, never in a file without a task.
 
 **Tests**
 - Every accepted and refused case the design lists; permissions on upload, download and delete.
+- The limit at 20 and 21 files, two uploads at once at the limit, and an upload against a delete.
 
 ## T42 — Attachment screens
 
@@ -980,11 +986,14 @@ Design: "Notifications and comments".
 
 **Acceptance criteria**
 - An `uploads` Docker volume mounted into the API; nginx allows 12 MB on `/api/`.
-- `deploy/backup.sh` archives the volume with the database dump.
+- The API runs as `appuser` and can write to a fresh volume. nginx's own 413 has the API's error shape.
+- `deploy/backup.sh` archives the volume after the database dump; `docs/DEPLOY_NUTANIX.md` explains
+  restoring both.
 - Deleting a task or project deletes its files after the commit; a failed delete is logged only.
 
 **Tests**
-- Deleting a task removes its files; the nginx configuration test covers the size limit.
+- Deleting a task or project removes its files; a failed file delete doesn't fail the request.
+- The nginx configuration test covers the size limit and its error body.
 
 # M15 Wrap-up and release (`docs/phase-2`)
 
