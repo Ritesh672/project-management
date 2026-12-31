@@ -257,6 +257,8 @@ echo RESTORED
 )
 ```
 - **No `OK`:** it stopped before touching anything. That backup is missing or cut short: use another.
+  The exception is a backup made by v1.0, which had no attachments and so no uploads file: leave out the two
+  lines that name `taskflow-uploads`. The API brings that older database up to date when it starts.
 - **`OK` but no `RESTORED`:** the app is still stopped. Put right what the last message says and paste the
   block again; it starts from the beginning.
 - One `set_config` table and several `setval` tables from psql are normal.
