@@ -68,7 +68,10 @@ export function Comments({
         <CommentForm
           about={about}
           projectId={project.id}
-          onDraft={onDraft}
+          onDraft={(text) => {
+            setAnnouncement(""); // so the next "Comment added." is a change, and is read out too
+            onDraft?.(text);
+          }}
           onAdded={() => setAnnouncement("Comment added.")}
         />
       )}

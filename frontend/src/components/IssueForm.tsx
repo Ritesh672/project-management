@@ -148,7 +148,7 @@ function TaskPicker({
 }) {
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim(), 300);
-  const tasks = useProjectTasks(projectId, { status: [], sort: "attention", q: q || undefined });
+  const tasks = useProjectTasks(projectId, { status: [], priority: [], sort: "attention", q: q || undefined });
   const listed = tasks.data?.items ?? [];
   const long = q !== "" || search !== "" || (tasks.data?.total ?? 0) > TASK_PAGE_SIZE;
   const kept = value && !listed.some((task) => task.id === value.id); // searching doesn't unselect it

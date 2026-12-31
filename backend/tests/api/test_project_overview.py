@@ -102,10 +102,26 @@ def test_people_on_the_project_by_status_with_unassigned(
     body = sign_in(admin).get(f"/api/projects/{project.id}/overview").json()
 
     assert body["people"] == [
-        {"id": asha.id, "name": "Asha", "todo": 1, "in_progress": 0, "completed": 1, "overdue": 1},
-        {"id": ravi.id, "name": "Ravi", "todo": 0, "in_progress": 1, "completed": 0, "overdue": 0},
+        {
+            "id": asha.id,
+            "name": "Asha",
+            "todo": 1,
+            "in_progress": 0,
+            "review": 0,
+            "completed": 1,
+            "overdue": 1,
+        },
+        {
+            "id": ravi.id,
+            "name": "Ravi",
+            "todo": 0,
+            "in_progress": 1,
+            "review": 0,
+            "completed": 0,
+            "overdue": 0,
+        },
     ]
-    assert body["unassigned"] == {"todo": 1, "in_progress": 0, "completed": 0}
+    assert body["unassigned"] == {"todo": 1, "in_progress": 0, "review": 0, "completed": 0}
 
 
 def test_due_soon_lists_open_tasks_due_in_the_next_7_days(
@@ -152,7 +168,7 @@ def test_employees_see_only_their_own_part(
     body = sign_in(asha).get(f"/api/projects/{project.id}/overview").json()
 
     assert [p["name"] for p in body["people"]] == ["Asha"]
-    assert body["unassigned"] == {"todo": 0, "in_progress": 0, "completed": 0}
+    assert body["unassigned"] == {"todo": 0, "in_progress": 0, "review": 0, "completed": 0}
     assert body["burnup"][-1] == {"date": "2027-01-11", "scope_hours": 4.0, "completed_hours": 4.0}
     assert body["due_soon"] == []
 

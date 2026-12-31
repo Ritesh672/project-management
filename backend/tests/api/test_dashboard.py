@@ -96,6 +96,7 @@ def test_the_briefs_totals(sign_in: SignIn, admin: User, setup: None) -> None:
         "tasks": 8,
         "todo": 5,
         "in_progress": 2,
+        "review": 0,
         "completed": 1,
     }
 
@@ -146,7 +147,7 @@ def test_people_with_this_weeks_workload_and_tasks_by_status(
 def test_unassigned_tasks_have_their_own_row(sign_in: SignIn, admin: User, setup: None) -> None:
     body = sign_in(admin).get("/api/dashboard").json()
 
-    assert body["unassigned"] == {"todo": 1, "in_progress": 0, "completed": 0}
+    assert body["unassigned"] == {"todo": 1, "in_progress": 0, "review": 0, "completed": 0}
 
 
 def test_inactive_people_without_tasks_are_left_out(
@@ -167,6 +168,7 @@ def test_an_empty_team_gets_zeros(sign_in: SignIn, admin: User) -> None:
         "tasks": 0,
         "todo": 0,
         "in_progress": 0,
+        "review": 0,
         "completed": 0,
     }
     assert body["projects"] == [] and body["people"] == []
@@ -217,7 +219,8 @@ def test_every_task_is_in_a_row_even_a_former_team_members(
 
     rows = [*body["people"], body["unassigned"]]
     assert (
-        sum(r["todo"] + r["in_progress"] + r["completed"] for r in rows) == body["totals"]["tasks"]
+        sum(r["todo"] + r["in_progress"] + r["review"] + r["completed"] for r in rows)
+        == body["totals"]["tasks"]
     )
     former = next(p for p in body["people"] if p["name"] == "Gone")
     assert (former["is_active"], former["completed"]) == (False, 1)

@@ -25,6 +25,7 @@ from app.schemas.notifications import NotificationRead, UnreadCount
 STATUS_WORDS = {  # as the app's screens write them
     TaskStatus.TODO: "Todo",
     TaskStatus.IN_PROGRESS: "In progress",
+    TaskStatus.REVIEW: "Review",
     TaskStatus.COMPLETED: "Completed",
 }
 ISSUE_STATUS_WORDS = {

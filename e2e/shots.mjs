@@ -64,7 +64,7 @@ async function showcase(api) {
   const tasks = [
     ["Build the login API", asha, "high", "in_progress", -2, 8],
     ["Fix password reset email", asha, "medium", "todo", -1, 3],
-    ["Design the landing page", ravi, "high", "in_progress", 3, 12],
+    ["Design the landing page", ravi, "high", "review", 3, 12],
     ["Write sign-up copy", ravi, "low", "completed", -10, 4],
     ["Set up analytics events", null, "medium", "todo", 9, 5],
     ["Accessibility pass on the new pages", asha, "medium", "todo", 14, 6],
@@ -299,6 +299,14 @@ try {
     await admin.goto(`${BASE}/projects/${project.id}?view=board`);
     await admin.waitForSelector(".task-card");
     await shoot(admin, `admin-board-${size}`);
+    await admin.press("[aria-label='Drag \"Fix password reset email\"']", "Space");
+    await admin.keyboard.press("ArrowRight"); // carried with the keyboard, over the next column
+    await admin.waitForSelector("section[aria-labelledby=column-in_progress] .card-held-keyboard");
+    await shoot(admin, `admin-board-carrying-${size}`);
+    await admin.keyboard.press("Escape");
+    await admin.goto(`${BASE}/projects/${project.id}?view=board&priority=low&q=no-such-task`);
+    await admin.waitForSelector(".board-note");
+    await shoot(admin, `admin-board-no-matches-${size}`);
     await admin.goto(`${BASE}/projects/${project.id}/plan`);
     await admin.waitForSelector("text=From a scope");
     await shoot(admin, `admin-plan-form-${size}`);
@@ -413,6 +421,9 @@ try {
     await employee.goto(`${BASE}/projects/${project.id}`);
     await employee.waitForSelector("text=These numbers cover your tasks in this project.");
     await shoot(employee, `employee-project-${size}`);
+    await employee.goto(`${BASE}/projects/${project.id}?view=board`);
+    await employee.waitForSelector(".task-card");
+    await shoot(employee, `employee-board-${size}`);
     await employee.context().close();
   }
 } finally {

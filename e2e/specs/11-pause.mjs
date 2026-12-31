@@ -91,6 +91,7 @@ export default async function (browser, check) {
   await admin.unroute(`**/api/projects/${project.id}/plans`);
   await dialog.locator("button:has-text('Pause project')").click();
   await banner.waitFor();
+  await dialog.waitFor({ state: "detached" }); // its own buttons sit among the header's until it closes
   check.ok(
     (await banner.innerText()).startsWith(`Paused since ${dayLabel(day(0))}. Employees can't change its tasks`) &&
       (await admin.locator(".project-summary .health-badge").innerText()).trim() === "Paused" &&
@@ -274,6 +275,7 @@ export default async function (browser, check) {
   );
   await dialog.locator("button:has-text('Complete project')").click();
   await banner.waitFor();
+  await dialog.waitFor({ state: "detached" });
   check.ok(
     (await banner.innerText()).startsWith("Completed. Its tasks are frozen for employees") &&
       (await admin.locator(".project-summary .health-badge").innerText()).trim() === "Completed" &&

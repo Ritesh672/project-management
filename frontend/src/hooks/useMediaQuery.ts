@@ -14,3 +14,4 @@ export function useMediaQuery(query: string): boolean {
 }
 
 export const PHONE = "(max-width: 720px)";
+export const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";

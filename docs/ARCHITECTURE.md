@@ -145,7 +145,8 @@ erDiagram
         string title
         text description
         string job_role
-        string status "todo | in_progress | completed"
+        string status "todo | in_progress | review | completed"
+        int position "place in its project and status, from the top"
         string priority "low | medium | high"
         numeric estimate_hours "0 < h <= 80"
         date due_date
@@ -238,6 +239,11 @@ erDiagram
   them an admin, unassigns their unfinished tasks and issues (finished ones keep their history).
 - Only active admins manage projects: demoting or deactivating an admin who still manages projects is a
   409 that names those projects, until they are handed to another admin.
+- Only `completed` is finished work. `review` (M12) is open work like `todo` and `in_progress`: it isn't
+  progress until it is completed, it counts in health, workload, attention, reminders, escalations and
+  the planner's queued hours, it can be blocked, and it goes back to the pool when its assignee
+  leaves. The queries ask "is it completed?", never "is it one of these?", so a new open status needs
+  only its own column in the counts by status.
 - Progress, health, workload and overdue are computed with SQL when asked, never stored.
 - The notification dedupe key contains the due date, so moving a due date re-arms its reminders
   (see *Email*).
@@ -254,6 +260,7 @@ erDiagram
 | Archive and restore projects | yes | no (403) |
 | Create, edit, reassign, delete tasks | yes | no (403) |
 | Change status, flag blocked | any task | own tasks only (a colleague's: 403) |
+| Move a card on the board | any card | own cards only (a colleague's: 403) |
 | Comment on a task, mention members | any task | any task of those projects, while ongoing |
 | Delete a comment | any | own only (a colleague's: 403), while the project is ongoing |
 | See a project's issues and their history, comment on them | any | any issue of those projects (writing while ongoing) |
@@ -287,31 +294,71 @@ once both count. nginx also allows 10 login requests a minute per client IP (bur
 429 in the API's JSON error shape.
 
 **Rules that depend on a person's current state.** Only active employees hold open tasks and
-unfinished issues; only active admins manage projects. The check and the change run in different requests, so they are
-serialised with row locks rather than trusted to timing:
+unfinished issues; only active admins manage projects. The check and the change run in different
+requests, so they are serialised with row locks rather than trusted to timing:
 - assigning someone (`TaskService._ensure_assignable`, `IssueService._can_hold`) or naming a manager
   (`ProjectService._ensure_manager`) reads that person `FOR SHARE` until commit;
 - changing a person (`UserService.update`) locks first the active admins, in id order, when role or
-  active flag may change, and then the person, then the tasks and the issues it unassigns (in id
-  order). All the people are locked `FOR NO KEY UPDATE`, which still excludes every check above but
-  not a row that merely references a person: a task change holds its assignee while it writes the
+  active flag may change, then the person, then the tasks and the issues it unassigns, each in id
+  order. All the people are locked `FOR NO KEY UPDATE`, which still excludes every check above but
+  not a row that merely refers to a person: a task change holds its assignee while it writes the
   manager's notification, and an issue change holds the issue while it writes an event or a
   notification naming the assignee, so waiting there would deadlock with that assignee's
   deactivation.
 
-**Lock order.** Every path takes what it needs of this list, in this order, so two requests wait for
-each other and never deadlock:
-1. the project (`FOR SHARE` for a change inside it, `FOR UPDATE` to pause, archive and the like);
+**Lock order.** Every request takes what it needs of this list, in this order, so two requests wait
+for each other instead of deadlocking (the 9:00 job has one rare exception, below):
+1. the project, then its AI plan;
 2. people: the active admins in id order, then the person assigned, reopened to or changed;
-3. tasks: for an issue, the task it is being linked to (`FOR KEY SHARE`: it can't be deleted);
-4. issues: the one being changed (`FOR NO KEY UPDATE`), or in id order those being unassigned.
+3. tasks, in id order;
+4. issues, in id order.
 
-An issue is always locked before its state is read for a change (`IssueRepository.get_for_change`),
-so of two simultaneous changes the second is judged on what the first did. Reopening needs to know
-the assignee, a person, before it may lock the issue: it checks the one it saw, and if the issue has
-been handed to someone else by the time it is locked, answers 409 "This issue changed a moment ago".
-Tested with two real sessions in `tests/services/test_locking.py` and
-`tests/services/test_issue_locking.py`.
+What each step means:
+- *Projects.* The project comes first in every change to its tasks and issues. An edit that places no
+  card, and every change to an issue or a comment, share-locks it, so such changes run side by side.
+  Whatever adds to or reorders a board column (a new task, a plan's tasks, an edit that sends a
+  status, a move) locks it exclusively, as pause and archive do, so a board changes one card at a
+  time. Locking the column's rows alone wouldn't do: an empty column has none, and two cards moved
+  into it would both be first. It also means a move holds one lock for both its columns, so moves in
+  opposite directions can't deadlock.
+- *Read again.* The task is read again once the project is locked, and the permission checked again, so
+  a request that waited acts on the task as it is now. An issue is locked itself before its state is
+  read (`IssueRepository.get_for_change`), because its project is only share-locked: of two
+  simultaneous changes the second is judged on what the first did. Reopening an issue needs to know
+  the assignee, a person, before it may lock the issue: it checks the one it saw, and if the issue
+  has been handed to someone else by the time it is locked, answers 409 "This issue changed a moment
+  ago".
+- *Several tasks at once.* Whatever writes several tasks locks them all, in id order, before it writes
+  the first: a move (its card and the column it renumbers), resume, reopen and restore, deleting a
+  project, and deactivating someone or making them an admin. The last is why the project's lock isn't
+  enough: it unassigns their tasks, and then their issues, in every project without locking one. A
+  move checks its card's person before it locks any card, because people come before tasks.
+- *Rows that refer to others.* A new inbox or email row counts too: it holds the project, people, task
+  and issue it refers to (lightly, `FOR KEY SHARE`: against being deleted, not against being
+  changed). So a move tells the manager and the assignee before it locks its cards. An issue being
+  linked to a task holds that task the same way, before the issue is locked.
+- *The 9:00 job* writes about many projects' tasks in one transaction, so it first holds what its rows
+  will refer to, `FOR KEY SHARE` and in id order: every ongoing project, then, of those projects, the
+  tasks to write about. It doesn't touch issues.
+  - Whatever takes a project exclusively (a project delete, pause, archive, a new task, a move) and the
+    delete of one of those tasks wait until the job commits: about half a second with 200 tasks to
+    write about, two to three with 1,000 (on a development laptop). Edits that place no card don't.
+  - If one of them came first, the job waits for it, then leaves out what is gone or on hold.
+  - Nothing else locks two projects, and whoever locks several tasks holds their project first or, as
+    a deactivation does, only changes them, which `FOR KEY SHARE` lets through. That is also why the
+    job may hold tasks before the people its rows refer to: nobody who holds a person waits for it.
+  - One rare deadlock is left. After the bells, the job marks unsent reminders from earlier days as out
+    of date. Suppose such a reminder's task is no longer due and someone deletes it, while its assignee
+    is being deactivated and the job still has an email to queue for that person, whose bell rang on an
+    earlier run. Then PostgreSQL cancels one of the three: most likely the delete, which works on
+    retry; at worst the job, which loses that day's run. (Were the task still due, or the bell new, the
+    job would already hold the task or the person, and the other two would simply wait.)
+- *How strong.* The locks on tasks and issues are `FOR NO KEY UPDATE`, so a bell, an email or a comment
+  being written about one doesn't wait for the change, or the change for it. Deleting a project takes
+  its tasks `FOR UPDATE`, what a `DELETE` itself needs.
+
+Tested with two real sessions in `tests/services/test_locking.py`, `test_board_locking.py` and
+`test_issue_locking.py`.
 
 **Demo data.** `seed-demo` (the three demo people) and `seed-sample` (three projects with a few weeks
 of history) are for development, tests and demos. On a production server they refuse, unless run
@@ -356,6 +403,7 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `GET /api/tasks` | signed in | all tasks (admin) or own tasks (employee), not archived projects' | 422 |
 | `GET /api/tasks/{id}` | signed in | one task (employees: any of a project they are a member of) | 404 |
 | `PATCH /api/tasks/{id}` | signed in | admin: any field; employee: status and blocked flag of own task, not in a paused or completed project; nobody in an archived one | 403, 404, 409, 422 |
+| `PATCH /api/tasks/{id}/move` | signed in | put a card in a board column, after another card or on top (employee: own cards) | 403, 404, 409, 422 |
 | `DELETE /api/tasks/{id}` | admin | delete a task (409 when archived) | 403, 404, 409 |
 | `GET /api/tasks/{id}/comments` | signed in | a task's comments, newest first | 401, 404, 422 |
 | `POST /api/tasks/{id}/comments` | signed in | comment on a task; `@Full Name` notifies that member | 401, 404, 409, 422 |
@@ -384,16 +432,17 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `DELETE /api/plans/{id}` | admin | Discard a plan and its text (not once applied) | 403, 404, 409 |
 | `GET /api/projects/{id}/overview` | signed in | a project's dashboard: people by status, burnup, due this week (employees: their part) | 404 |
 
-Task query: `status` (repeatable), `assignee_id`, `unassigned`, `q`, `overdue`,
+Task query: `status` and `priority` (repeatable), `assignee_id`, `unassigned`, `q`, `overdue`,
 `blocked=true` (open tasks flagged as blocked), `ongoing=true` (tasks of ongoing projects: not
-archived, paused or completed), `due_by=YYYY-MM-DD` (due on or before; undated ones excluded), `sort=created_at|priority|due_date|attention`, `order=asc|desc`, `limit` (1–100), `offset`, and
+archived, paused or completed), `due_by=YYYY-MM-DD` (due on or before; undated ones excluded), `sort=created_at|priority|due_date|attention|position`, `order=asc|desc`, `limit` (1–100), `offset`, and
 `project_id` (only on `/api/tasks`; the project route takes it from the path). `/api/tasks` leaves
 out archived projects' tasks unless an admin names the project with `project_id`. `q` matches tasks that
 contain every word, each in the title or the description. Without `order`, sorts run newest first,
 highest priority first, and soonest due first; undated tasks always come last. `attention` (the
 app's default) has one fixed order, so `order` is refused with it: open tasks of ongoing projects,
 then open tasks of paused or completed ones, then completed tasks; within each, soonest due (overdue
-first, undated last), then highest priority.
+first, undated last), then highest priority. `position` is the board's order, fixed too: Todo, In
+progress, Review, Completed, each from top to bottom (it means something within one project).
 
 Issue query: `status` and `severity` (each repeatable), `assignee_id` or `unassigned=true`, `limit`
 (1–100), `offset`; always newest first.
@@ -405,6 +454,29 @@ server, so no client guesses the date in its own time zone.
 stuck. Employees may set it on their own tasks, as they may the status; completing a task clears
 it, and a completed task can't be flagged (422). Flagging a task rings its project manager's bell,
 and emails them when the task is High priority (see *In-app notifications* and *Email*).
+
+**Board** (M12). A column is a project's tasks in one status, ordered by `tasks.position` from 1 at the
+top. Only the order counts: a card that leaves makes a gap, and the next move into that column closes
+it. `PATCH /api/tasks/{id}/move` takes `{"status", "after_id"}`: the column, and the card it goes
+right after, or `null` for the top (both are required, so the top is never assumed).
+- Checked in this order, before anything is written: the card is visible (404), the actor may move it
+  (403 for a colleague's), the project takes changes (409 when archived, or for employees when paused
+  or completed), the place exists. A card can't follow itself (422). An `after_id` that is in another
+  column or project, or deleted, is a 409 with one message for all: the board on screen is out of
+  date.
+- A change of column goes through the same method as an edit's change of status
+  (`TaskService._apply`): completion time, blocked flag, last activity, and work reopened for someone
+  who left, and the bells of *In-app notifications*, so the manager and the assignee hear of a drag
+  as they do of an edit. Reordering within a column isn't activity, so it doesn't put off an
+  escalation, and it tells nobody.
+- The target column is renumbered in one statement. Neighbours that shift keep their `updated_at`.
+  Moving a card to where it already is writes nothing.
+- A card nobody placed goes to the end of its column: a new task, a plan's tasks (in the plan's
+  order), and a task whose status changes through the ordinary edit. An edit that keeps the status
+  keeps the place.
+- An employee's list holds only their own cards, so theirs are ordered among cards they don't see:
+  "after" means right after that card, and the top is the top of the whole column. The same goes for
+  a filtered board.
 
 **Health** (every project response, `health` and `time_elapsed_percent`). Progress is the share of
 estimated hours completed; time elapsed runs from 0 on the start date to 100 on the deadline, from
@@ -432,8 +504,8 @@ task's due date, and the deadline, later by N working days: the working days fro
 team's date of `paused_at`) up to but not including today (same day: none; Friday to Monday: one);
 reopen moves nothing. Resume and reopen restart the two-day grace before an escalation
 (`last_activity_at` = now on open, assigned tasks). Pause and complete discard an open AI plan, and
-applying a plan share-locks the project. While a project is paused or completed, employees can't
-change its tasks (409; the update share-locks the project row); admins can. One rule,
+applying a plan locks the project first. While a project is paused or completed, employees can't
+change its tasks (409, checked with the project row locked); admins can. One rule,
 `Project.ongoing` (a hybrid property: not archived, and neither paused nor completed), decides what counts: only
 ongoing work is late (`is_overdue` and every overdue count), counts as this week's work
 (`week_hours`, over capacity, the planner's queued hours), sits on My work's attention strip, counts
@@ -456,7 +528,7 @@ Home's totals and people, the People list's open work, My work's every group (`o
 `recently_done` included) and `/api/tasks`, so every number still matches the list it opens. An
 archived project is read-only for everyone: creating, changing or deleting its tasks, editing it,
 pausing, resuming, completing or reopening it, and asking for, applying or retrying a plan are a
-409 ("This project is archived. Restore it first."), checked under a share lock so an archive
+409 ("This project is archived. Restore it first."), checked with the project row locked so an archive
 can't land between check and change. Employees get 404 for the project and everything in it
 (visibility before state). Admins still read it (`GET /api/projects?archived=true`, most recently
 archived first, with who and when), and may delete it. One edit stays open: a `PATCH` whose only
@@ -823,7 +895,7 @@ rows in the same transaction as the change, so a refused or rolled-back change t
 | Event | Told | Email too |
 |---|---|---|
 | Task created with an assignee, or reassigned | the new assignee | no |
-| Task status changed | the project's manager and the assignee | no |
+| Task status changed: the status menu, an edit, or a card moved to another column | the project's manager and the assignee | no |
 | AI plan applied | each assignee once, with how many tasks they got | no |
 | Mentioned in a comment | the members named | no |
 | Task flagged as blocked | the project's manager | High priority |
@@ -845,7 +917,8 @@ moving is crucial whatever its priority. The bell works with email off.
 - Assignments, status changes, mentions and everything about issues are told whatever state the
   project is in: a person did something, so the people concerned hear of it. Blocked flags and the 9:00 events are only told in ongoing
   projects.
-- The due soon, overdue and late rows of the table are written by the 9:00 job, which runs with email on or off. `dedupe_key`
+- The due soon, overdue and late rows of the table are written by the 9:00 job, which runs with email on
+  or off (how it avoids a clash with a project delete: *Lock order*). `dedupe_key`
   (`<kind>:task:<id>:<due date>:<person id>`, unique) rings each once per task, person and due date:
   a second run adds nothing, and moving the date or handing the task (or the project) to someone else
   rings again. The emails' one-a-day rule doesn't hold bells back.
@@ -990,10 +1063,11 @@ It looks at open tasks in ongoing projects (not paused, completed or archived):
   emails at the next run; one lowered before the email goes is skipped.
 - *Escalation*, to the project manager: overdue, and either unassigned or untouched by its assignee
   since before the start of the second working day before today. Untouched means
-  `last_activity_at`: the assignee's last status change or flag, set to the time of the
-  reassignment when the task is given to someone new; else when the task was made. Once per due
-  date and manager, so handing the project over re-arms it. (The manager id joined the key in M11:
-  a task already escalated under the older key is emailed once more after that deployment.)
+  `last_activity_at`: the assignee's last status change (sending it to review is one) or flag, set to
+  the time of the reassignment when the task is given to someone new; else when the task was made.
+  Once per due date and manager, so handing the project over re-arms it. (The manager id joined the
+  key in M11: a task already escalated under the older key is emailed once more after that
+  deployment.)
 - **One follow-up email per person per day.** Assignees are employees and managers are admins, so a
   person gets reminders or escalations, never both, in one email (if someone ever were both, the
   reminders go first and the escalation the next working day). The job skips anyone who already

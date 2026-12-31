@@ -13,9 +13,9 @@ import { HealthBadge } from "../components/ui/HealthBadge";
 import { PageHeader } from "../components/ui/PageHeader";
 import { PaceBar } from "../components/ui/PaceBar";
 import { StatTile } from "../components/ui/StatTile";
-import { BarName, StatusBar, StatusLegend } from "../components/ui/StatusBar";
+import { BarName, countTasks, StatusBar, StatusLegend } from "../components/ui/StatusBar";
 
-const OPEN = "status=todo&status=in_progress";
+const OPEN = "status=todo&status=in_progress&status=review"; // every status but completed
 
 type Strip = "overdue" | "blocked" | "unassigned" | "over_capacity";
 
@@ -78,6 +78,7 @@ export function HomePage() {
           <StatTile label="Tasks" value={d.totals.tasks} to="/tasks" />
           <StatTile label="Todo" value={d.totals.todo} to="/tasks?status=todo" />
           <StatTile label="In progress" value={d.totals.in_progress} to="/tasks?status=in_progress" />
+          <StatTile label="Review" value={d.totals.review} to="/tasks?status=review" />
           <StatTile label="Completed" value={d.totals.completed} to="/tasks?status=completed" />
         </div>
         <StatusBar counts={d.totals} label="All tasks" linkFor={(s) => `/tasks?status=${s}`} />
@@ -236,7 +237,6 @@ function WorkloadPanel({ people, weekEnd }: { people: Dashboard["people"]; weekE
 
 /** The brief's "distribution of tasks across employees", by status, with an Unassigned row. */
 function PeoplePanel({ people, unassigned }: { people: Dashboard["people"]; unassigned: Dashboard["unassigned"] }) {
-  const total = (c: { todo: number; in_progress: number; completed: number }) => c.todo + c.in_progress + c.completed;
   const rows = [
     ...people.map((p) => ({
       key: String(p.id),
@@ -247,11 +247,11 @@ function PeoplePanel({ people, unassigned }: { people: Dashboard["people"]; unas
       link: `assignee_id=${p.id}`,
       overdue: p.overdue,
     })),
-    ...(total(unassigned) > 0
+    ...(countTasks(unassigned) > 0
       ? [{ key: "none", name: "Unassigned", flag: null, counts: unassigned, link: "unassigned=true", overdue: null }]
       : []),
   ];
-  const max = Math.max(1, ...rows.map((r) => total(r.counts)));
+  const max = Math.max(1, ...rows.map((r) => countTasks(r.counts)));
   return (
     <ChartPanel
       title="Tasks by person"
@@ -262,6 +262,7 @@ function PeoplePanel({ people, unassigned }: { people: Dashboard["people"]; unas
             <tr>
               <th>Person</th>
               <th className="num">Completed</th>
+              <th className="num">Review</th>
               <th className="num">In progress</th>
               <th className="num">Todo</th>
               <th className="num">Overdue</th>
@@ -275,6 +276,7 @@ function PeoplePanel({ people, unassigned }: { people: Dashboard["people"]; unas
                   {r.flag && <span className="hint"> ({r.flag})</span>}
                 </td>
                 <td className="num">{r.counts.completed}</td>
+                <td className="num">{r.counts.review}</td>
                 <td className="num">{r.counts.in_progress}</td>
                 <td className="num">{r.counts.todo}</td>
                 <td className="num">{r.overdue ?? "—"}</td>
@@ -296,10 +298,10 @@ function PeoplePanel({ people, unassigned }: { people: Dashboard["people"]; unas
                 <StatusBar
                   counts={r.counts}
                   label={r.name}
-                  scale={total(r.counts) / max}
+                  scale={countTasks(r.counts) / max}
                   linkFor={(s) => `/tasks?status=${s}&${r.link}`}
                 />
-                <span className="bar-total num">{total(r.counts)}</span>
+                <span className="bar-total num">{countTasks(r.counts)}</span>
               </li>
             ))}
           </ul>

@@ -2,9 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 import type { TaskStatus } from "../../api/types";
-import { STATUS_LABEL } from "../format";
-
-const STATUSES: TaskStatus[] = ["todo", "in_progress", "completed"];
+import { STATUS_LABEL, STATUSES } from "../format";
 
 /**
  * Whether focus left `currentTarget` for somewhere else on the page. Switching to another window

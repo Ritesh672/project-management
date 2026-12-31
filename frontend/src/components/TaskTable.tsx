@@ -5,10 +5,10 @@ import { Link } from "react-router-dom";
 import { useMe } from "../api/auth";
 import { useChangeStatus } from "../api/tasks";
 import { useUser } from "../api/users";
-import type { Task, TaskFilters, TaskStatus, UserWithWorkload } from "../api/types";
+import type { Task, TaskFilters, TaskPriority, TaskStatus, UserWithWorkload } from "../api/types";
 import { useDebounced } from "../hooks/useDebounced";
 import { ErrorBanner } from "./Feedback";
-import { formatDate, STATUS_LABEL } from "./format";
+import { formatDate, PRIORITIES, STATUS_LABEL, STATUSES } from "./format";
 import { frozenLabel, onHold } from "./projectState";
 import { Avatar } from "./ui/Avatar";
 import { BlockedPill } from "./ui/BlockedPill";
@@ -16,17 +16,18 @@ import { DueDate } from "./ui/DueDate";
 import { PriorityIcon } from "./ui/PriorityIcon";
 import { StatusMenu, StatusPill } from "./ui/StatusPill";
 
-const STATUSES: TaskStatus[] = ["todo", "in_progress", "completed"];
-
-/** The brief's filters, search and sort. Values come from and go to the URL. */
+/** The brief's filters, search and sort, and priority. Values come from and go to the URL. */
 export function TaskFilterBar({
   filters,
   onChange,
   people,
+  sortable = true,
 }: {
   filters: TaskFilters;
   onChange: (next: Partial<TaskFilters>) => void;
   people?: UserWithWorkload[];
+  /** The board has an order of its own, so it has no Sort. */
+  sortable?: boolean;
 }) {
   const [search, setSearch] = useState(filters.q ?? "");
   const q = useDebounced(search, 300);
@@ -45,6 +46,13 @@ export function TaskFilterBar({
       status: filters.status.includes(status)
         ? filters.status.filter((s) => s !== status)
         : [...filters.status, status],
+    });
+
+  const togglePriority = (priority: TaskPriority) =>
+    onChange({
+      priority: filters.priority.includes(priority)
+        ? filters.priority.filter((p) => p !== priority)
+        : [...filters.priority, priority],
     });
 
   const assigneeValue = filters.unassigned ? "none" : filters.assignee_id ? String(filters.assignee_id) : "";
@@ -73,6 +81,18 @@ export function TaskFilterBar({
             onClick={() => toggleStatus(status)}
           >
             {STATUS_LABEL[status]}
+          </button>
+        ))}
+      </div>
+      <div className="segmented" role="group" aria-label="Priority">
+        {PRIORITIES.map((priority) => (
+          <button
+            key={priority}
+            className={filters.priority.includes(priority) ? "on" : ""}
+            aria-pressed={filters.priority.includes(priority)}
+            onClick={() => togglePriority(priority)}
+          >
+            <PriorityIcon priority={priority} showLabel />
           </button>
         ))}
       </div>
@@ -147,16 +167,18 @@ export function TaskFilterBar({
           </button>
         </span>
       )}
-      <select
-        aria-label="Sort"
-        value={filters.sort}
-        onChange={(e) => onChange({ sort: e.target.value as TaskFilters["sort"] })}
-      >
-        <option value="attention">Needs attention first</option>
-        <option value="created_at">Newest first</option>
-        <option value="priority">Priority</option>
-        <option value="due_date">Due date</option>
-      </select>
+      {sortable && (
+        <select
+          aria-label="Sort"
+          value={filters.sort}
+          onChange={(e) => onChange({ sort: e.target.value as TaskFilters["sort"] })}
+        >
+          <option value="attention">Needs attention first</option>
+          <option value="created_at">Newest first</option>
+          <option value="priority">Priority</option>
+          <option value="due_date">Due date</option>
+        </select>
+      )}
     </div>
   );
 }

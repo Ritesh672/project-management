@@ -214,6 +214,7 @@ def test_many_authors_cost_the_same_queries_as_one(
     sign_in: SignIn, db_session: Session, task: Task, asha: User
 ) -> None:
     client = sign_in(asha)
+    address = url(task)  # reading the expired task's id would add queries that aren't the request's
 
     def queries() -> int:
         db_session.expire_all()
@@ -221,7 +222,7 @@ def test_many_authors_cost_the_same_queries_as_one(
         listen = lambda *args: seen.append(args[2])  # noqa: E731
         event.listen(db_session.bind, "before_cursor_execute", listen)
         try:
-            assert client.get(url(task)).status_code == 200
+            assert client.get(address).status_code == 200
         finally:
             event.remove(db_session.bind, "before_cursor_execute", listen)
         return len(seen)

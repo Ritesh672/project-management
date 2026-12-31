@@ -199,6 +199,7 @@ a.row-title:hover, .link-button.row-title:hover { color: var(--brand); }
 }
 .status-todo { background: var(--todo); }
 .status-in_progress { background: var(--progress); }
+.status-review { background: var(--review); }
 .status-completed { background: var(--done); }
 .status-menu { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .status-toggle { min-width: 132px; justify-content: space-between; gap: var(--space-2); padding-right: var(--space-2); cursor: pointer; }
@@ -362,14 +363,24 @@ a.notice:hover { color: var(--ink-2); text-decoration: none; background: var(--c
 
 /* ---------- board: one column per status; cards on a sunken lane ---------- */
 /* positioned, so screen-reader-only text inside stays in the board's scroll box instead of widening the page */
-.board { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
-.board-column { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3); background: var(--sunken); border-radius: var(--radius-panel); }
+.board { position: relative; display: grid; grid-template-columns: repeat(4, minmax(200px, 1fr)); gap: var(--space-3); align-items: start; overflow-x: auto; }
+.board-column { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-2); background: var(--sunken); border-radius: var(--radius-panel); }
 .column-head { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-1) var(--space-1) var(--space-2); font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-strong); color: var(--ink); }
 .column-dot { width: 10px; height: 10px; flex: none; border-radius: var(--radius-pill); }
 .column-count { color: var(--ink-2); font-weight: var(--weight-medium); }
 .card-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.task-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); }
+.board-note { margin: 0 0 var(--space-3); color: var(--ink-2); }
+.task-card { display: flex; gap: var(--space-1); padding: var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); }
 .task-card-blocked { border-left: 3px solid var(--attention); }
+/* anything on the card can start a drag, so its words aren't selected and a held finger opens no menu */
+.card-movable { padding-left: var(--space-1); cursor: grab; user-select: none; -webkit-touch-callout: none; }
+.card-body { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.card-handle { display: inline-flex; align-items: center; justify-content: center; flex: none; align-self: flex-start; width: 20px; min-height: var(--lh-md); padding: 0; color: var(--ink-3); background: none; border: none; border-radius: var(--radius-control); cursor: grab; }
+.card-handle:hover { color: var(--ink); background: var(--sunken); }
+/* where the dragged card would land, the card under the pointer, and one carried with the keyboard */
+.card-held-pointer { opacity: 0.4; }
+.card-lifted { height: 100%; padding-left: var(--space-1); box-shadow: var(--shadow-overlay); cursor: grabbing; }
+.card-held-keyboard { box-shadow: 0 0 0 2px var(--brand), var(--shadow-overlay); }
 .card-head { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; }
 .card-title { flex: 1; min-width: 0; font-weight: var(--weight-medium); color: var(--ink); text-align: left; overflow-wrap: anywhere; }
 .card-title:hover { color: var(--brand); }
@@ -483,6 +494,7 @@ a.strip-item { text-decoration: none; }
 a.status-seg:hover { filter: brightness(0.9); }
 @container (max-width: 18px) { .seg-count { visibility: hidden; } } /* too narrow to read: hover, label and table have it */
 .seg-completed { background: var(--done); }
+.seg-review { background: var(--review); }
 .seg-in_progress { background: var(--progress); }
 .seg-todo { background: var(--todo); }
 .chart-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); padding: 0; list-style: none; color: var(--ink-2); font-size: var(--text-sm); line-height: var(--lh-sm); }
@@ -702,7 +714,9 @@ input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand); }
   .checkbox { min-height: var(--touch-target); }
   .checkbox input { width: var(--space-5); height: var(--space-5); }
   /* board: columns side by side, swiped one at a time */
-  .board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 85%; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: var(--space-2); }
+  .board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 85%; scroll-snap-type: x mandatory; padding-bottom: var(--space-2); }
+  .board-dragging { scroll-snap-type: none; } /* the board scrolls along with a card held at its edge */
+  .card-handle { width: var(--touch-target); min-height: var(--touch-target); }
   .board-column { scroll-snap-align: start; }
   .tabs [role="tab"] { min-height: var(--touch-target); }
   .tabs svg { display: none; } /* the words need the width: a project has four tabs */

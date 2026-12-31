@@ -92,6 +92,22 @@ def test_assignable_people_carry_the_hours_of_their_open_tasks(
     assert admin.id not in hours
 
 
+def test_work_in_review_still_fills_its_assignees_days_and_is_checked_for_duplicates(
+    db_session: Session, clock: FrozenClock
+) -> None:
+    """Work can come back from review, so the planner treats its hours as still to do."""
+    asha = make_user(db_session, job_role="Designer")
+    project = make_project(db_session, manager=make_admin(db_session))
+    task = make_task(
+        db_session, project=project, assignee=asha, estimate_hours=6, status=TaskStatus.REVIEW
+    )
+
+    context = load_context(db_session, project.id, None, clock.today())
+
+    assert [m.queued_hours for m in context.team] == [6]
+    assert [t.id for t in context.existing_tasks] == [task.id]
+
+
 def test_work_in_a_paused_or_completed_project_isnt_queued_hours(
     db_session: Session, clock: FrozenClock
 ) -> None:

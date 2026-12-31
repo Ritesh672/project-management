@@ -600,6 +600,7 @@ def test_archived_work_leaves_home_and_comes_back_after_restore(
         "tasks": 1,
         "todo": 1,
         "in_progress": 0,
+        "review": 0,
         "completed": 0,
     }
     assert during["attention"] == {"overdue": 0, "blocked": 0, "unassigned": 0, "over_capacity": 0}
@@ -613,7 +614,7 @@ def test_archived_work_leaves_home_and_comes_back_after_restore(
         0,
     )
     assert person["week_hours"] == 4
-    assert during["unassigned"] == {"todo": 0, "in_progress": 0, "completed": 0}
+    assert during["unassigned"] == {"todo": 0, "in_progress": 0, "review": 0, "completed": 0}
     assert before["totals"]["tasks"] == 6 and before["attention"]["blocked"] == 1
     assert after == before
 

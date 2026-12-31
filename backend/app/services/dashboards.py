@@ -54,6 +54,7 @@ class DashboardService:
                 week_hours=p.week_hours,
                 todo=p.todo,
                 in_progress=p.in_progress,
+                review=p.review,
                 completed=p.completed,
                 overdue=p.overdue,
             )
@@ -75,6 +76,7 @@ class DashboardService:
                 tasks=totals.tasks,
                 todo=totals.todo,
                 in_progress=totals.in_progress,
+                review=totals.review,
                 completed=totals.completed,
             ),
             attention=Attention(
@@ -91,6 +93,7 @@ class DashboardService:
             unassigned=StatusCounts(
                 todo=totals.unassigned_todo,
                 in_progress=totals.unassigned_in_progress,
+                review=totals.unassigned_review,
                 completed=totals.unassigned_completed,
             ),
         )
@@ -131,17 +134,21 @@ class DashboardService:
         project = self.projects.get(actor, project_id)
         today = self.clock.today()
         scope = None if actor.is_admin else actor.id
-        people, (todo, in_progress, completed) = self.repo.people_on_project(
+        people, (todo, in_progress, review, completed) = self.repo.people_on_project(
             project.id, today, scope
         )
         due_soon, due_soon_total = self.repo.due_soon(project.id, today, scope)
         return ProjectOverview(
             project=project,
             people=[
-                OverviewPerson(id=i, name=n, todo=t, in_progress=p, completed=c, overdue=o)
-                for i, n, t, p, c, o in people
+                OverviewPerson(
+                    id=i, name=n, todo=t, in_progress=p, review=r, completed=c, overdue=o
+                )
+                for i, n, t, p, r, c, o in people
             ],
-            unassigned=StatusCounts(todo=todo, in_progress=in_progress, completed=completed),
+            unassigned=StatusCounts(
+                todo=todo, in_progress=in_progress, review=review, completed=completed
+            ),
             burnup=self._burnup(project.id, project.start_date, today, scope),
             due_soon=[to_task_read(t, today) for t in due_soon],
             due_soon_total=due_soon_total,

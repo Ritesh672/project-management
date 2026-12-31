@@ -33,7 +33,7 @@ zero/negative numbers, and a person with no permission (employee view).
 
 ## 4. Charts
 Follow DESIGN.md › Charts. Hand-built SVG in `components/ui/charts/`. Fixed status order (Done,
-In progress, Todo), counts labelled, legend for two or more series, tooltip on hover, every mark
+Review, In progress, Todo), counts labelled, legend for two or more series, tooltip on hover, every mark
 links to its filtered tasks, "Show as table" toggle. Never two y-axes; never colour alone.
 
 ## 5. Check it yourself

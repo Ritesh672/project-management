@@ -16,8 +16,8 @@ and the issue page.
 TaskFlow is a work tool for a small team: project managers (admins) need to see what's slipping
 across projects and rebalance people; employees need their own work in under a minute a day. So the
 interface is calm and neutral, and **colour appears only where it means something**. A screen
-should read in one glance: red is what needs you now, amber is what's coming, blue is moving, green
-is done. Everything else is ink on paper.
+should read in one glance: red is what needs you now, amber is what's coming, blue is moving,
+purple is waiting for a review, green is done. Everything else is ink on paper.
 
 What we took from the tools teams already like, and what we left:
 
@@ -38,7 +38,7 @@ What we took from the tools teams already like, and what we left:
 3. **Every number is a door.** A count, a chart segment or a person's bar opens the task list
    filtered to exactly those tasks.
 4. **One list, several views.** A project's tasks are a Table or a Board; both share the URL's
-   filters, search and sort.
+   filters and search. The table sorts; the board keeps the order people give it.
 5. **Calm density.** Tables with tabular figures and hairlines; panels without shadows; shadows only
    on things that float (dialogs, menus). No identical card grid: each section is shaped by its content.
 
@@ -69,6 +69,7 @@ soft fill with darker text (inline badges), and a chart mark.
 |---|---|---|---|---|
 | Not started | Todo, an Open issue | `#5b6678` | `#edf0f4` / `#475467` | `#8a94a6` |
 | Moving | In progress (tasks and issues) | `#2e62e8` | `#e7eefe` / `#1f4bc4` | `#2e62e8` |
+| Being checked | Review (tasks only) | `#6b2a9c` | `#f0eaf5` / `#5a2285` | `#6b2a9c` |
 | Done | Completed, On track, a Resolved issue | `#13854a` | `#e3f5ea` / `#0e6b38` | `#1f9d57` |
 | Needs you now | Overdue, Blocked, a Critical issue until it is resolved or closed, Off track, over capacity, errors, Delete buttons, a plan's flags ("N need a look") | `#d4373d` | `#fdebec` / `#b4232a` | `#e5484d` |
 | Coming up | Due today or within 3 days, At risk | `#f0a20f` (dark text `#3d2a00`) | `#fdf2dc` / `#875400` | `#c98a00` (`--soon-chart`: `#f0a20f` is 1.9:1 on a sunken track) |
@@ -80,6 +81,9 @@ Rules:
 - Chart palettes are checked for colour-blind separation: Done/In progress/Todo and On track/At
   risk/Off track both pass (worst adjacent ΔE 10.1, OKLab×100; target ≥ 8). Amber sits below 3:1 on
   white, so amber marks always carry a visible label.
+- Review (T35) is a deep purple, not the usual violet: to people with deuteranopia a violet such as
+  `#7c3aed` is nearly the In progress blue (ΔE 0.7). This one stays apart from every other status
+  (worst pair 10.6, against Todo for tritanopia; 13.3 against In progress).
 - No gradients, no tinted shadows, no decorative colour.
 
 ## Type
@@ -139,7 +143,7 @@ Rules:
 | Projects | everyone | projects at risk first | name, pace bar, health, overdue count, deadline, manager |
 | Project · Overview | everyone (own tasks for employees) | health and pace (the summary above every tab) | completed over time (burnup), people on the project by status, due in the next 7 days |
 | Tasks | admin | whatever the link asked for | every task across projects, the same filters as a project plus Blocked only; where the dashboard's numbers lead |
-| Project · Tasks / Board | everyone | overdue first by default | table or board by status, the same filters |
+| Project · Tasks / Board | everyone | the table: overdue first by default; the board: the order people gave the cards | table or board by status, the same filters |
 | People | admin | people over capacity this week | workload bar against capacity, status split, overdue |
 | Notifications | everyone | what they were told, newest first, with unread ones marked | All / Unread (`?unread=true`), 25 to a page, Mark all read |
 | Project · Issues | everyone (every issue of the project) | the newest first, with severity and status | filters for status, severity and assignee; Raise issue |
@@ -344,11 +348,30 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
 - **StatTile**: number + label, a link; no icons-in-circles, no gradient.
 - **DataTable**: sticky header on `--sunken`, hairline rows, tabular figures, row hover, key columns
   kept on phones.
-- **Board**: columns by status with a count, on sunken lanes; cards show title, the Blocked pill,
-  assignee initials, priority and due date; a "Move" button opens the other statuses as pills
-  (arrow keys go between them, Escape closes); focus follows the card to its new column, or stays
-  on the old one if a filter hides the new one, and the move is announced once saved. On phones the
-  columns swipe, one at a time.
+- **Board** (T37): four columns by status, in the order work moves, on sunken lanes. A heading counts
+  the whole column under the filters. Cards show title, the Blocked pill, assignee initials,
+  priority and due date, and keep the order people give them.
+  - *Dragging.* A card someone may move has a six-dot handle, and can be dragged by the mouse from
+    anywhere on it, or on a phone by holding a finger on it for a quarter second (a swipe still
+    scrolls). A copy follows the pointer with the overlay shadow while the card itself, faded, shows
+    where it will land. Beside the board, or with Escape, it goes back. Lists that reload meanwhile
+    wait for the drop.
+  - *Keyboard.* On the handle, Space or Enter picks the card up (a brand ring), the arrow keys carry
+    it one place or one column at a time, Space or Enter drops it, Escape or leaving puts it back.
+    Focus stays on the card, and each step is said: "Review, 2 of 4".
+  - *Saving.* A drop shows at once. Moves are saved one after another, in the order they were made. A
+    refused one goes back with a red banner that says why; the board then reloads.
+  - *Move* on each card opens the other statuses as pills (arrow keys go between them, Escape
+    closes) and puts the card at the end of that column. Focus follows it to the new column, or stays
+    on the old one if a filter hides the new one, and the move is announced once saved.
+  - No handle and no Move on a colleague's card, for an employee while the project is paused or
+    completed, or for anyone in an archived project.
+  - A filtered board places a card after the one seen above it; at the top, it goes to the top of the
+    whole column. A column over 100 cards shows the first 100, says so, and links to the table.
+  - Columns are at least 200 px wide, then the board scrolls sideways in its own box; on phones the
+    columns swipe, one at a time. With reduced motion a dropped card doesn't glide into place.
+- **Filter bar**: search, status, priority (icons with their words; pick several), assignee (admins),
+  Overdue only, Blocked only and, for tables, sort. The table and the board share it through the URL.
 - **Avatar**: initials on `--sunken` (neutral, so people don't compete with status colours).
 - **Dialog** (native `<dialog>`), **Tabs**, **SegmentedControl**, **EmptyState**, **Skeleton**
   (loading placeholders that match the final layout), **ErrorBanner**.
@@ -365,9 +388,9 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
 - Pick the form by the job: a single number is a stat tile; part of a whole is one stacked bar;
   per person is horizontal bars; over time is a line. No pies with more than three parts, no 3D,
   never two y-axes.
-- Status colours as above, in a fixed order (Done, In progress, Todo). Stacked bars use the solid
-  fills (they carry white counts) and the burnup the solid lines; the colour-blind check on those
-  three passes (worst pair 18.3 ΔE for deuteranopia; 5.9 for the rare tritanopia, Todo against In
+- Status colours as above, in a fixed order (Done, Review, In progress, Todo). Stacked bars use the solid
+  fills (they carry white counts) and the burnup the solid lines; the colour-blind check on Done,
+  In progress and Todo passes (worst pair 18.3 ΔE for deuteranopia; 5.9 for the rare tritanopia, Todo against In
   progress, so every segment also carries its count, a 2 px gap and the legend). Todo is deliberately
   neutral (not started), so the check flags its low chroma by design; a segment's count is written
   on it (a count too narrow to read is hidden; the hover title, the bar's label and "Show as table"
@@ -394,14 +417,15 @@ do first. No internal jargon (milestone names, "escalation") in the UI.
 |---|---|
 | `@fontsource/ibm-plex-sans` | self-hosted font files: the lab VM may not reach Google Fonts, and no third-party request per page |
 | `lucide-react` | consistent, accessible icons; only the icons used are bundled |
+| `@dnd-kit/core` | dragging by mouse and touch, scrolling at the edges and the card that follows the pointer; the browser's own drag and drop doesn't work with touch |
 
 No CSS framework, component library or chart library: tokens plus about twenty small components are
 less code to explain than a framework's configuration, and the charts are small enough to draw.
 
 ## Not in v1
 
-Dark mode (the tokens are ready for it), drag-and-drop on the board, custom dashboards, timeline
-(Gantt) view, an email log screen and per-person email settings (Later in `docs/BACKLOG.md`).
+Dark mode (the tokens are ready for it), custom dashboards, timeline (Gantt) view, an email log
+screen and per-person email settings (Later in `docs/BACKLOG.md`).
 
 ## How new screens are made
 

@@ -41,6 +41,7 @@ class ProjectStats(BaseModel):
     total_tasks: int
     todo: int
     in_progress: int
+    review: int
     completed: int
     overdue: int
     progress_percent: int  # share of estimated hours that are completed

@@ -25,8 +25,10 @@ work done by estimated hours, the marker is how much of the time has gone, and h
 the gap." Open *Website relaunch*.
 
 **4. A project.** "Its details and its tasks, as a table or a board. Status changes in one click."
-Change a task's status from the menu; switch to *Board*; switch to *Overview* for the burnup and
-who holds what.
+Change a task's status from the menu; switch to *Board* and drag a card to *Review*. "It shows at
+once and is saved behind it: after a reload it's still there. If the server refuses, it goes back
+and says why." Press *High*: all four columns narrow. Switch to *Overview* for the burnup and who
+holds what.
 
 **5. Add and assign a task.** Back on *Tasks*, press *Add task*. "Title, who does it, priority, due
 date and an estimate. Only active employees can be assigned; a blank title or an estimate over 80

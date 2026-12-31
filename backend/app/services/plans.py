@@ -26,6 +26,7 @@ from app.models import AIPlan, Project, Task, User
 from app.models.enums import PlanSource, PlanStatus, ProjectStatus, Role, TaskSource, TaskStatus
 from app.repositories.ai_plans import AIPlanRepository
 from app.repositories.projects import ProjectRepository
+from app.repositories.tasks import TaskRepository
 from app.schemas.plans import DraftEdits, PlanApplied, PlanCreate, PlanDraft, PlanRead
 from app.services.common import unique_or_conflict
 from app.services.inbox import InboxService
@@ -139,7 +140,11 @@ class PlanService:
                 "dates.",
                 problems,
             )
-        created = [self._task(project, plan, task) for _, task in chosen]
+        last = TaskRepository(self.session).last_position(project.id, TaskStatus.TODO)
+        created = [
+            self._task(project, plan, task, position)
+            for position, (_, task) in enumerate(chosen, start=last + 1)
+        ]
         self.session.add_all(created)
         self.session.flush()
         self.inbox.tasks_assigned(actor, project, created)
@@ -226,9 +231,10 @@ class PlanService:
         return project
 
     def _plannable(self, project_id: int) -> Project:
-        """The project, share-locked so a pause, completion or archive can't land before this
-        transaction's tasks or plan are saved. An archived project can't be planned (409)."""
-        project = ProjectRepository(self.session).get_for_share(project_id)
+        """The project, locked so a pause, completion or archive can't land before this
+        transaction's tasks or plan are saved, and so nothing else places cards while a plan's
+        tasks join the board. An archived project can't be planned (409)."""
+        project = ProjectRepository(self.session).get_for_update(project_id)
         if project is None:
             raise NotFoundError(f"Project {project_id} not found.")
         ensure_not_archived(project)
@@ -284,7 +290,7 @@ class PlanService:
         result["tasks"] = tasks
         return result
 
-    def _task(self, project: Project, plan: AIPlan, draft: dict[str, Any]) -> Task:
+    def _task(self, project: Project, plan: AIPlan, draft: dict[str, Any], position: int) -> Task:
         description = draft.get("description") or ""
         if draft.get("quote") and plan.meeting_date:
             when = f" ({draft['quote_time']})" if draft.get("quote_time") else ""
@@ -299,6 +305,7 @@ class PlanService:
             job_role=draft["job_role"] or None,
             assignee_id=draft["assignee_id"],
             status=TaskStatus.TODO,
+            position=position,
             priority=draft["priority"],
             estimate_hours=draft["estimate_hours"],
             due_date=date.fromisoformat(draft["due_date"]) if draft.get("due_date") else None,
