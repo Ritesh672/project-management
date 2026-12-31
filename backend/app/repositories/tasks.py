@@ -164,6 +164,12 @@ class TaskRepository(Repository[Task]):
         """Lock a project's tasks before they are deleted with it."""
         self._lock_in_id_order(Task.project_id == project_id, deleting=True)
 
+    def hold(self, task_ids: list[int]) -> set[int]:
+        """Which of these tasks still exist, each held until commit against being deleted, but not
+        against being changed: FOR KEY SHARE, the lock a row referring to a task takes."""
+        query = select(Task.id).where(Task.id.in_(task_ids)).order_by(Task.id)
+        return set(self.session.scalars(query.with_for_update(read=True, key_share=True)))
+
     def _lock_in_id_order(self, *which: ColumnElement[bool], deleting: bool = False) -> list[int]:
         """Lock the matching tasks; their ids. A change takes FOR NO KEY UPDATE, which lets an
         email that refers to a task be queued meanwhile; a delete needs FOR UPDATE, as DELETE

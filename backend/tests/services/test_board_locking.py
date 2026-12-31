@@ -611,6 +611,12 @@ def daily_job(session: Session, board: dict[str, int], clock: FrozenClock) -> ob
     return NotificationService(session, clock, MAIL).queue_daily()
 
 
+def delete_task(card: str) -> Action:
+    return lambda session, board, clock: TaskService(session, clock, get_settings()).delete(
+        board[card]
+    )
+
+
 def give_due_dates(engine: Engine, board: dict[str, int], clock: FrozenClock, cards: str) -> None:
     """The cards due soon and High priority, so that the job rings and emails, in this order."""
     with engine.begin() as connection:
@@ -628,17 +634,27 @@ def followed_up(engine: Engine, board: dict[str, int]) -> list[set[int | None]]:
         ]
 
 
-@pytest.mark.parametrize("name", ["delete", "pause", "archive", "complete", "move", "deactivate"])
+@pytest.mark.parametrize("rung_before", [False, True])
+@pytest.mark.parametrize(
+    "name",
+    ["delete", "delete a task", "pause", "archive", "complete", "move", "deactivate"],
+)
 def test_the_daily_job_and_a_change_that_starts_meanwhile_never_deadlock(
-    engine: Engine, board: dict[str, int], clock: FrozenClock, name: str
+    engine: Engine, board: dict[str, int], clock: FrozenClock, name: str, rung_before: bool
 ) -> None:
-    """The bells rang on an earlier run, with email off: so this one writes only emails, which
-    refer to a task and not to its project. It has F, waits for C and has yet to reach A, when a
-    change that takes the project, or the person, starts."""
-    changes = {"delete": delete_project, "move": move_to_top("F", TODO), "deactivate": deactivate}
+    """The job has the project and A, and waits for C, when a change that takes the project, A or
+    the person starts. It goes on to write bells, which refer to the project too, and emails; or
+    emails alone, if the bells rang on an earlier run with email off."""
+    changes = {
+        "delete": delete_project,
+        "delete a task": delete_task("A"),
+        "move": move_to_top("F", TODO),
+        "deactivate": deactivate,
+    }
     give_due_dates(engine, board, clock, "FCA")
-    with production_session(engine) as earlier:
-        NotificationService(earlier, clock, Settings(_env_file=None)).queue_daily()
+    if rung_before:
+        with production_session(engine) as earlier:
+            NotificationService(earlier, clock, Settings(_env_file=None)).queue_daily()
 
     with production_session(engine) as holding:
         holding.execute(select(Task.id).where(Task.id == board["C"]).with_for_update())
@@ -666,6 +682,22 @@ def test_the_daily_job_leaves_out_a_project_that_went_while_it_waited_for_it(
         ProjectRepository(changing).get_for_update(board["project"])
         threads, outcomes = in_background(engine, board, clock, {"job": daily_job})
         change(changing, board, clock)
+        threads["job"].join(timeout=10)
+
+    assert outcomes == {"job": "ok"}
+    assert followed_up(engine, board) == [{board["B"]}, {board["B"]}]
+
+
+def test_the_daily_job_leaves_out_a_task_deleted_while_it_waited_for_it(
+    engine: Engine, board: dict[str, int], clock: FrozenClock
+) -> None:
+    """Deleting one task only share-locks its project, so holding the project doesn't stop it."""
+    give_due_dates(engine, board, clock, "AB")
+
+    with production_session(engine) as deleting:
+        deleting.execute(select(Task.id).where(Task.id == board["A"]).with_for_update())
+        threads, outcomes = in_background(engine, board, clock, {"job": daily_job})
+        delete_task("A")(deleting, board, clock)
         threads["job"].join(timeout=10)
 
     assert outcomes == {"job": "ok"}

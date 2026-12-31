@@ -286,11 +286,16 @@ first), then tasks in id order.
 - A new inbox or email row counts too: it holds the project, people and task it refers to (lightly,
   `FOR KEY SHARE`: against being deleted, not against being changed). So a move tells the manager and
   the assignee before it locks its cards.
-- The 9:00 job writes about many projects' tasks in one transaction, so it first holds every ongoing
-  project, in id order, `FOR KEY SHARE`, and only then reads the tasks (of those projects, no
-  others). A project delete, pause, archive or move waits until the job commits; edits that place no
-  card don't. If one of them came first, the job waits, then sees the project as it was left. Nothing
-  else locks two projects, so this can't deadlock with them.
+- The 9:00 job writes about many projects' tasks in one transaction, so it first holds what its rows
+  will refer to, `FOR KEY SHARE` and in id order: every ongoing project, then, of those projects, the
+  tasks to write about.
+  - Whatever takes a project exclusively (a project delete, pause, archive, a new task, a move) and the
+    delete of one of those tasks wait until the job commits: about half a second with 200 tasks to
+    write about, two to three with 1,000 (on a development laptop). Edits that place no card don't.
+  - If one of them came first, the job waits for it, then leaves out what is gone or on hold.
+  - Nothing else locks two projects, and whoever locks several tasks holds their project first or, as
+    a deactivation does, only changes them, which `FOR KEY SHARE` lets through. That is also why the
+    job may hold tasks before the people its rows refer to: nobody who holds a person waits for it.
 - The locks on tasks are `FOR NO KEY UPDATE`, so a bell or an email being written about a card
   doesn't wait for the change, or the change for it. Deleting a project takes `FOR UPDATE`, what a
   `DELETE` itself needs.
