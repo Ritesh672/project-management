@@ -96,6 +96,7 @@ class NotificationKind(StrEnum):
     ESCALATION = "escalation"
     BLOCKED_ALERT = "blocked_alert"
     WEEKLY_REPORT = "weekly_report"
+    ISSUE_ALERT = "issue_alert"
 
 
 class NotificationStatus(StrEnum):
@@ -117,6 +118,44 @@ class UserNotificationKind(StrEnum):
     OVERDUE = "overdue"
     LATE_UNTOUCHED = "late_untouched"
     MENTIONED = "mentioned"
+    ISSUE_RAISED = "issue_raised"
+    ISSUE_ASSIGNED = "issue_assigned"
+    ISSUE_STATUS_CHANGED = "issue_status_changed"
+
+
+class IssueSeverity(StrEnum):
+    """How bad an issue is, worst first."""
+
+    CRITICAL = "critical"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class IssueStatus(StrEnum):
+    """Where an issue stands. Which move is allowed from which: `app/services/issues.py`."""
+
+    OPEN = "open"
+    IN_PROGRESS = "in_progress"
+    RESOLVED = "resolved"
+    CLOSED = "closed"
+
+
+# Still someone's work: only an active employee may hold one, as with a task that isn't completed.
+UNFINISHED_ISSUE_STATUSES = frozenset({IssueStatus.OPEN, IssueStatus.IN_PROGRESS})
+
+
+class IssueEventKind(StrEnum):
+    """What can happen to an issue; one row of its history each."""
+
+    CREATED = "created"
+    EDITED = "edited"  # the title or the description
+    LINKED = "linked"  # to a task, to another one, or to none
+    SEVERITY_CHANGED = "severity_changed"
+    ASSIGNED = "assigned"  # to someone, someone else, or nobody
+    STATUS_CHANGED = "status_changed"
+    REOPENED = "reopened"
+    COMMENTED = "commented"
 
 
 def text_enum(enum_cls: type[StrEnum], name: str) -> SAEnum:

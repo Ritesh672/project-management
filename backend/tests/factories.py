@@ -6,8 +6,10 @@ from itertools import count
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AIPlan, Project, Task, User
+from app.models import AIPlan, Issue, Project, Task, User
 from app.models.enums import (
+    IssueSeverity,
+    IssueStatus,
     PlanError,
     PlanSource,
     PlanStatus,
@@ -147,3 +149,35 @@ def make_plan(
     session.add(plan)
     session.flush()
     return plan
+
+
+def make_issue(
+    session: Session,
+    *,
+    project: Project,
+    reporter: User,
+    assignee: User | None = None,
+    task: Task | None = None,
+    title: str = "Sign-in fails on Safari",
+    severity: IssueSeverity = IssueSeverity.MEDIUM,
+    status: IssueStatus = IssueStatus.OPEN,
+    created_at: datetime | None = None,
+) -> Issue:
+    """An issue in `project`; resolved and closed ones get the times the CHECKs want."""
+    when = datetime(2027, 1, 10, tzinfo=UTC)
+    issue = Issue(
+        project_id=project.id,
+        reporter_id=reporter.id,
+        assignee_id=assignee.id if assignee else None,
+        task_id=task.id if task else None,
+        title=title,
+        severity=severity,
+        status=status,
+        resolved_at=when if status == IssueStatus.RESOLVED else None,
+        closed_at=when if status == IssueStatus.CLOSED else None,
+    )
+    if created_at is not None:
+        issue.created_at = created_at
+    session.add(issue)
+    session.flush()
+    return issue

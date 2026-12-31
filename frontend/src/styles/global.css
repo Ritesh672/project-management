@@ -32,7 +32,6 @@ a:hover { color: var(--brand-strong); text-decoration: underline; }
 .nowrap { white-space: nowrap; }
 .pre-wrap { white-space: pre-wrap; }
 .text-attention { color: var(--attention-text); }
-.push-left { margin-right: auto; }
 
 /* ---------- app shell: sidebar + content ---------- */
 .shell { min-height: 100vh; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
@@ -133,6 +132,7 @@ input[type="checkbox"] { width: auto; min-height: 0; accent-color: var(--brand);
 .form label, .auth-card label { display: flex; flex-direction: column; gap: var(--space-1); font-weight: var(--weight-medium); }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
 .form-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
+.actions-start { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-right: auto; } /* what else can be done, apart from Close or Save */
 .field-error { color: var(--attention-text); font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-regular); }
 .form .hint { font-weight: var(--weight-regular); }
 .copy-row { display: flex; gap: var(--space-2); margin: var(--space-4) 0 var(--space-2); }
@@ -265,13 +265,14 @@ a.row-title:hover, .link-button.row-title:hover { color: var(--brand); }
 .details dt { color: var(--ink-3); }
 .details dd { margin: 0; }
 
-/* ---------- the task panel: the task, and its discussion beside it (T34) ---------- */
+/* ---------- the task panel: the task, and its discussion beside it (T34); comments are an issue's too ---------- */
 .modal-wide { max-width: 920px; }
 .task-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); }
-.comments { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); min-width: 0; padding-left: var(--space-5); border-left: 1px solid var(--line); }
-.comments h3 { margin: 0; font-size: var(--text-md); line-height: var(--lh-md); font-weight: var(--weight-strong); }
-.comments .banner { margin: 0; }
-.comments > .button { align-self: flex-start; }
+.task-panel .comments { padding-left: var(--space-5); border-left: 1px solid var(--line); }
+.comments, .activity { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); min-width: 0; }
+.comments :is(h2, h3), .activity h2 { margin: 0; font-size: var(--text-md); line-height: var(--lh-md); font-weight: var(--weight-strong); }
+.comments .banner, .activity .banner { margin: 0; }
+.comments > .button, .activity > .button { align-self: flex-start; }
 .comment-form { gap: var(--space-2); }
 .comment-field { display: flex; flex-direction: column; gap: var(--space-1); }
 .comment-tools { display: flex; justify-content: space-between; gap: var(--space-3); }
@@ -545,6 +546,37 @@ a.status-seg:hover { filter: brightness(0.9); }
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); box-shadow: var(--shadow-overlay);
 }
 
+/* ---------- issues: badges, the tab, and an issue's page (T40) ---------- */
+.issue-open { background: var(--todo); }
+.issue-in_progress { background: var(--progress); }
+.issue-resolved { background: var(--done); }
+.issue-closed { color: var(--ink-2); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); } /* put away: quiet, and not a success */
+.severity { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink-2); font-size: var(--text-sm); line-height: var(--lh-sm); white-space: nowrap; }
+.severity rect.on { fill: var(--ink-2); }
+.severity rect.off { fill: var(--line); }
+.severity-urgent { padding: 1px var(--space-2); font-weight: var(--weight-medium); color: var(--attention-text); background: var(--attention-soft); border-radius: var(--radius-pill); }
+.issue-person { min-width: 176px; }
+.issue-note { margin-bottom: var(--space-3); }
+.issue-panel { display: flex; flex-direction: column; gap: var(--space-4); }
+.issue-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+.issue-moves { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-6); margin: 0; padding: var(--space-4) 0; border: solid var(--line); border-width: 1px 0; }
+.issue-facts div { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.issue-facts dt { color: var(--ink-3); font-size: var(--text-sm); line-height: var(--lh-sm); }
+.issue-facts dd { display: flex; align-items: center; min-height: 24px; margin: 0; overflow-wrap: anywhere; }
+.issue-task { max-width: 48ch; }
+.issue-description { max-width: 72ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.issue-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--space-4); margin-top: var(--space-4); }
+.issue-about { display: flex; flex-direction: column; gap: var(--space-1); overflow-wrap: anywhere; }
+.timeline { margin: 0; padding: 0; list-style: none; }
+.timeline li { position: relative; display: flex; gap: var(--space-3); padding-bottom: var(--space-4); }
+.timeline li:last-child { padding-bottom: 0; }
+/* the line from each entry to the one before it in time */
+.timeline li:not(:last-child)::before { content: ""; position: absolute; top: 24px; bottom: 0; left: 12px; border-left: 1px solid var(--line); }
+.timeline-icon { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; color: var(--ink-2); background: var(--sunken); border-radius: var(--radius-pill); }
+.timeline p { min-width: 0; padding-top: 2px; overflow-wrap: anywhere; }
+.timeline time { display: block; }
+
 .show-md { display: none; }
 /* ---------- plan with AI ---------- */
 .banner-done { background: var(--done-soft); color: var(--done-text); }
@@ -656,7 +688,11 @@ input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand); }
   .bell { margin-left: auto; }
   .bell-panel { top: calc(var(--mobile-bar-height) + var(--space-1)); left: var(--space-2); right: var(--space-2); width: auto; max-height: calc(100dvh - var(--mobile-bar-height) - var(--space-3)); }
   .task-panel { grid-template-columns: minmax(0, 1fr); }
-  .comments { padding: var(--space-4) 0 0; border-left: none; border-top: 1px solid var(--line); }
+  .task-panel .comments { padding: var(--space-4) 0 0; border-left: none; border-top: 1px solid var(--line); }
+  .issue-columns { grid-template-columns: minmax(0, 1fr); }
+  .issue-facts a { display: inline-flex; align-items: center; min-height: var(--touch-target); }
+  .form-actions { flex-wrap: wrap; }
+  .actions-start:not(:empty) { flex-basis: 100%; } /* a row of their own, above Cancel and Save */
   .mention-list li, .comment-delete, .bell-head .link-button, .notice-read, .empty .link-button { min-height: var(--touch-target); }
   .notice-read { margin-top: calc((var(--lh-md) - var(--touch-target)) / 2); } /* its words stay level with the first line */
   .modal-body { padding: var(--space-4); }
@@ -683,6 +719,7 @@ input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand); }
   .card-handle { width: var(--touch-target); min-height: var(--touch-target); }
   .board-column { scroll-snap-align: start; }
   .tabs [role="tab"] { min-height: var(--touch-target); }
+  .tabs svg { display: none; } /* the words need the width: a project has four tabs */
   .attention-strip { grid-template-columns: 1fr 1fr; }
   .strip-item:nth-child(3) { border-left: none; }
   .strip-item:nth-child(n + 3) { border-top: 1px solid var(--line); }

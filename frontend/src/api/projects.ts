@@ -37,7 +37,8 @@ export function useProjectOverview(id: number, enabled = true) {
   });
 }
 
-/** Who can be mentioned on the project's tasks: its manager and everyone with a task in it. */
+/** Who can be mentioned in the project, and be given its issues (but for the manager, an admin): its
+ *  manager and everyone with a task in it. */
 export function useProjectMembers(id: number, enabled = true) {
   return useQuery({
     enabled,
@@ -114,10 +115,11 @@ export function useDeleteProject() {
       // they're dropped once the page closes. Every other list (the sidebar's too) refreshes.
       const ofDeleted = (key: readonly unknown[]) =>
         (key[0] === "projects" && key[1] === id) ||
-        (key[0] === "tasks" && (key[1] as { projectId?: number } | undefined)?.projectId === id);
+        ((key[0] === "tasks" || key[0] === "issues") &&
+          (key[1] as { projectId?: number } | undefined)?.projectId === id);
       void queryClient.invalidateQueries({
         predicate: (query) =>
-          ["projects", "tasks", "users", "dashboard", "my-work", "notifications"].includes(
+          ["projects", "tasks", "issues", "users", "dashboard", "my-work", "notifications"].includes(
             query.queryKey[0] as string,
           ) && !ofDeleted(query.queryKey),
       });

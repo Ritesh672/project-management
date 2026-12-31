@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { useMe } from "../api/auth";
 import { ApiError } from "../api/client";
-import { useDeleteComment, useTaskComments } from "../api/comments";
-import type { Comment, ProjectStatus, Task } from "../api/types";
-import { CommentForm, taskGone } from "./CommentForm";
-import { ErrorBanner } from "./Feedback";
+import { useComments, useDeleteComment, type CommentSubject } from "../api/comments";
+import type { Comment, ProjectRef, ProjectStatus } from "../api/types";
+import { useOlder } from "../hooks/useOlder";
+import { CommentForm } from "./CommentForm";
+import { ErrorBanner, unavailable } from "./Feedback";
 import { formatDateTime } from "./format";
 import { onHold } from "./projectState";
 import { Avatar } from "./ui/Avatar";
@@ -20,38 +21,33 @@ function readOnlyReason(isAdmin: boolean, archived: boolean, status: ProjectStat
 }
 
 /**
- * A task's discussion: the box, then the comments, newest first. Whoever can open the task can
- * write here, theirs or not, while its project allows it. Their text is shown as plain text.
+ * The discussion of a task or an issue: the box, then the comments, newest first. Whoever can open
+ * it can write here, theirs or not, while its project allows it. Their text is shown as plain text.
  */
-export function TaskComments({
-  task,
+export function Comments({
+  about,
+  project,
   archived,
   onDraft,
 }: {
-  task: Task;
+  about: CommentSubject;
+  project: ProjectRef;
   archived: boolean;
-  onDraft: (text: string) => void;
+  onDraft?: (text: string) => void;
 }) {
   const { data: me } = useMe();
   const isAdmin = me?.role === "admin";
-  const query = useTaskComments(task.id);
-  const remove = useDeleteComment(task.id);
+  const query = useComments(about);
+  const remove = useDeleteComment(about);
   const [announcement, setAnnouncement] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
-  const list = useRef<HTMLUListElement>(null);
-  const focusFrom = useRef<number | null>(null);
 
   // A comment added while older pages load shifts them by one: the same one can come twice.
   const comments = [...new Map(query.data?.pages.flatMap((page) => page.items).map((c) => [c.id, c])).values()];
   const total = query.data?.pages[query.data.pages.length - 1].total;
-  const reason = readOnlyReason(isAdmin, archived, task.project.status);
-
-  useEffect(() => {
-    // Show older may have gone with its last page: focus goes to the first comment it brought.
-    if (focusFrom.current === null || comments.length <= focusFrom.current) return;
-    (list.current?.children[focusFrom.current] as HTMLElement | undefined)?.focus();
-    focusFrom.current = null;
-  }, [comments.length]);
+  const reason = readOnlyReason(isAdmin, archived, project.status);
+  const { list, older } = useOlder<HTMLUListElement>(comments.length);
+  const Heading = about.kind === "task" ? "h3" : "h2"; // a task's sits under its dialog's title
 
   const deleteComment = (comment: Comment) => {
     const whose = comment.author.id === me?.id ? "your" : `${comment.author.name}'s`;
@@ -63,17 +59,18 @@ export function TaskComments({
 
   return (
     <section className="comments" aria-label="Comments" data-later>
-      <h3 ref={heading} tabIndex={-1}>
+      <Heading ref={heading} tabIndex={-1}>
         Comments {!!total && <span className="section-count num">{total}</span>}
-      </h3>
+      </Heading>
       {reason ? (
         <p className="hint">{reason}</p>
       ) : (
         <CommentForm
-          task={task}
+          about={about}
+          projectId={project.id}
           onDraft={(text) => {
             setAnnouncement(""); // so the next "Comment added." is a change, and is read out too
-            onDraft(text);
+            onDraft?.(text);
           }}
           onAdded={() => setAnnouncement("Comment added.")}
         />
@@ -81,7 +78,7 @@ export function TaskComments({
       <p className="sr-only" role="status">
         {announcement}
       </p>
-      <ErrorBanner error={taskGone(remove.error)} />
+      <ErrorBanner error={unavailable(remove.error, about.kind)} />
       {query.isPending && (
         <div className="comment-skeleton" role="status">
           <span className="sr-only">Loading comments</span>
@@ -90,7 +87,7 @@ export function TaskComments({
         </div>
       )}
       <ErrorBanner
-        error={taskGone(query.error)}
+        error={unavailable(query.error, about.kind)}
         onRetry={
           query.error instanceof ApiError && query.error.status === 404
             ? undefined
@@ -132,7 +129,7 @@ export function TaskComments({
           className="button"
           onClick={() => {
             if (query.isFetchingNextPage) return;
-            focusFrom.current = comments.length;
+            older();
             void query.fetchNextPage();
           }}
         >

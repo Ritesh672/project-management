@@ -62,7 +62,7 @@
         "type": "object"
       },
       "CommentCreate": {
-        "description": "A new comment on a task.",
+        "description": "A new comment on a task or an issue.",
         "properties": {
           "body": {
             "description": "Plain text; `@Full Name` mentions a project member",
@@ -626,6 +626,352 @@
         "title": "InviteRequest",
         "type": "object"
       },
+      "IssueCreate": {
+        "description": "A new issue in a project. Only admins may send `assignee_id`.",
+        "properties": {
+          "assignee_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/IssueSeverity",
+            "default": "medium"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "IssueCreate",
+        "type": "object"
+      },
+      "IssueEventKind": {
+        "description": "What can happen to an issue; one row of its history each.",
+        "enum": [
+          "created",
+          "edited",
+          "linked",
+          "severity_changed",
+          "assigned",
+          "status_changed",
+          "reopened",
+          "commented"
+        ],
+        "title": "IssueEventKind",
+        "type": "string"
+      },
+      "IssueEventRead": {
+        "description": "One line of an issue's history. The values are as they read then: a status or severity, a\nperson's name, or a task's title; null for none, and for kinds that have no value.",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "from_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Value"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/IssueEventKind"
+          },
+          "to_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Value"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "actor",
+          "from_value",
+          "to_value",
+          "created_at"
+        ],
+        "title": "IssueEventRead",
+        "type": "object"
+      },
+      "IssueRead": {
+        "description": "An issue as the API shows it.",
+        "properties": {
+          "assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "next_statuses": {
+            "description": "Where it can move from here, for whoever may move it",
+            "items": {
+              "$ref": "#/components/schemas/IssueStatus"
+            },
+            "title": "Next Statuses",
+            "type": "array"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRef"
+          },
+          "reporter": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kept once closed; cleared by reopening",
+            "title": "Resolved At"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/IssueSeverity"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IssueStatus"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task it is about, if any"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "task",
+          "title",
+          "description",
+          "reporter",
+          "assignee",
+          "severity",
+          "status",
+          "next_statuses",
+          "resolved_at",
+          "closed_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "IssueRead",
+        "type": "object"
+      },
+      "IssueSeverity": {
+        "description": "How bad an issue is, worst first.",
+        "enum": [
+          "critical",
+          "high",
+          "medium",
+          "low"
+        ],
+        "title": "IssueSeverity",
+        "type": "string"
+      },
+      "IssueStatus": {
+        "description": "Where an issue stands. Which move is allowed from which: `app/services/issues.py`.",
+        "enum": [
+          "open",
+          "in_progress",
+          "resolved",
+          "closed"
+        ],
+        "title": "IssueStatus",
+        "type": "string"
+      },
+      "IssueStatusChange": {
+        "description": "Where to move an issue; only the statuses in its `next_statuses` are allowed.",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/IssueStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "IssueStatusChange",
+        "type": "object"
+      },
+      "IssueUpdate": {
+        "description": "Partial update. Admins may send any field; the reporter `title`, `description` and\n`task_id`. The status changes through its own endpoint.\n\nSending `task_id: null` removes the link, `assignee_id: null` leaves the issue with nobody.",
+        "properties": {
+          "assignee_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IssueSeverity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "IssueUpdate",
+        "type": "object"
+      },
       "LoginRequest": {
         "description": "Email and password. Any password length is accepted here: the check is the hash.",
         "properties": {
@@ -743,7 +1089,7 @@
         "type": "object"
       },
       "NotificationRead": {
-        "description": "One thing you were told. The text was saved when it happened; the ids are for linking, and\nopening one checks access as usual. Nothing about the project or task as it is now is here,\nbecause you may no longer be able to see it.",
+        "description": "One thing you were told. The text was saved when it happened; the ids are for linking, and\nopening one checks access as usual. Nothing about the project, task or issue as it is now is\nhere, because you may no longer be able to see it.",
         "properties": {
           "actor": {
             "anyOf": [
@@ -763,6 +1109,17 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "issue_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Id"
           },
           "kind": {
             "$ref": "#/components/schemas/UserNotificationKind"
@@ -813,6 +1170,7 @@
           "actor",
           "project_id",
           "task_id",
+          "issue_id",
           "read_at",
           "created_at"
         ],
@@ -892,6 +1250,68 @@
           "offset"
         ],
         "title": "Page[CommentRead]",
+        "type": "object"
+      },
+      "Page_IssueEventRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IssueEventRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[IssueEventRead]",
+        "type": "object"
+      },
+      "Page_IssueRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IssueRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[IssueRead]",
         "type": "object"
       },
       "Page_NotificationRead_": {
@@ -2366,6 +2786,25 @@
         "title": "TaskRead",
         "type": "object"
       },
+      "TaskRef": {
+        "description": "Just enough of a task to show and link it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "TaskRef",
+        "type": "object"
+      },
       "TaskSort": {
         "description": "What a task list can be sorted by.",
         "enum": [
@@ -2624,7 +3063,10 @@
           "due_soon",
           "overdue",
           "late_untouched",
-          "mentioned"
+          "mentioned",
+          "issue_raised",
+          "issue_assigned",
+          "issue_status_changed"
         ],
         "title": "UserNotificationKind",
         "type": "string"
@@ -3075,7 +3517,7 @@
     },
     "/api/comments/{comment_id}": {
       "delete": {
-        "description": "Your own; admins may delete any.",
+        "description": "Your own, on a task or an issue; admins may delete any.",
         "operationId": "delete_comment",
         "parameters": [
           {
@@ -3242,6 +3684,576 @@
           "health"
         ],
         "x-access": "public"
+      }
+    },
+    "/api/issues/{issue_id}": {
+      "get": {
+        "description": "Admins see any issue; employees those of projects they are a member of.",
+        "operationId": "get_issue",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "issue_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Issue Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such issue, or not in a project of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "One issue",
+        "tags": [
+          "issues"
+        ],
+        "x-access": "signed in"
+      },
+      "patch": {
+        "description": "Partial update; only admins change the severity or the assignee.",
+        "operationId": "update_issue",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "issue_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Issue Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Employees: only the title, description and task of an issue they raised"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such issue, or not in a project of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The project is archived, or paused or completed (employees)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Edit an issue",
+        "tags": [
+          "issues"
+        ],
+        "x-access": "signed in"
+      }
+    },
+    "/api/issues/{issue_id}/activity": {
+      "get": {
+        "description": "One row per change, newest first.",
+        "operationId": "list_issue_activity",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "issue_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Issue Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size, 1–100",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Page size, 1–100",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many items to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many items to skip",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_IssueEventRead_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such issue, or not in a project of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "An issue's history",
+        "tags": [
+          "issues"
+        ],
+        "x-access": "signed in"
+      }
+    },
+    "/api/issues/{issue_id}/comments": {
+      "get": {
+        "description": "Newest first.",
+        "operationId": "list_issue_comments",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "issue_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Issue Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size, 1–100",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Page size, 1–100",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many items to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many items to skip",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_CommentRead_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such issue, or not in a project of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "An issue's comments",
+        "tags": [
+          "comments"
+        ],
+        "x-access": "signed in"
+      },
+      "post": {
+        "description": "As on a task; the issue's activity also says that someone commented.",
+        "operationId": "add_issue_comment",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "issue_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Issue Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such issue, or not in a project of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The project is archived, or paused or completed (employees)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Comment on an issue",
+        "tags": [
+          "comments"
+        ],
+        "x-access": "signed in"
+      }
+    },
+    "/api/issues/{issue_id}/status": {
+      "post": {
+        "description": "Only to one of its `next_statuses`. A resolved or closed issue moved to open is reopened.",
+        "operationId": "change_issue_status",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "issue_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Issue Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueStatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Employees: only the reporter and the assignee"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such issue, or not in a project of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not one of its `next_statuses`. The project is archived, or paused or completed (employees)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Move an issue to another status",
+        "tags": [
+          "issues"
+        ],
+        "x-access": "signed in"
       }
     },
     "/api/me/summary": {
@@ -4646,6 +5658,260 @@
           "projects"
         ],
         "x-access": "admin"
+      }
+    },
+    "/api/projects/{project_id}/issues": {
+      "get": {
+        "description": "Newest first. Members see every issue of the project, not only their own.",
+        "operationId": "list_issues",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Repeat for several",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "description": "Repeat for several",
+              "items": {
+                "$ref": "#/components/schemas/IssueStatus"
+              },
+              "title": "Status",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Repeat for several",
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "description": "Repeat for several",
+              "items": {
+                "$ref": "#/components/schemas/IssueSeverity"
+              },
+              "title": "Severity",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assignee_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assignee Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unassigned",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unassigned",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_IssueRead_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such project, or not one of yours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "A project's issues",
+        "tags": [
+          "issues"
+        ],
+        "x-access": "signed in"
+      },
+      "post": {
+        "description": "It starts open. The linked task, if any, must be in the same project; the assignee an\nactive employee with a task in it.",
+        "operationId": "create_issue",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An assignee sent by an employee"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such project, or not one of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The project is archived, or paused or completed (employees)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Raise an issue",
+        "tags": [
+          "issues"
+        ],
+        "x-access": "signed in"
       }
     },
     "/api/projects/{project_id}/members": {
@@ -6809,7 +8075,7 @@
         "x-access": "admin"
       },
       "patch": {
-        "description": "Partial update. Deactivating someone unassigns their unfinished tasks.",
+        "description": "Partial update. Deactivating someone unassigns their unfinished tasks and issues.",
         "operationId": "update_user",
         "parameters": [
           {

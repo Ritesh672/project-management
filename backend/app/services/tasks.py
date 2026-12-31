@@ -10,6 +10,7 @@ from app.core.config import Settings
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
 from app.models import Project, Task, User
 from app.models.enums import ProjectStatus, TaskStatus
+from app.repositories.issues import IssueRepository
 from app.repositories.projects import ProjectRepository
 from app.repositories.tasks import TaskRepository
 from app.repositories.users import UserRepository
@@ -51,6 +52,7 @@ class TaskService:
         self.tasks = TaskRepository(session)
         self.projects = ProjectRepository(session)
         self.users = UserRepository(session)
+        self.issues = IssueRepository(session)
         self.project_service = ProjectService(session, clock)
 
     # reading
@@ -197,11 +199,17 @@ class TaskService:
             self.notifications.blocked_task_raised(task, actor)
 
     def delete(self, task_id: int) -> None:
-        """Delete a task (admins only, enforced by the route); not in an archived project."""
+        """Delete a task (admins only, enforced by the route); not in an archived project. The
+        database unlinks its issues (SET NULL), in no particular order, so they are locked in id
+        order first."""
         task = self.tasks.get(task_id)
         if task is None:
             raise NotFoundError(f"Task {task_id} not found.")
         self.project_for_change(task.project_id)
+        task = self.tasks.get_for_delete(task_id)
+        if task is None:  # someone else deleted it while this waited
+            raise NotFoundError(f"Task {task_id} not found.")
+        self.issues.lock_linked(task.id)
         self.tasks.delete(task)
         self.session.commit()
 

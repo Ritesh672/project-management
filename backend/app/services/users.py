@@ -13,7 +13,8 @@ from app.core.config import Settings
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
 from app.core.security import hash_password
 from app.models import User
-from app.models.enums import Role
+from app.models.enums import IssueEventKind, Role
+from app.repositories.issues import IssueRepository
 from app.repositories.users import UserRepository, UserWorkloadRow
 from app.schemas.common import Page
 from app.schemas.users import (
@@ -62,6 +63,7 @@ class UserService:
         self.clock = clock
         self.settings = settings
         self.users = UserRepository(session)
+        self.issues = IssueRepository(session)
         self.notifications = NotificationService(session, clock, settings)
 
     # reading
@@ -131,8 +133,8 @@ class UserService:
 
         Admins can't deactivate or demote themselves, which also guarantees that at least one
         active admin always remains: the one making the change. Two rules keep the rest of the
-        data valid: only active employees hold open tasks, and only active admins manage
-        projects.
+        data valid: only active employees hold open tasks and unfinished issues, and only active
+        admins manage projects.
         """
         changes = data.model_dump(exclude_unset=True)
         # Lock order, the same in every path, so two of these can't deadlock: first the active
@@ -175,8 +177,6 @@ class UserService:
         stops_holding_tasks = user.role == Role.EMPLOYEE and (
             new_role != Role.EMPLOYEE or not new_active
         )
-        if stops_holding_tasks:
-            self.users.unassign_open_tasks(user.id)
         if new_active is False:
             # An unused invite or reset link must not come back if they are reactivated later,
             # and an invite still waiting to be emailed must not go out.
@@ -185,6 +185,7 @@ class UserService:
             self.notifications.skip_invites(user.id, "The person was deactivated.")
 
         readdressed = "email" in changes and changes["email"] != user.email
+        known_as = user.name  # when their issues were theirs, for the issues' history
         for field, value in changes.items():
             setattr(user, field, value)
         if readdressed and not user.has_password and new_active:
@@ -193,8 +194,15 @@ class UserService:
             user.password_token_hash = None
             user.password_token_expires_at = None
             self.notifications.queue_invite(user)
+        # The person is saved before their work is locked. A new email address, a unique value that
+        # rows could refer to, makes PostgreSQL wait for every row being written about the person:
+        # by a change to one of their tasks, say, which would in turn wait for the task.
         with self._email_unique(user.email):
-            self.session.commit()
+            self.session.flush()
+        if stops_holding_tasks:
+            self.users.unassign_open_tasks(user.id)
+            self._unassign_issues(acting, user, known_as)
+        self.session.commit()
         return user
 
     def reissue_link(self, user_id: int, send: Delivery | None = None) -> Invite:
@@ -220,6 +228,13 @@ class UserService:
         return invite
 
     # helpers
+
+    def _unassign_issues(self, acting: User, user: User, name: str) -> None:
+        """Leave the person's unfinished issues with nobody, each with an event saying so;
+        resolved and closed ones keep who dealt with them."""
+        for issue in self.issues.unfinished_of(user.id):
+            issue.assignee_id = None
+            self.issues.record(issue, acting, IssueEventKind.ASSIGNED, self.clock.now(), old=name)
 
     def _get_or_404(self, user_id: int) -> User:
         user = self.users.get(user_id)

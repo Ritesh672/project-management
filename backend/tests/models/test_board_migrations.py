@@ -1,4 +1,5 @@
-"""The board's migrations, and their merge with the inbox's (M11), with rows there, both ways.
+"""The board's migrations, and their merges with the inbox's (M11) and the issues' (M13), with rows
+there, both ways.
 
 PostgreSQL can roll back a schema change, so each test migrates this session's own schema inside a
 transaction and leaves it as it was.
@@ -9,7 +10,7 @@ from collections.abc import Callable, Iterator
 import pytest
 from alembic import command
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from tests.conftest import alembic_config
@@ -18,6 +19,8 @@ BEFORE_BOARD = "40e164d2dbde"
 REVIEW_STATUS = "b61f0c7a2e94"
 TASK_POSITION = "e4a8d25c9b13"
 TASK_COMMENTS = "a94c3e5d7b12"  # the last of M11's, a branch from the same parent
+INBOX_AND_BOARD = "c5d92e7a1f46"  # those two, merged
+ISSUES = "c5d8a1f37e60"  # M13's, a branch from M11's last
 
 Migrate = Callable[[str, str], None]
 
@@ -213,3 +216,85 @@ def test_both_milestones_go_back_and_forward_together_with_rows_of_each(
     assert connection.scalar(text("SELECT position FROM tasks")) == 1
     for table in ("comments", "user_notifications"):  # the older schema had nowhere for them
         assert connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
+
+
+# the merge with M13's branch
+
+
+def add_issue(connection: Connection, project_id: int, task_id: int) -> int:
+    """An open issue about the task, with an event, a comment and a bell of its own."""
+    row = {"project": project_id, "task": task_id}
+    row["person"] = connection.scalar(text("SELECT min(id) FROM users"))
+    row["issue"] = connection.scalar(
+        text(
+            "INSERT INTO issues (project_id, task_id, title, reporter_id, severity, status)"
+            " VALUES (:project, :task, 'Broken', :person, 'high', 'open') RETURNING id"
+        ),
+        row,
+    )
+    for statement in (
+        "INSERT INTO issue_events (issue_id, actor_id, kind, created_at)"
+        " VALUES (:issue, :person, 'created', now())",
+        "INSERT INTO comments (issue_id, author_id, body, created_at)"
+        " VALUES (:issue, :person, 'On the issue', now())",
+        "INSERT INTO user_notifications (recipient_id, kind, issue_id, text, created_at)"
+        " VALUES (:person, 'issue_raised', :issue, 'Raised', now())",
+    ):
+        connection.execute(text(statement), row)
+    return row["issue"]
+
+
+@pytest.mark.parametrize("first", [ISSUES, INBOX_AND_BOARD], ids=["issues", "board"])
+def test_a_database_that_had_the_issues_or_the_board_first_gets_the_other(
+    connection: Connection, migrate: Migrate, first: str
+) -> None:
+    migrate("downgrade", BEFORE_BOARD)
+    project = add_project(connection, "both")
+    task = add_task(connection, project, "in_progress")
+    migrate("upgrade", first)
+    if first == ISSUES:
+        add_issue(connection, project, task)
+    else:
+        connection.execute(text("UPDATE tasks SET status = 'review'"))
+    add_comment_and_mention(connection, task)
+
+    migrate("upgrade", "head")
+
+    if first == ISSUES:  # its rows are still there, and the task has its place
+        assert connection.scalar(text("SELECT task_id FROM issues")) == task
+        assert connection.scalar(text("SELECT count(*) FROM comments")) == 2
+        assert statuses(connection) == {task: "in_progress"}
+    else:
+        assert statuses(connection) == {task: "review"}
+        add_issue(connection, project, task)
+    assert connection.scalar(text("SELECT position FROM tasks")) == 1
+
+
+def test_all_three_milestones_go_back_and_forward_together_with_rows_of_each(
+    connection: Connection, migrate: Migrate
+) -> None:
+    migrate("downgrade", BEFORE_BOARD)
+    project = add_project(connection, "both")
+    task = add_task(connection, project, "todo")
+    migrate("upgrade", "head")
+    connection.execute(text("UPDATE tasks SET status = 'review'"))
+    add_comment_and_mention(connection, task)
+    add_issue(connection, project, task)
+
+    migrate("downgrade", TASK_COMMENTS)  # undoes only what came after it: the board stays
+    assert "issues" not in inspect(connection).get_table_names()
+    assert statuses(connection) == {task: "review"}
+    assert connection.scalars(text("SELECT body FROM comments")).all() == ["Hello"]
+    assert connection.scalars(text("SELECT text FROM user_notifications")).all() == [
+        "Mentioned you"
+    ]
+
+    migrate("downgrade", BEFORE_BOARD)
+    assert statuses(connection) == {task: "in_progress"}
+
+    migrate("upgrade", "head")
+    assert statuses(connection) == {task: "in_progress"}
+    assert connection.scalar(text("SELECT position FROM tasks")) == 1
+    for table in ("comments", "user_notifications", "issues", "issue_events"):
+        assert connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
+    add_issue(connection, project, task)

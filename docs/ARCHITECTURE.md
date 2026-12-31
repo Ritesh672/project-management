@@ -102,6 +102,15 @@ erDiagram
     USERS |o--o{ USER_NOTIFICATIONS : "caused"
     PROJECTS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
     TASKS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
+    PROJECTS ||--o{ ISSUES : "contains (CASCADE)"
+    TASKS |o--o{ ISSUES : "about (SET NULL)"
+    USERS ||--o{ ISSUES : reports
+    USERS |o--o{ ISSUES : "is assigned (SET NULL)"
+    ISSUES ||--o{ ISSUE_EVENTS : "has (CASCADE)"
+    USERS ||--o{ ISSUE_EVENTS : did
+    ISSUES ||--o{ COMMENTS : "has (CASCADE)"
+    ISSUES |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
+    ISSUES |o--o{ NOTIFICATIONS : "about (SET NULL)"
 
     USERS {
         int id PK
@@ -167,6 +176,7 @@ erDiagram
         string kind
         int recipient_id FK
         int task_id FK "nullable"
+        int issue_id FK "nullable"
         string dedupe_key "unique while queued or sent"
         string status "queued | sent | failed | skipped"
         int attempts
@@ -177,7 +187,8 @@ erDiagram
     }
     COMMENTS {
         int id PK
-        int task_id FK
+        int task_id FK "exactly one of task_id"
+        int issue_id FK "and issue_id is set"
         int author_id FK
         string body "1-2,000 characters, as typed"
         datetime created_at
@@ -185,24 +196,47 @@ erDiagram
     USER_NOTIFICATIONS {
         int id PK
         int recipient_id FK
-        string kind "task_assigned | status_changed | task_blocked | due_soon | overdue | late_untouched | mentioned"
+        string kind "task_assigned | status_changed | task_blocked | due_soon | overdue | late_untouched | mentioned | issue_raised | issue_assigned | issue_status_changed"
         int actor_id FK "nullable: scheduled work has no actor"
         int project_id FK "nullable"
         int task_id FK "nullable"
+        int issue_id FK "nullable"
         string text "the sentence, saved when it happened"
         string dedupe_key UK "nullable; scheduled work only"
         datetime read_at "null = unread"
         datetime created_at
     }
+    ISSUES {
+        int id PK
+        int project_id FK
+        int task_id FK "nullable, a task of the same project"
+        string title
+        text description
+        int reporter_id FK
+        int assignee_id FK "nullable"
+        string severity "critical | high | medium | low"
+        string status "open | in_progress | resolved | closed"
+        datetime resolved_at "set when resolved, kept once closed"
+        datetime closed_at "set iff closed"
+    }
+    ISSUE_EVENTS {
+        int id PK
+        int issue_id FK
+        int actor_id FK
+        string kind "created | edited | linked | severity_changed | assigned | status_changed | reopened | commented"
+        string from_value "nullable, as it read then"
+        string to_value "nullable, as it read then"
+        datetime created_at
+    }
 ```
 
 - Every table has `created_at` and `updated_at` (UTC); an inbox row has `created_at` and
-  `read_at`, and a comment, never edited, only `created_at`.
+  `read_at`, and a comment or an issue's event, never edited, only `created_at`.
 - `NOTIFICATIONS` is the email outbox (see *Email*); `USER_NOTIFICATIONS` is the in-app inbox behind
   the bell (see *In-app notifications*). Deleting a task or project keeps both histories.
 - People are never deleted, only deactivated.
-- Only active employees hold open tasks: deactivating an employee, or making them an admin, unassigns
-  their unfinished tasks (finished ones keep their history).
+- Only active employees hold open tasks and unfinished issues: deactivating an employee, or making
+  them an admin, unassigns their unfinished tasks and issues (finished ones keep their history).
 - Only active admins manage projects: demoting or deactivating an admin who still manages projects is a
   409 that names those projects, until they are handed to another admin.
 - Only `completed` is finished work. `review` (M12) is open work like `todo` and `in_progress`: it isn't
@@ -229,6 +263,11 @@ erDiagram
 | Move a card on the board | any card | own cards only (a colleague's: 403) |
 | Comment on a task, mention members | any task | any task of those projects, while ongoing |
 | Delete a comment | any | own only (a colleague's: 403), while the project is ongoing |
+| See a project's issues and their history, comment on them | any | any issue of those projects (writing while ongoing) |
+| Raise an issue, choosing its severity | yes | in those projects, while ongoing |
+| Assign an issue, or change its severity later | yes | no (403) |
+| Edit an issue's title, description or linked task | any issue | issues they raised, while ongoing |
+| Change an issue's status, reopen it | any issue | issues they raised or have, while ongoing |
 | Manage people | yes | no (403) |
 | Read notifications, mark them read | own only (404) | own only (404) |
 
@@ -254,41 +293,59 @@ without a lock; only a change to the count locks the user row, and re-reads it, 
 once both count. nginx also allows 10 login requests a minute per client IP (burst 5), then answers
 429 in the API's JSON error shape.
 
-**Rules that depend on a person's current state.** Only active employees hold open tasks; only
-active admins manage projects. The check and the change run in different requests, so they are
-serialised with row locks rather than trusted to timing:
-- assigning someone (`TaskService._ensure_assignable`) or naming a manager
+**Rules that depend on a person's current state.** Only active employees hold open tasks and
+unfinished issues; only active admins manage projects. The check and the change run in different
+requests, so they are serialised with row locks rather than trusted to timing:
+- assigning someone (`TaskService._ensure_assignable`, `IssueService._can_hold`) or naming a manager
   (`ProjectService._ensure_manager`) reads that person `FOR SHARE` until commit;
 - changing a person (`UserService.update`) locks first the active admins, in id order, when role or
-  active flag may change, and then the person `FOR UPDATE`. The admins are locked `FOR NO KEY
-  UPDATE`, which still excludes every check above but not a row that merely references an admin: a
-  task change holds its assignee while it writes the manager's notification, so waiting there would
-  deadlock with that assignee's deactivation.
+  active flag may change, then the person, then the tasks and the issues it unassigns, each in id
+  order. All the people are locked `FOR NO KEY UPDATE`, which still excludes every check above but
+  not a row that merely refers to a person: a task change holds its assignee while it writes the
+  manager's notification, so waiting there would deadlock with that assignee's deactivation;
+- a new email address is the exception. It is a unique value, so PostgreSQL makes saving it wait for
+  such rows too. One edit can change the address and deactivate the person, so the person is saved
+  before their tasks and issues are locked, and waits holding none of them.
 
-Every path takes locks in that order (admins, then the person), so two requests wait for each other
-and never deadlock. Tested with two real sessions in `tests/services/test_locking.py`.
+**Lock order.** Every request takes what it needs of this list, in this order, so two requests wait
+for each other instead of deadlocking (the 9:00 job has one rare exception, below):
+1. the project, then its AI plan;
+2. people: the active admins in id order, then the person assigned, reopened to or changed, then
+   those a new row will only refer to;
+3. tasks, in id order;
+4. issues, in id order.
 
-**Lock order**, for a request that needs more than one: the project, its AI plan, the people (admins
-first), then tasks in id order.
-- The project comes first in every change to its tasks. An edit that places no card share-locks it, so
-  such edits run side by side. Whatever adds to or reorders a board column (a new task, a plan's
-  tasks, an edit that sends a status, a move) locks it exclusively, as pause and archive do, so a
-  board changes one card at a time. Locking the column's rows alone wouldn't do: an empty column has
-  none, and two cards moved into it would both be first. It also means a move holds one lock for both
-  its columns, so moves in opposite directions can't deadlock.
-- The task is read again once the project is locked, and the permission checked again, so a request
-  that waited acts on the task as it is now.
-- Whatever writes several tasks locks them all, in id order, before it writes the first: a move (its
-  card and the column it renumbers), resume, reopen and restore, deleting a project, and
-  deactivating someone or making them an admin. The last is why the project's lock isn't enough: it
-  unassigns their tasks in every project without locking one. A move checks its card's person before
-  it locks any card, because people come before tasks.
-- A new inbox or email row counts too: it holds the project, people and task it refers to (lightly,
-  `FOR KEY SHARE`: against being deleted, not against being changed). So a move tells the manager and
-  the assignee before it locks its cards.
-- The 9:00 job writes about many projects' tasks in one transaction, so it first holds what its rows
+What each step means:
+- *Projects.* The project comes first in every change to its tasks and issues. An edit that places no
+  card, and every change to an issue or a comment, share-locks it, so such changes run side by side.
+  Whatever adds to or reorders a board column (a new task, a plan's tasks, an edit that sends a
+  status, a move) locks it exclusively, as pause and archive do, so a board changes one card at a
+  time. Locking the column's rows alone wouldn't do: an empty column has none, and two cards moved
+  into it would both be first. It also means a move holds one lock for both its columns, so moves in
+  opposite directions can't deadlock.
+- *Read again.* The task is read again once the project is locked, and the permission checked again, so
+  a request that waited acts on the task as it is now. An issue is locked itself before its state is
+  read (`IssueRepository.get_for_change`), because its project is only share-locked: of two
+  simultaneous changes the second is judged on what the first did. A change needs to know the
+  assignee, a person, before it may lock the issue: it holds the one it saw, and if the issue has
+  been handed to someone else by the time it is locked, answers 409 "This issue changed a moment
+  ago".
+- *Several tasks at once.* Whatever writes several tasks locks them all, in id order, before it writes
+  the first: a move (its card and the column it renumbers), resume, reopen and restore, deleting a
+  project, and deactivating someone or making them an admin. Deleting a project then locks its
+  issues, and deleting a task the issues about it, which the database would otherwise delete or
+  unlink in whatever order it finds them. The deactivation is why the project's lock isn't
+  enough: it unassigns their tasks, and then their issues, in every project without locking one. A
+  move checks its card's person before it locks any card, because people come before tasks.
+- *Rows that refer to others.* A new inbox or email row counts too: it holds the project, people, task
+  and issue it refers to (lightly, `FOR KEY SHARE`: against being deleted, not against being
+  changed). So a move tells the manager and the assignee before it locks its cards. An issue's events
+  say what was really changed, so they can only be written once it is locked: a change to one first
+  holds, the same way, the people it may name (who does it, the manager, the reporter and the
+  assignee), and the task it is being linked to.
+- *The 9:00 job* writes about many projects' tasks in one transaction, so it first holds what its rows
   will refer to, `FOR KEY SHARE` and in id order: every ongoing project, then, of those projects, the
-  tasks to write about.
+  tasks to write about. It doesn't touch issues.
   - Whatever takes a project exclusively (a project delete, pause, archive, a new task, a move) and the
     delete of one of those tasks wait until the job commits: about half a second with 200 tasks to
     write about, two to three with 1,000 (on a development laptop). Edits that place no card don't.
@@ -296,17 +353,19 @@ first), then tasks in id order.
   - Nothing else locks two projects, and whoever locks several tasks holds their project first or, as
     a deactivation does, only changes them, which `FOR KEY SHARE` lets through. That is also why the
     job may hold tasks before the people its rows refer to: nobody who holds a person waits for it.
-- One rare deadlock is left. After the bells, the job marks unsent reminders from earlier days as out
-  of date. Suppose such a reminder's task is no longer due and someone deletes it, while its assignee
-  is being deactivated and the job still has an email to queue for that person, whose bell rang on an
-  earlier run. Then PostgreSQL cancels one of the three: most likely the delete, which works on
-  retry; at worst the job, which loses that day's run. (Were the task still due, or the bell new, the
-  job would already hold the task or the person, and the other two would simply wait.)
-- The locks on tasks are `FOR NO KEY UPDATE`, so a bell or an email being written about a card
-  doesn't wait for the change, or the change for it. Deleting a project takes `FOR UPDATE`, what a
-  `DELETE` itself needs.
+  - One rare deadlock is left. After the bells, the job marks unsent reminders from earlier days as out
+    of date. Suppose such a reminder's task is no longer due and someone deletes it, while its assignee
+    is being deactivated and the job still has an email to queue for that person, whose bell rang on an
+    earlier run. Then PostgreSQL cancels one of the three: most likely the delete, which works on
+    retry; at worst the job, which loses that day's run. (Were the task still due, or the bell new, the
+    job would already hold the task or the person, and the other two would simply wait.)
+- *How strong.* The locks on tasks and issues are `FOR NO KEY UPDATE`, so a bell, an email or a comment
+  being written about one doesn't wait for the change, or the change for it. What is deleted is locked
+  `FOR UPDATE`, as a `DELETE` itself does: a task, or a project's tasks and issues. The issues that a
+  deleted task only leaves behind are changed, so theirs is `FOR NO KEY UPDATE`.
 
-Tested in `tests/services/test_board_locking.py`.
+Tested with two real sessions in `tests/services/test_locking.py`, `test_board_locking.py` and
+`test_issue_locking.py`.
 
 **Demo data.** `seed-demo` (the three demo people) and `seed-sample` (three projects with a few weeks
 of history) are for development, tests and demos. On a production server they refuse, unless run
@@ -355,7 +414,15 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `DELETE /api/tasks/{id}` | admin | delete a task (409 when archived) | 403, 404, 409 |
 | `GET /api/tasks/{id}/comments` | signed in | a task's comments, newest first | 401, 404, 422 |
 | `POST /api/tasks/{id}/comments` | signed in | comment on a task; `@Full Name` notifies that member | 401, 404, 409, 422 |
-| `DELETE /api/comments/{id}` | signed in | delete your own comment (admins any) | 401, 403, 404, 409 |
+| `GET /api/projects/{id}/issues` | signed in | a project's issues, newest first (issue query) | 401, 404, 422 |
+| `POST /api/projects/{id}/issues` | signed in | raise an issue (`assignee_id`: admins only) | 401, 403, 404, 409, 422 |
+| `GET /api/issues/{id}` | signed in | one issue | 401, 404 |
+| `PATCH /api/issues/{id}` | signed in | admin: any field; reporter: title, description, task | 401, 403, 404, 409, 422 |
+| `POST /api/issues/{id}/status` | signed in | move it to one of its `next_statuses` (reporter, assignee, admins) | 401, 403, 404, 409, 422 |
+| `GET /api/issues/{id}/activity` | signed in | its history, newest first | 401, 404, 422 |
+| `GET /api/issues/{id}/comments` | signed in | an issue's comments, newest first | 401, 404, 422 |
+| `POST /api/issues/{id}/comments` | signed in | comment on an issue; `@Full Name` notifies that member | 401, 404, 409, 422 |
+| `DELETE /api/comments/{id}` | signed in | delete your own comment, on a task or an issue (admins any) | 401, 403, 404, 409 |
 | `GET /api/projects/{id}/members` | signed in | who a comment can mention: ids and names, by name | 401, 404 |
 | `GET /api/me/summary` | signed in | My work: your tasks grouped by when they're due, and the counts for the attention strip | 401 |
 | `GET /api/notifications` | signed in | your in-app notifications, newest first; `?unread=true` for unread ones | 401, 422 |
@@ -383,6 +450,9 @@ app's default) has one fixed order, so `order` is refused with it: open tasks of
 then open tasks of paused or completed ones, then completed tasks; within each, soonest due (overdue
 first, undated last), then highest priority. `position` is the board's order, fixed too: Todo, In
 progress, Review, Completed, each from top to bottom (it means something within one project).
+
+Issue query: `status` and `severity` (each repeatable), `assignee_id` or `unassigned=true`, `limit`
+(1–100), `offset`; always newest first.
 
 Each task carries `is_overdue` and `due_in_days`, both worked out from the team's today on the
 server, so no client guesses the date in its own time zone.
@@ -757,10 +827,13 @@ through the real checks and allocator, no model call), for the demo and the brow
 
 ## Comments (M11)
 
-Whoever may open a task may read its comments and add one (`app/services/comments.py`). Comments are
+Whoever may open a task, or an issue (M13), may read its comments and add one
+(`app/services/comments.py`): one service, one table and one set of rules for both. Comments are
 plain text, never edited; you delete your own, admins any. When a project is paused or completed they
 are read-only for employees, and when it is archived for everyone, deleting included (409). Someone
 who leaves keeps their comments; deleting a task deletes its comments. Their text is never logged.
+A comment on an issue also adds a `commented` event to its history, which says who and when but not
+what, and stays if the comment is deleted. A closed issue can still be discussed.
 
 **Mentions** are matched once, on the server, when the comment is added (`app/services/mentions.py`):
 - `@` and a member's full name, ignoring case and extra spaces. A first name alone isn't a mention;
@@ -771,8 +844,57 @@ who leaves keeps their comments; deleting a task deletes its comments. Their tex
 - Members who share a name are all told, since the text can't tell them apart.
 - Each person hears once per comment, never the author, and anyone who isn't a member is plain text.
 
-A mention rings the bell in the same transaction and never emails. The notification doesn't quote the
+A mention rings the bell in the same transaction, linked to the task or the issue, and never emails. The notification doesn't quote the
 comment, so deleting a comment removes what it said.
+
+## Issues (M13)
+
+A problem in a project that needs following up, raised by whoever hit it. `IssueService`
+(`app/services/issues.py`) holds every rule.
+
+**Status.** One table, `NEXT_STATUSES`; any other move, the status it already has included, is a 409:
+
+| From | Allowed next |
+|---|---|
+| open | in_progress, resolved, closed |
+| in_progress | open, resolved, closed |
+| resolved | closed, open (reopen) |
+| closed | open (reopen) |
+
+`resolved_at` is set on resolving and kept when a resolved issue is closed; an issue closed without
+being resolved has none. `closed_at` is set exactly while closed. Back to open clears both. Two
+CHECKs enforce it.
+
+**History.** Every change writes one `issue_events` row per thing changed, in the same transaction
+and under the issue's lock, so the row says what was really replaced. Raising is one `created` event
+whatever it sets; an edit of several fields is one event each (title and description together are one
+`edited`, without the old text); saving the same value writes nothing. Values are saved as they read
+then (a status or severity, a person's name, a task's title), so the history survives renames and
+deletions.
+
+**Who may do what** (the table under *Access*). The whole project sees every issue, whoever has it.
+Whoever raises an issue says how severe it is; after that only admins change the severity, and only
+admins assign, when raising too (an employee who sends an `assignee_id` gets a 403). The reporter may
+also reword it and change its linked task: they know what they meant. The assignee can move it but
+not rewrite it. As everywhere, an outsider gets 404, a member who may not do something 403, and a
+project on hold 409 (paused and completed for employees, archived for everyone).
+
+**Who may hold one.** The assignee is an active employee, as for a task, and a member of the project,
+because nobody else could open the issue (422 otherwise; only a new assignee is checked). Someone who
+is deactivated or made an admin gives back their open and in-progress issues, each with an `assigned`
+event, and notifies nobody, as with tasks; resolved and closed ones keep who dealt with them. If such
+an issue is reopened, it goes to nobody unless that person could still be given it.
+
+**Losing access.** Membership comes only from tasks, so someone whose last task in the project is
+deleted or reassigned can no longer open its issues, their own included. An unfinished issue stays
+with them until an admin gives it to someone else, and they are told nothing more about it: a
+notification must not lead to "not found".
+
+**Deletions.** An issue outlives the task it is linked to: the problem may still be there, so only the
+link is cleared. Its history still names the task if the link was made in an edit (the `linked`
+event), but not if the issue was raised about it: `created` says only that it was raised. Deleting the
+project deletes its issues, their history and their comments. Issues themselves are closed, never
+deleted.
 
 ## In-app notifications (M11)
 
@@ -786,28 +908,32 @@ rows in the same transaction as the change, so a refused or rolled-back change t
 | AI plan applied | each assignee once, with how many tasks they got | no |
 | Mentioned in a comment | the members named | no |
 | Task flagged as blocked | the project's manager | High priority |
+| Issue raised | the project's manager, and the assignee if it has one | Critical severity |
+| Issue assigned or reassigned | the new assignee | Critical severity |
+| Issue made Critical later | the project's manager and the assignee: email only, no second bell | Critical severity |
+| Issue status changed | the reporter and the assignee, if they can still open it | no |
 | Due soon (today to the second working day after) | the assignee | High priority |
 | Overdue | the assignee | High priority |
 | Late and untouched for two working days | the project's manager | any priority |
 
 What is *crucial*, and so emails too, is a fixed rule in one function (`is_crucial` in
-`app/services/notifications.py`): a High priority task. A late task nobody is moving is crucial
-whatever its priority. The bell works with email off.
+`app/services/notifications.py`): a High priority task or a Critical issue. A late task nobody is
+moving is crucial whatever its priority. The bell works with email off.
 
 - Nobody is told of their own action, and inactive people are told nothing: one method (`_ring`)
   applies both rules to every event. If one edit reassigns a task and moves it, the new assignee
   hears only that it is theirs.
-- Assignments, status changes and mentions are told whatever state the project is in: a person did something,
-  so the people concerned hear of it. Blocked flags and the 9:00 events are only told in ongoing
+- Assignments, status changes, mentions and everything about issues are told whatever state the
+  project is in: a person did something, so the people concerned hear of it. Blocked flags and the 9:00 events are only told in ongoing
   projects.
-- The last three rows of the table are written by the 9:00 job, which runs with email on or off (how it
-  avoids a clash with a project delete: *Lock order*). `dedupe_key`
+- The due soon, overdue and late rows of the table are written by the 9:00 job, which runs with email on
+  or off (how it avoids a clash with a project delete: *Lock order*). `dedupe_key`
   (`<kind>:task:<id>:<due date>:<person id>`, unique) rings each once per task, person and due date:
   a second run adds nothing, and moving the date or handing the task (or the project) to someone else
   rings again. The emails' one-a-day rule doesn't hold bells back.
 - `text` is saved whole when the event happens (it fits the longest names and titles) and the API
-  returns it with the actor and the project and task ids for a link, never anything read from the
-  project or task as it is now. Opening the link checks access as always, so an archived project, or
+  returns it with the actor and the project, task and issue ids for a link, never anything read from
+  the project, task or issue as it is now. Opening the link checks access as always, so an archived project, or
   one they are no longer a member of, is a 404 to an employee and the row has told them nothing new.
 - Every query names the signed-in person as the recipient; someone else's id is a 404.
 - The app asks for the unread count every 30 seconds (the index on recipient, read state and date
@@ -816,10 +942,10 @@ whatever its priority. The bell works with email off.
 ## Email (M6)
 
 Email is for what can't wait (principle 3); the rest only rings the bell (since M11, *In-app
-notifications* above). Four kinds: an **invite** (set your password), the **daily follow-up** (to an
+notifications* above). Five kinds: an **invite** (set your password), the **daily follow-up** (to an
 assignee: your High priority tasks due soon or overdue; to a manager: late tasks nobody is moving,
-at any priority), a **blocked alert** (a High priority task in your project is stuck) and the
-**Monday report** (how your projects stand). Nothing is emailed for assignments, status changes, or a forgotten
+at any priority), a **blocked alert** (a High priority task in your project is stuck), an **issue
+alert** (a Critical issue was raised in your project or given to you) and the **Monday report** (how your projects stand). Nothing is emailed for assignments, status changes, or a forgotten
 password (Reset link stays a link the admin copies).
 
 **Off until configured.** `SMTP_HOST` empty (the default, also in `docker-compose.yml`) means email
@@ -839,7 +965,7 @@ once and says whether it went, or prints the server's reply when it didn't.
 inserts a row in the same transaction as the change that causes it (the API) or as the job's
 decisions (the worker), and the worker sends it. So a request never waits on the mail server, a
 rolled-back change queues nothing, and a crash loses nothing.
-- A row is one thing to tell one person: `kind`, `recipient_id`, `task_id` (or none), and a
+- A row is one thing to tell one person: `kind`, `recipient_id`, `task_id` or `issue_id` (or neither), and a
   `dedupe_key` that is unique among rows `queued` or `sent` (a partial unique index; the insert's
   `ON CONFLICT ... WHERE status IN ('queued', 'sent') DO NOTHING` uses the same predicate), so the
   start-up catch-up and the 9:00 trigger, or any second run, queue an event once. A row that ended
@@ -853,6 +979,7 @@ rolled-back change queues nothing, and a crash loses nothing.
 | `reminder` | `reminder:task:<id>:<due date>:<assignee id>` when due soon, `overdue:task:…` (the same ids) once late | the 9:00 job |
 | `escalation` | `escalation:task:<id>:<due date>:<manager id>` | the 9:00 job |
 | `blocked_alert` | `blocked:task:<id>:<random>` | the API, when a High priority task becomes blocked, or a blocked task becomes High priority |
+| `issue_alert` | `issue:issue:<id>:<random>` | the API, when a Critical issue is raised or assigned, or an issue becomes Critical |
 | `weekly_report` | `weekly:user:<id>:<ISO year-week>` | the 9:00 job on Mondays |
 
 - Status: `queued`, then `sent`, `failed` (gave up) or `skipped` (nothing left to say when its turn
@@ -873,13 +1000,14 @@ rolled-back change queues nothing, and a crash loses nothing.
      still hold, or the row is `skipped` with the reason. Reminder: open, still assigned to the
      recipient, still High priority, due by the end of the window or late (it is worded as it stands
      now); escalation: open, still late and still unmoved, recipient still
-     the manager; blocked alert: still blocked and High priority, recipient still the manager; report: recipient still
+     the manager; blocked alert: still blocked and High priority, recipient still the manager; issue alert: open or in
+     progress, still Critical, recipient still the manager or the assignee and able to open it; report: recipient still
      an active admin with a project to report; and for all, the recipient active and the project
      ongoing (not paused, completed or archived). A reminder or escalation not sent on the team date it was queued
      is stale and skipped; an invite, alert or report not sent within 24 hours of being queued is
      `failed` ("not sent within a day: check the mail settings").
   3. *Send*, one email per recipient and kind (a person's reminders together, a manager's
-     escalations together, alerts claimed in the same pass together; invites and reports one
+     escalations together, alerts of one kind claimed in the same pass together; invites and reports one
      each), over one SMTP connection, each email's outcome recorded in its own transaction. A
      template that fails to render marks only its rows `failed` and the pass goes on; every value
      put in a header has line breaks and tabs collapsed.
@@ -964,6 +1092,13 @@ still blocked sends nothing new, and a task unblocked before its turn is skipped
 already blocked and then raised to High priority emails the manager too, with no second bell, unless
 the manager raised it. A new alert replaces one for the same task that hasn't gone out (`skipped`), so
 an email never lists a task twice.
+
+**Issue alerts.** Raising a Critical issue emails the project manager and the assignee, assigning one
+emails the new assignee, and changing the severity to Critical emails both, as raising a blocked task
+to High does; never the person who did it, only while the issue is open or in progress and the
+project ongoing, and once per change. A newer alert to the same person about the same issue replaces
+one that hasn't gone out. The email names the issue, its project, who raised it and who has it, not
+its description, and links to `/issues/<id>`. Reopening is a status change, so it never emails.
 
 **The Monday report** (the 9:00 job on Mondays, after the follow-up), to each active admin who
 manages a project that is neither completed nor archived. For each such project: health, progress against time

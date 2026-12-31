@@ -1,4 +1,15 @@
-import { AlertCircle, ArrowRightLeft, AtSign, Ban, Clock, Hourglass, UserPlus, type LucideIcon } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRightLeft,
+  AtSign,
+  Ban,
+  Bell,
+  CircleDot,
+  Clock,
+  Hourglass,
+  UserPlus,
+  type LucideIcon,
+} from "lucide-react";
 import type { MouseEvent } from "react";
 import { Link } from "react-router-dom";
 
@@ -13,10 +24,14 @@ const ICON: Record<NotificationKind, LucideIcon> = {
   overdue: AlertCircle,
   late_untouched: Hourglass,
   mentioned: AtSign,
+  issue_raised: CircleDot,
+  issue_assigned: UserPlus,
+  issue_status_changed: ArrowRightLeft,
 };
 
-/** Its task (opened by the project's page), else its project; nothing once both are deleted. */
-function linkOf({ project_id, task_id }: Notification): string | null {
+/** Its issue, its task (opened by the project's page), else its project; nothing once they are deleted. */
+function linkOf({ project_id, task_id, issue_id }: Notification): string | null {
+  if (issue_id !== null) return `/issues/${issue_id}`;
   if (project_id === null) return null;
   return task_id === null ? `/projects/${project_id}` : `/projects/${project_id}?task=${task_id}`;
 }
@@ -38,7 +53,7 @@ export function NotificationList({
   return (
     <ul className="notice-list">
       {items.map((item) => {
-        const Icon = ICON[item.kind];
+        const Icon = ICON[item.kind] ?? Bell; // a kind newer than this page still shows
         const link = linkOf(item);
         const unread = item.read_at === null;
         const words = (

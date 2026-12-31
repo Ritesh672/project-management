@@ -4,6 +4,7 @@ import { HomeRedirect, RequireAdmin, RequireAuth } from "./auth/guards";
 import { Layout } from "./components/Layout";
 import { AllTasksPage } from "./pages/AllTasksPage";
 import { HomePage } from "./pages/HomePage";
+import { IssuePage } from "./pages/IssuePage";
 import { LoginPage } from "./pages/LoginPage";
 import { MyWorkPage } from "./pages/MyWorkPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
@@ -45,6 +46,7 @@ export default function App() {
         />
         <Route path="my-work" element={<MyWorkPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="issues/:issueId" element={<IssuePage />} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:projectId" element={<ProjectPage />} />
         <Route

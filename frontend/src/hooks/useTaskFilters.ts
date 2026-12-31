@@ -32,7 +32,7 @@ export function isFiltered(filters: TaskFilters): boolean {
 export type TaskFilterChange = Partial<TaskFilters> | ((now: TaskFilters) => Partial<TaskFilters>);
 
 /** Tasks (the table) is the default and stays out of the URL, so filter links keep working. */
-export type ProjectView = "overview" | "table" | "board";
+export type ProjectView = "overview" | "table" | "board" | "issues";
 
 /** The address bar now, not at the last render: a second quick click can come before the page has
  *  caught up with the first, and would undo it. */
@@ -90,13 +90,15 @@ export function useTaskFilters(): [TaskFilters, (change: TaskFilterChange, view?
   return [read(params), update];
 }
 
-/** Overview, table or board, in the URL (`?view=board`) next to the filters the last two share. */
+/** Overview, table, board or issues, in the URL (`?view=board`) next to the filters of the task views.
+ *  Issues have filters of their own (useIssueFilters), so going there or back starts without any. */
 export function useProjectView(): [ProjectView, (view: ProjectView) => void] {
   const [params, setParams] = useSearchParams();
   const raw = params.get("view");
-  const view: ProjectView = raw === "board" || raw === "overview" ? raw : "table";
+  const view: ProjectView = raw === "board" || raw === "overview" || raw === "issues" ? raw : "table";
   const setView = (next: ProjectView) => {
-    const out = paramsNow();
+    const now = paramsNow();
+    const out = next === "issues" || now.get("view") === "issues" ? new URLSearchParams() : now;
     out.delete("page"); // the board has no pages, and the table starts again at the top
     if (next === "table") out.delete("view");
     else out.set("view", next);

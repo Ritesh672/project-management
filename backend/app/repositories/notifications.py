@@ -37,6 +37,7 @@ class NotificationRepository(Repository[Notification]):
         dedupe_key: str,
         now: datetime,
         task_id: int | None = None,
+        issue_id: int | None = None,
     ) -> bool:
         """Queue one email unless the same event is already queued or sent; True if queued.
 
@@ -49,6 +50,7 @@ class NotificationRepository(Repository[Notification]):
                 kind=kind,
                 recipient_id=recipient_id,
                 task_id=task_id,
+                issue_id=issue_id,
                 dedupe_key=dedupe_key,
                 status=QUEUED,
                 attempts=0,
@@ -76,6 +78,14 @@ class NotificationRepository(Repository[Notification]):
                 Notification.kind == NotificationKind.BLOCKED_ALERT,
                 Notification.task_id == task_id,
             ),
+            NotificationStatus.SKIPPED,
+            error=reason,
+        )
+
+    def skip_queued_issue_alert(self, issue_id: int, user_id: int, reason: str) -> int:
+        """Stop a person's alert about one issue that hasn't gone out yet (a newer replaces it)."""
+        return self._finish(
+            (Notification.recipient_id == user_id, Notification.issue_id == issue_id),
             NotificationStatus.SKIPPED,
             error=reason,
         )

@@ -58,7 +58,7 @@ export function TaskDetails({
       archived={archived}
       onClose={onClose}
     >
-      {(close) =>
+      {(close, raiseIssue) =>
         flagging ? (
           <BlockForm task={task} onDone={backToDetails} onCancel={() => backToDetails()} />
         ) : (
@@ -116,20 +116,23 @@ export function TaskDetails({
               </p>
             )}
             <div className="form-actions">
-              {canFlag && (
-                // One button whose words change, so focus stays on it when the flag is cleared.
-                <button
-                  ref={flagButton}
-                  className="button push-left"
-                  onClick={() =>
-                    task.blocked_reason
-                      ? setBlocked.mutate({ id: task.id, reason: null }, { onSuccess: setTask })
-                      : setFlagging(true)
-                  }
-                >
-                  {task.blocked_reason ? "Unblock" : "Flag blocked"}
-                </button>
-              )}
+              <div className="actions-start">
+                {canFlag && (
+                  // One button whose words change, so focus stays on it when the flag is cleared.
+                  <button
+                    ref={flagButton}
+                    className="button"
+                    onClick={() =>
+                      task.blocked_reason
+                        ? setBlocked.mutate({ id: task.id, reason: null }, { onSuccess: setTask })
+                        : setFlagging(true)
+                    }
+                  >
+                    {task.blocked_reason ? "Unblock" : "Flag blocked"}
+                  </button>
+                )}
+                {raiseIssue}
+              </div>
               <button className="button" onClick={close}>
                 Close
               </button>

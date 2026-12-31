@@ -27,7 +27,8 @@ that failed validation (422); `request_id` matches the `X-Request-ID` header and
 - [people](#people): 5 endpoints
 - [projects](#projects): 13 endpoints
 - [tasks](#tasks): 7 endpoints
-- [comments](#comments): 3 endpoints
+- [issues](#issues): 6 endpoints
+- [comments](#comments): 5 endpoints
 - [me](#me): 1 endpoint
 - [notifications](#notifications): 4 endpoints
 - [dashboard](#dashboard): 1 endpoint
@@ -199,7 +200,7 @@ Responses:
 
 **Edit, change role or deactivate** · **Access:** admin
 
-Partial update. Deactivating someone unassigns their unfinished tasks.
+Partial update. Deactivating someone unassigns their unfinished tasks and issues.
 
 Path parameters:
 
@@ -783,6 +784,184 @@ Responses:
 | 409 | `after_id` is no longer in that column; or the project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
+## issues
+
+### `GET /api/projects/{project_id}/issues`
+
+**A project's issues** · **Access:** signed in
+
+Newest first. Members see every issue of the project, not only their own.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `status` | list of [IssueStatus](#issuestatus) | no | Repeat for several |
+| `severity` | list of [IssueSeverity](#issueseverity) | no | Repeat for several |
+| `assignee_id` | integer or null | no |  |
+| `unassigned` | boolean | no | default `false` |
+| `limit` | integer | no | 1–100; default `50` |
+| `offset` | integer | no | at least 0; default `0` |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_IssueRead_](#page_issueread_) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/projects/{project_id}/issues`
+
+**Raise an issue** · **Access:** signed in
+
+It starts open. The linked task, if any, must be in the same project; the assignee an active employee with a task in it.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Body (application/json, [IssueCreate](#issuecreate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string | yes | 1–200 characters |
+| `description` | string or null | no | at most 5000 characters |
+| `severity` | [IssueSeverity](#issueseverity) | no | default `"medium"` |
+| `task_id` | integer or null | no |  |
+| `assignee_id` | integer or null | no |  |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 201 | Successful Response | [IssueRead](#issueread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | An assignee sent by an employee | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/issues/{issue_id}`
+
+**One issue** · **Access:** signed in
+
+Admins see any issue; employees those of projects they are a member of.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `issue_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [IssueRead](#issueread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such issue, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `PATCH /api/issues/{issue_id}`
+
+**Edit an issue** · **Access:** signed in
+
+Partial update; only admins change the severity or the assignee.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `issue_id` | integer | yes | Record id |
+
+Body (application/json, [IssueUpdate](#issueupdate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string or null | no | 1–200 characters |
+| `description` | string or null | no | at most 5000 characters |
+| `severity` | [IssueSeverity](#issueseverity) or null | no |  |
+| `task_id` | integer or null | no |  |
+| `assignee_id` | integer or null | no |  |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [IssueRead](#issueread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Employees: only the title, description and task of an issue they raised | [ErrorResponse](#errorresponse) |
+| 404 | No such issue, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/issues/{issue_id}/status`
+
+**Move an issue to another status** · **Access:** signed in
+
+Only to one of its `next_statuses`. A resolved or closed issue moved to open is reopened.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `issue_id` | integer | yes | Record id |
+
+Body (application/json, [IssueStatusChange](#issuestatuschange)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `status` | [IssueStatus](#issuestatus) | yes |  |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [IssueRead](#issueread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Employees: only the reporter and the assignee | [ErrorResponse](#errorresponse) |
+| 404 | No such issue, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 409 | Not one of its `next_statuses`. The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/issues/{issue_id}/activity`
+
+**An issue's history** · **Access:** signed in
+
+One row per change, newest first.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `issue_id` | integer | yes | Record id |
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `limit` | integer | no | 1–100; default `50`; Page size, 1–100 |
+| `offset` | integer | no | at least 0; default `0`; How many items to skip |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_IssueEventRead_](#page_issueeventread_) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such issue, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
 ## comments
 
 ### `GET /api/tasks/{task_id}/comments`
@@ -841,11 +1020,67 @@ Responses:
 | 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
+### `GET /api/issues/{issue_id}/comments`
+
+**An issue's comments** · **Access:** signed in
+
+Newest first.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `issue_id` | integer | yes | Record id |
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `limit` | integer | no | 1–100; default `50`; Page size, 1–100 |
+| `offset` | integer | no | at least 0; default `0`; How many items to skip |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_CommentRead_](#page_commentread_) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such issue, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/issues/{issue_id}/comments`
+
+**Comment on an issue** · **Access:** signed in
+
+As on a task; the issue's activity also says that someone commented.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `issue_id` | integer | yes | Record id |
+
+Body (application/json, [CommentCreate](#commentcreate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `body` | string | yes | 1–2000 characters; Plain text; `@Full Name` mentions a project member |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 201 | Successful Response | [CommentRead](#commentread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such issue, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
 ### `DELETE /api/comments/{comment_id}`
 
 **Delete a comment** · **Access:** signed in
 
-Your own; admins may delete any.
+Your own, on a task or an issue; admins may delete any.
 
 Path parameters:
 
@@ -1180,7 +1415,7 @@ One day: the hours of work on the project so far, and the hours done.
 
 ### CommentCreate
 
-A new comment on a task.
+A new comment on a task or an issue.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -1330,6 +1565,90 @@ How to get the person their set-password link.
 |---|---|---|---|
 | `send` | one of `email`, `link` or null | no | email (only for someone without a password, with email on) or a link to copy; left out: email when it can, else a link |
 
+### IssueCreate
+
+A new issue in a project. Only admins may send `assignee_id`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string | yes | 1–200 characters |
+| `description` | string or null | no | at most 5000 characters |
+| `severity` | [IssueSeverity](#issueseverity) | no | default `"medium"` |
+| `task_id` | integer or null | no |  |
+| `assignee_id` | integer or null | no |  |
+
+### IssueEventKind
+
+What can happen to an issue; one row of its history each.
+
+One of: `created`, `edited`, `linked`, `severity_changed`, `assigned`, `status_changed`, `reopened`, `commented`.
+
+### IssueEventRead
+
+One line of an issue's history. The values are as they read then: a status or severity, a person's name, or a task's title; null for none, and for kinds that have no value.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `kind` | [IssueEventKind](#issueeventkind) | yes |  |
+| `actor` | [PersonRef](#personref) | yes |  |
+| `from_value` | string or null | yes |  |
+| `to_value` | string or null | yes |  |
+| `created_at` | date-time | yes |  |
+
+### IssueRead
+
+An issue as the API shows it.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `project` | [ProjectRef](#projectref) | yes |  |
+| `task` | [TaskRef](#taskref) or null | yes | The task it is about, if any |
+| `title` | string | yes |  |
+| `description` | string or null | yes |  |
+| `reporter` | [PersonRef](#personref) | yes |  |
+| `assignee` | [PersonRef](#personref) or null | yes |  |
+| `severity` | [IssueSeverity](#issueseverity) | yes |  |
+| `status` | [IssueStatus](#issuestatus) | yes |  |
+| `next_statuses` | list of [IssueStatus](#issuestatus) | yes | Where it can move from here, for whoever may move it |
+| `resolved_at` | date-time or null | yes | Kept once closed; cleared by reopening |
+| `closed_at` | date-time or null | yes |  |
+| `created_at` | date-time | yes |  |
+| `updated_at` | date-time | yes |  |
+
+### IssueSeverity
+
+How bad an issue is, worst first.
+
+One of: `critical`, `high`, `medium`, `low`.
+
+### IssueStatus
+
+Where an issue stands. Which move is allowed from which: `app/services/issues.py`.
+
+One of: `open`, `in_progress`, `resolved`, `closed`.
+
+### IssueStatusChange
+
+Where to move an issue; only the statuses in its `next_statuses` are allowed.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `status` | [IssueStatus](#issuestatus) | yes |  |
+
+### IssueUpdate
+
+Partial update. Admins may send any field; the reporter `title`, `description` and `task_id`. The status changes through its own endpoint. Sending `task_id: null` removes the link, `assignee_id: null` leaves the issue with nobody.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string or null | no | 1–200 characters |
+| `description` | string or null | no | at most 5000 characters |
+| `severity` | [IssueSeverity](#issueseverity) or null | no |  |
+| `task_id` | integer or null | no |  |
+| `assignee_id` | integer or null | no |  |
+
 ### LoginRequest
 
 Email and password. Any password length is accepted here: the check is the hash.
@@ -1375,7 +1694,7 @@ What needs the signed-in person, across every project they work on.
 
 ### NotificationRead
 
-One thing you were told. The text was saved when it happened; the ids are for linking, and opening one checks access as usual. Nothing about the project or task as it is now is here, because you may no longer be able to see it.
+One thing you were told. The text was saved when it happened; the ids are for linking, and opening one checks access as usual. Nothing about the project, task or issue as it is now is here, because you may no longer be able to see it.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -1385,6 +1704,7 @@ One thing you were told. The text was saved when it happened; the ids are for li
 | `actor` | [PersonRef](#personref) or null | yes |  |
 | `project_id` | integer or null | yes |  |
 | `task_id` | integer or null | yes |  |
+| `issue_id` | integer or null | yes |  |
 | `read_at` | date-time or null | yes |  |
 | `created_at` | date-time | yes |  |
 
@@ -1407,6 +1727,24 @@ Someone with tasks on the project.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `items` | list of [CommentRead](#commentread) | yes |  |
+| `total` | integer | yes |  |
+| `limit` | integer | yes |  |
+| `offset` | integer | yes |  |
+
+### Page_IssueEventRead_
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | list of [IssueEventRead](#issueeventread) | yes |  |
+| `total` | integer | yes |  |
+| `limit` | integer | yes |  |
+| `offset` | integer | yes |  |
+
+### Page_IssueRead_
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | list of [IssueRead](#issueread) | yes |  |
 | `total` | integer | yes |  |
 | `limit` | integer | yes |  |
 | `offset` | integer | yes |  |
@@ -1775,6 +2113,15 @@ A task as the API shows it; `is_overdue` uses the team's "today".
 | `created_at` | date-time | yes |  |
 | `updated_at` | date-time | yes |  |
 
+### TaskRef
+
+Just enough of a task to show and link it.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `title` | string | yes |  |
+
 ### TaskSort
 
 What a task list can be sorted by.
@@ -1846,7 +2193,7 @@ A new person; they set their own password from the invite link.
 
 Every kind of in-app notification: what the bell can say (not emails).
 
-One of: `task_assigned`, `status_changed`, `task_blocked`, `due_soon`, `overdue`, `late_untouched`, `mentioned`.
+One of: `task_assigned`, `status_changed`, `task_blocked`, `due_soon`, `overdue`, `late_untouched`, `mentioned`, `issue_raised`, `issue_assigned`, `issue_status_changed`.
 
 ### UserRead
 

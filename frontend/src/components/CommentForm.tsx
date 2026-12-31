@@ -3,19 +3,13 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 
 import { useMe } from "../api/auth";
 import { ApiError } from "../api/client";
-import { COMMENT_CHARS, useAddComment } from "../api/comments";
+import { COMMENT_CHARS, useAddComment, type CommentSubject } from "../api/comments";
 import { useProjectMembers } from "../api/projects";
-import type { Task } from "../api/types";
-import { ErrorBanner } from "./Feedback";
+import { ErrorBanner, unavailable } from "./Feedback";
 import { completeMention, matchPeople, mentionAt, startMention } from "./mentions";
 import { Avatar } from "./ui/Avatar";
 
 const COUNT_FROM = COMMENT_CHARS - 200; // the count shows only when the limit is near
-
-/** A 404 on a task's comments in plain words: it was deleted, or left this person's reach. */
-export function taskGone(error: Error | null): Error | null {
-  return error instanceof ApiError && error.status === 404 ? new Error("This task isn't available any more.") : error;
-}
 
 /**
  * The comment box. Typing `@` (or Mention) lists the project's people under it: focus stays in the
@@ -23,17 +17,19 @@ export function taskGone(error: Error | null): Error | null {
  * not the dialog. `onDraft` hears what is typed and not added yet.
  */
 export function CommentForm({
-  task,
+  about,
+  projectId,
   onDraft,
   onAdded,
 }: {
-  task: Task;
-  onDraft: (text: string) => void;
+  about: CommentSubject;
+  projectId: number;
+  onDraft?: (text: string) => void;
   onAdded: () => void;
 }) {
   const { data: me } = useMe();
-  const add = useAddComment(task.id);
-  const members = useProjectMembers(task.project.id);
+  const add = useAddComment(about);
+  const members = useProjectMembers(projectId);
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -81,7 +77,7 @@ export function CommentForm({
 
   const write = (next: string) => {
     setText(next);
-    onDraft(next);
+    onDraft?.(next);
     setProblem(null); // a message about the last try goes as soon as they type
     if (add.isError) add.reset(); // never while saving: that would drop onSuccess
   };
@@ -134,7 +130,7 @@ export function CommentForm({
 
   return (
     <form className="form comment-form" onSubmit={submit} noValidate>
-      <ErrorBanner error={taskGone(add.error)} inlineFields={["body"]} />
+      <ErrorBanner error={unavailable(add.error, about.kind)} inlineFields={["body"]} />
       <div className="comment-field">
         <label htmlFor={`${id}-box`}>Add a comment</label>
         <textarea

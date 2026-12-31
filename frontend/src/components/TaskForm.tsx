@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { ApiError } from "../api/client";
 import { useDeleteTask, useSaveTask, useSetBlocked } from "../api/tasks";
@@ -21,7 +21,9 @@ export function TaskForm({ projectId, task, onClose }: { projectId: number; task
     );
   return (
     <TaskDialog title="Edit task" task={task} onClose={onClose}>
-      {(close) => <TaskFields projectId={projectId} task={task} onClose={close} onDeleted={onClose} />}
+      {(close, raiseIssue) => (
+        <TaskFields projectId={projectId} task={task} raiseIssue={raiseIssue} onClose={close} onDeleted={onClose} />
+      )}
     </TaskDialog>
   );
 }
@@ -30,11 +32,13 @@ export function TaskForm({ projectId, task, onClose }: { projectId: number; task
 function TaskFields({
   projectId,
   task,
+  raiseIssue,
   onClose,
   onDeleted,
 }: {
   projectId: number;
   task: Task | null;
+  raiseIssue?: ReactNode;
   onClose: () => void;
   onDeleted: () => void;
 }) {
@@ -173,9 +177,12 @@ function TaskFields({
       </label>
       <div className="form-actions">
         {task && (
-          <button type="button" className="button danger push-left" onClick={deleteTask}>
-            Delete
-          </button>
+          <div className="actions-start">
+            <button type="button" className="button danger" onClick={deleteTask}>
+              Delete
+            </button>
+            {raiseIssue}
+          </div>
         )}
         <button type="button" className="button" onClick={onClose}>
           Cancel
