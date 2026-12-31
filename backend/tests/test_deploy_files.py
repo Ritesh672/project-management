@@ -36,6 +36,14 @@ def test_a_deploy_knows_its_version_before_it_builds_anything() -> None:
     assert re.search(r"git checkout --quiet main\n\s+git pull --ff-only", script)
 
 
+def test_a_deploy_that_cannot_start_the_containers_shows_their_logs() -> None:
+    """Compose itself fails when the API never gets healthy, and `set -e` would end the script
+    there, with the site down and nothing said about why."""
+    script = _read("deploy/deploy.sh")
+
+    assert re.search(r"up -d --build \|\|\n.*logs --tail=50; exit 1; }", script)
+
+
 def test_a_deploy_is_read_whole_before_it_checks_out_another_version() -> None:
     """Bash reads a script as it runs, and the checkout may replace this one."""
     lines = [

@@ -205,16 +205,19 @@ v1.0's `backup.sh` stops with a syntax error if `.env` has a sender such as
 **Rolling back** depends on whether the database changed between the two releases. This lists the
 migrations that did it, if any:
 ```bash
-git diff --stat v2.0 v2.1 -- backend/alembic/versions     # the older tag, then the newer
+git diff --stat v2.0 v2.1 -- :/backend/alembic/versions     # the older tag, then the newer
 ```
 - **It prints nothing:** `./deploy/deploy.sh v2.0`. No data is lost.
-- **It prints files** (v1.0 to v2.0 does): restore the snapshot in Prism. That brings back the code, the
-  database and the uploaded files together; what people did since the update is lost.
+- **It prints files** (v1.0 to v2.0 does): restore the snapshot in Prism. That puts the whole VM back to the
+  moment of the snapshot: code, database, uploaded files, `.env`, certificates and `backups/`. Everything
+  since then is lost, including a backup made after it. So take the snapshot right before the update, and
+  copy `backups/` off the VM first if you may need it.
 
 An older release can't start on a newer database: its API stops at "Can't locate revision", and the
-deploy reports that the health check failed. Nothing in the database has changed by then, so deploying
-the newer tag again puts it right. Restoring the backup (section 9) isn't a way back to an older release
-either: it starts the release that is installed, which brings the old database up to date again.
+deploy says the containers didn't start and shows that line in the logs. The app is down until you go on, but
+nothing in the database has changed by then, so deploying the newer tag again puts it right. Restoring the
+backup (section 9) isn't a way back to an older release either: it starts the release that is installed,
+which brings the old database up to date again.
 
 ## 9. Restore a backup
 

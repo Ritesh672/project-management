@@ -35,7 +35,9 @@ deploy() {
   fi
 
   echo "==> Building and starting containers"
-  "${compose[@]}" up -d --build
+  # fails by itself if the API never gets healthy: the others wait for it
+  "${compose[@]}" up -d --build ||
+    { echo "!! The containers didn't start. Recent logs:"; "${compose[@]}" logs --tail=50; exit 1; }
 
   echo "==> Waiting for ${health_url}"
   for _ in $(seq 1 30); do
