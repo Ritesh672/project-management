@@ -386,8 +386,8 @@ Tested with two real sessions in `tests/services/test_locking.py`, `test_board_l
 `test_issue_locking.py` and `test_attachment_locking.py`.
 
 **Demo data.** `seed-demo` (the three demo people) and `seed-sample` (four projects, one
-archived, with a few weeks of history: tasks in every status, comments, notifications and issues, made
-through the services at past times, `app/seed_history.py`) are for development, tests and demos. On a production server they refuse, unless run
+archived, with a few weeks of history: tasks in every status, comments, notifications, issues and
+two attachments, made through the services at past times, `app/seed_history.py`) are for development, tests and demos. On a production server they refuse, unless run
 with `--allow-production` and a `TASKFLOW_DEMO_PASSWORD` of 10 or more characters that isn't the
 published default (M8): so the lab VM can be demoed, but never with accounts whose password is in
 the README. `seed-sample` there also refuses beside any project that isn't a sample, so a real

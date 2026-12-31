@@ -43,6 +43,7 @@ from app.ai.transcript import normalise, split_parts
 from app.core.clock import Clock, get_clock
 from app.core.config import Settings, env_file_path, get_settings
 from app.core.errors import AIQuotaError, AIUnavailableError, DomainError
+from app.core.storage import UPLOADS_DIR, FileStorage
 from app.db.session import SessionLocal
 from app.mail.mailer import MailConnectionLostError, Mailer, MailRefusedError, MailSettingsError
 from app.mail.message import Email
@@ -163,7 +164,11 @@ def seed_demo(session: Session, environment: str, allow_production: bool = False
 
 
 def seed_sample(
-    session: Session, settings: Settings, clock: Clock, allow_production: bool = False
+    session: Session,
+    settings: Settings,
+    clock: Clock,
+    storage: FileStorage,
+    allow_production: bool = False,
 ) -> int:
     """Add the demo people if missing, then the sample projects; on production only on purpose,
     with a password of the operator's own, and only beside no project of its own."""
@@ -184,8 +189,8 @@ def seed_sample(
     print(f"Added {', '.join(added)}." if added else "The sample projects already exist.")
     if archive_sample(session, clock, added):
         print(f"Archived {ARCHIVED_PROJECT}.")
-    if seed_history(session, clock, settings, added):
-        print("Added comments, issues and notifications.")
+    if seed_history(session, clock, settings, storage, added):
+        print("Added comments, issues, notifications and two attachments.")
     rang, emailed = queue_sample_alerts(session, clock, settings, added)
     if rang:
         print(f"Notified the manager of {rang} blocked task(s).")
@@ -386,7 +391,8 @@ def main(argv: list[str] | None = None) -> int:
             return seed_demo(session, get_settings().environment, args.allow_production)
     if args.command == "seed-sample":
         with SessionLocal() as session:
-            return seed_sample(session, get_settings(), get_clock(), args.allow_production)
+            storage = FileStorage(UPLOADS_DIR)
+            return seed_sample(session, get_settings(), get_clock(), storage, args.allow_production)
     if args.command == "try-plan":
         given = (args.scope or args.transcript).read_text(encoding="utf-8")
         with (

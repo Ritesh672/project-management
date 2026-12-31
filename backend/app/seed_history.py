@@ -1,4 +1,5 @@
-"""What people did on the sample projects: comments, issues, notifications and an archived project.
+"""What people did on the sample projects: comments, issues, notifications, two
+attachments and an archived project.
 
 `python -m app.cli seed-sample` calls it for the projects it just added. Everything goes through the
 app's own services, as the demo people would have done it, each step at its own time in the past.
@@ -12,12 +13,15 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import Clock
 from app.core.config import Settings
+from app.core.storage import FileStorage
 from app.models import Issue, Project, Task, User
 from app.models.enums import IssueSeverity, IssueStatus, TaskStatus
 from app.repositories.users import UserRepository
 from app.schemas.comments import CommentCreate
 from app.schemas.issues import IssueCreate, IssueUpdate
 from app.seed import ARCHIVED_PROJECT, ASHA, DEMO_PEOPLE, MEERA, RAVI
+from app.seed_files import checklist_pdf, landing_page_png
+from app.services.attachments import AttachmentService
 from app.services.comments import CommentService, Subject
 from app.services.inbox import InboxService
 from app.services.issues import IssueService
@@ -152,17 +156,21 @@ def archive_sample(session: Session, clock: Clock, added: list[str]) -> bool:
     return True
 
 
-def seed_history(session: Session, clock: Clock, settings: Settings, added: list[str]) -> bool:
-    """Add the comments, issues and notifications if both projects they are about were just added;
-    True if so. Not when a demo person was since deactivated or changed role: they couldn't have
-    done their part."""
+def seed_history(
+    session: Session, clock: Clock, settings: Settings, storage: FileStorage, added: list[str]
+) -> bool:
+    """Add the comments, issues, notifications and attachments if both projects they are about
+    were just added; True if so. Not when a demo person was since deactivated or changed role:
+    they couldn't have done their part."""
     people = {p.email: UserRepository(session).get_by_email(p.email) for p in DEMO_PEOPLE}
     as_seeded = all(
         (user := people[p.email]) and user.is_active and user.role == p.role for p in DEMO_PEOPLE
     )
     if not {WEBSITE, BETA} <= set(added) or not as_seeded:
         return False
-    _History(session, clock, settings, people).write()
+    history = _History(session, clock, settings, people)
+    history.write()
+    history.attach(storage)
     return True
 
 
@@ -183,6 +191,17 @@ class _History:
         for sample in SAMPLE_ISSUES:
             self._issue(sample)
         self._read_older_notifications()
+
+    def attach(self, storage: FileStorage) -> None:
+        """An image on the landing page task and a PDF on its project."""
+        sketch, checklist = (
+            AttachmentService(self.session, self._at(ago), self.settings, storage)
+            for ago in (1.2, 6)
+        )
+        task = self.tasks[WEBSITE, "Design the landing page"]
+        ravi, meera = self.people[RAVI], self.people[MEERA]
+        sketch.add(ravi, "task", task.id, "landing-page-sketch.png", landing_page_png())
+        checklist.add(meera, "project", task.project_id, "launch-checklist.pdf", checklist_pdf())
 
     def _at(self, ago: float) -> PastClock:
         return PastClock(self.clock.now() - timedelta(days=ago), self.clock)
