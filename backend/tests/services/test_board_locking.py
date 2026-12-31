@@ -8,27 +8,30 @@ committed rows, removed afterwards.
 import threading
 import time
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine, delete, func, select, text, update
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.errors import ConflictError, DomainError
 from app.models import Notification, Project, Task, User, UserNotification
-from app.models.enums import NotificationKind, ProjectStatus, TaskStatus
+from app.models.enums import NotificationKind, ProjectStatus, TaskPriority, TaskStatus
 from app.repositories.notifications import NotificationRepository
 from app.repositories.projects import ProjectRepository
 from app.schemas.tasks import TaskCreate, TaskMove, TaskUpdate
 from app.schemas.users import UserUpdate
+from app.services.notifications import NotificationService
 from app.services.projects import ProjectService
 from app.services.tasks import TaskService
 from app.services.users import UserService
 from tests.factories import PAUSED_AT, make_admin, make_project, make_task, make_user
 from tests.fakes import FrozenClock
 from tests.services.test_locking import (
+    MAIL,
     impatient,
     production_session,
     wait_until_a_session_waits_for_a_lock,
@@ -395,7 +398,7 @@ def in_background(
             try:
                 action(session, board, clock)
                 outcomes[name] = "ok"
-            except OperationalError as exc:  # DeadlockDetected arrives as OperationalError
+            except DBAPIError as exc:  # DeadlockDetected, ForeignKeyViolation
                 outcomes[name] = f"error: {type(exc.orig).__name__}"
 
     threads = {}
@@ -599,3 +602,93 @@ def test_a_project_delete_waits_for_such_an_email_before_it_holds_later_cards(
             job.rollback()
             threads["delete"].join(timeout=10)
     assert outcomes == {"delete": "ok"}
+
+
+# the 9:00 job, which writes about many projects' tasks in one transaction
+
+
+def daily_job(session: Session, board: dict[str, int], clock: FrozenClock) -> object:
+    return NotificationService(session, clock, MAIL).queue_daily()
+
+
+def give_due_dates(engine: Engine, board: dict[str, int], clock: FrozenClock, cards: str) -> None:
+    """The cards due soon and High priority, so that the job rings and emails, in this order."""
+    with engine.begin() as connection:
+        for n, title in enumerate(cards):
+            due = {"due_date": clock.today() + timedelta(days=n), "priority": TaskPriority.HIGH}
+            connection.execute(update(Task).where(Task.id == board[title]).values(**due))
+
+
+def followed_up(engine: Engine, board: dict[str, int]) -> list[set[int | None]]:
+    """The tasks the employee was told about: by the bell, and by email."""
+    with Session(engine) as session:
+        return [
+            set(session.scalars(select(m.task_id).where(m.recipient_id == board["employee"])))
+            for m in (UserNotification, Notification)
+        ]
+
+
+@pytest.mark.parametrize("name", ["delete", "pause", "archive", "complete", "move", "deactivate"])
+def test_the_daily_job_and_a_change_that_starts_meanwhile_never_deadlock(
+    engine: Engine, board: dict[str, int], clock: FrozenClock, name: str
+) -> None:
+    """The bells rang on an earlier run, with email off: so this one writes only emails, which
+    refer to a task and not to its project. It has F, waits for C and has yet to reach A, when a
+    change that takes the project, or the person, starts."""
+    changes = {"delete": delete_project, "move": move_to_top("F", TODO), "deactivate": deactivate}
+    give_due_dates(engine, board, clock, "FCA")
+    with production_session(engine) as earlier:
+        NotificationService(earlier, clock, Settings(_env_file=None)).queue_daily()
+
+    with production_session(engine) as holding:
+        holding.execute(select(Task.id).where(Task.id == board["C"]).with_for_update())
+        actions = {"job": daily_job, name: changes.get(name) or on_project(name)}
+        threads, outcomes = in_background(engine, board, clock, actions)
+        holding.rollback()
+        for thread in threads.values():
+            thread.join(timeout=10)
+
+    assert outcomes == {"job": "ok", name: "ok"}
+
+
+@pytest.mark.parametrize("name", ["delete", "pause", "archive"])
+def test_the_daily_job_leaves_out_a_project_that_went_while_it_waited_for_it(
+    engine: Engine, board: dict[str, int], clock: FrozenClock, name: str
+) -> None:
+    """And still follows up the others: one project never costs everyone the day's reminders."""
+    give_due_dates(engine, board, clock, "AB")
+    with engine.begin() as connection:
+        in_other = update(Task).where(Task.id == board["B"]).values(project_id=board["other"])
+        connection.execute(in_other)
+    change = delete_project if name == "delete" else on_project(name)
+
+    with production_session(engine) as changing:
+        ProjectRepository(changing).get_for_update(board["project"])
+        threads, outcomes = in_background(engine, board, clock, {"job": daily_job})
+        change(changing, board, clock)
+        threads["job"].join(timeout=10)
+
+    assert outcomes == {"job": "ok"}
+    assert followed_up(engine, board) == [{board["B"]}, {board["B"]}]
+
+
+def test_the_daily_job_writes_only_about_projects_it_holds(
+    engine: Engine, board: dict[str, int], clock: FrozenClock
+) -> None:
+    """A project resumed after the job took its projects waits for the next run: nothing would
+    stop it being deleted under this one."""
+    scramble(engine, board, {"status": ProjectStatus.PAUSED, "paused_at": clock.now()})
+    give_due_dates(engine, board, clock, "AB")
+    with engine.begin() as connection:
+        in_other = update(Task).where(Task.id == board["B"]).values(project_id=board["other"])
+        connection.execute(in_other)
+
+    with production_session(engine) as holding, production_session(engine) as resuming:
+        ProjectRepository(holding).get_for_update(board["other"])
+        threads, outcomes = in_background(engine, board, clock, {"job": daily_job})
+        on_project("resume")(resuming, board, clock)
+        holding.rollback()
+        threads["job"].join(timeout=10)
+
+    assert outcomes == {"job": "ok"}
+    assert followed_up(engine, board) == [{board["B"]}, {board["B"]}]

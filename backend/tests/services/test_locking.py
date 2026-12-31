@@ -389,9 +389,8 @@ def test_the_daily_job_waiting_for_a_project_delete_holds_none_of_its_tasks(
     engine: Engine, people: dict[str, int], held_task: int, clock: FrozenClock
 ) -> None:
     """A delete locks the project, then its tasks, against even a row that only refers to one. The
-    job's bells take each task's project before the task, so while it waits for the project it
-    holds no task. An email row references only the task: queued first, it would hold what the
-    delete locks next, a deadlock."""
+    job takes the projects before it writes about any task: had it written first, it would hold
+    what the delete locks next, a deadlock."""
     with Session(engine) as session:
         task = session.get_one(Task, held_task)
         task.due_date, task.priority = clock.today(), TaskPriority.HIGH  # rings and emails

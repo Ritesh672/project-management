@@ -106,6 +106,18 @@ class ProjectRepository(Repository[Project]):
         """The project, share-locked: its state can't change until the transaction ends."""
         return self._locked(project_id, read=True)
 
+    def hold_ongoing(self) -> set[int]:
+        """Ids of the ongoing projects, each held until commit against a delete, a pause or any
+        other change that takes the project (`get_for_update`). Locked in id order. KEY SHARE is
+        the lock a row referring to a project takes, so edits of its tasks carry on meanwhile."""
+        query = (
+            select(Project.id)
+            .where(Project.ongoing)
+            .order_by(Project.id)
+            .with_for_update(read=True, key_share=True)  # FOR KEY SHARE
+        )
+        return set(self.session.scalars(query))
+
     def _locked(self, project_id: int, *, read: bool) -> Project | None:
         query = (
             select(Project)

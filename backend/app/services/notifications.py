@@ -160,10 +160,14 @@ class NotificationService:
         today = self.clock.today()
         if not is_working_day(today):
             return DailyRun()
-        due = self.tasks.due_by(add_working_days(today, REMINDER_DAYS))
-        untouched = self.tasks.late_and_unmoved(today, self._unmoved_since(today))
-        # Bells first: they reference each task's project and then the task, the order in which
-        # deleting a project locks them; an email row references only the task.
+        # Hold the projects before reading any task: the rows below refer to tasks, which a project
+        # delete could otherwise lock or remove meanwhile, and one such clash would lose everyone's
+        # follow-ups, since the job is one transaction.
+        held = self.projects.hold_ongoing()
+        last_day = add_working_days(today, REMINDER_DAYS)
+        due = [t for t in self.tasks.due_by(last_day) if t.project_id in held]
+        unmoved = self.tasks.late_and_unmoved(today, self._unmoved_since(today))
+        untouched = [t for t in unmoved if t.project_id in held]
         bells = self.inbox.daily(due, untouched, today)
         reminders = escalations = reports = 0
         if self.settings.mail_enabled:

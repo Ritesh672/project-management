@@ -286,6 +286,11 @@ first), then tasks in id order.
 - A new inbox or email row counts too: it holds the project, people and task it refers to (lightly,
   `FOR KEY SHARE`: against being deleted, not against being changed). So a move tells the manager and
   the assignee before it locks its cards.
+- The 9:00 job writes about many projects' tasks in one transaction, so it first holds every ongoing
+  project, in id order, `FOR KEY SHARE`, and only then reads the tasks (of those projects, no
+  others). A project delete, pause, archive or move waits until the job commits; edits that place no
+  card don't. If one of them came first, the job waits, then sees the project as it was left. Nothing
+  else locks two projects, so this can't deadlock with them.
 - The locks on tasks are `FOR NO KEY UPDATE`, so a bell or an email being written about a card
   doesn't wait for the change, or the change for it. Deleting a project takes `FOR UPDATE`, what a
   `DELETE` itself needs.
@@ -784,7 +789,8 @@ whatever its priority. The bell works with email off.
 - Assignments, status changes and mentions are told whatever state the project is in: a person did something,
   so the people concerned hear of it. Blocked flags and the 9:00 events are only told in ongoing
   projects.
-- The last three rows of the table are written by the 9:00 job, which runs with email on or off. `dedupe_key`
+- The last three rows of the table are written by the 9:00 job, which runs with email on or off (how it
+  avoids a clash with a project delete: *Lock order*). `dedupe_key`
   (`<kind>:task:<id>:<due date>:<person id>`, unique) rings each once per task, person and due date:
   a second run adds nothing, and moving the date or handing the task (or the project) to someone else
   rings again. The emails' one-a-day rule doesn't hold bells back.
