@@ -122,6 +122,11 @@ wait for each other instead of interleaving or deadlocking: `TaskService._ensure
 `backend/tests/services/test_locking.py`. *Cost:* a little waiting under contention, which a team
 never notices.
 
+An issue is also locked itself before its state is read (`IssueRepository.get_for_change`), because
+its history must say what really happened: of two people moving it at once, the second is judged on
+the first one's result and gets a 409 if the move no longer makes sense, rather than a second event
+from a status it had already left. `backend/tests/services/test_issue_locking.py` shows it.
+
 ## Slow work: the worker and the queue
 
 The API never waits on the AI model or a mail server. A plan request is a row; the worker

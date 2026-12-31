@@ -42,6 +42,7 @@ class Notification(TimestampMixin, Base):
         ForeignKey("users.id", ondelete="RESTRICT"), index=True
     )
     task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
+    issue_id: Mapped[int | None] = mapped_column(ForeignKey("issues.id", ondelete="SET NULL"))
     dedupe_key: Mapped[str] = mapped_column(String(200))
     status: Mapped[NotificationStatus] = mapped_column(text_enum(NotificationStatus, "status"))
     attempts: Mapped[int] = mapped_column(default=0, server_default="0")

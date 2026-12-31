@@ -13,7 +13,8 @@ from app.core.config import Settings
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
 from app.core.security import hash_password
 from app.models import User
-from app.models.enums import Role
+from app.models.enums import IssueEventKind, Role
+from app.repositories.issues import IssueRepository
 from app.repositories.users import UserRepository, UserWorkloadRow
 from app.schemas.common import Page
 from app.schemas.users import (
@@ -62,6 +63,7 @@ class UserService:
         self.clock = clock
         self.settings = settings
         self.users = UserRepository(session)
+        self.issues = IssueRepository(session)
         self.notifications = NotificationService(session, clock, settings)
 
     # reading
@@ -131,8 +133,8 @@ class UserService:
 
         Admins can't deactivate or demote themselves, which also guarantees that at least one
         active admin always remains: the one making the change. Two rules keep the rest of the
-        data valid: only active employees hold open tasks, and only active admins manage
-        projects.
+        data valid: only active employees hold open tasks and unfinished issues, and only active
+        admins manage projects.
         """
         changes = data.model_dump(exclude_unset=True)
         # Lock order, the same in every path, so two of these can't deadlock: first the active
@@ -177,6 +179,7 @@ class UserService:
         )
         if stops_holding_tasks:
             self.users.unassign_open_tasks(user.id)
+            self._unassign_issues(acting, user)
         if new_active is False:
             # An unused invite or reset link must not come back if they are reactivated later,
             # and an invite still waiting to be emailed must not go out.
@@ -220,6 +223,15 @@ class UserService:
         return invite
 
     # helpers
+
+    def _unassign_issues(self, acting: User, user: User) -> None:
+        """Leave the person's unfinished issues with nobody, each with an event saying so;
+        resolved and closed ones keep who dealt with them."""
+        for issue in self.issues.unfinished_of(user.id):
+            issue.assignee_id = None
+            self.issues.record(
+                issue, acting, IssueEventKind.ASSIGNED, self.clock.now(), old=user.name
+            )
 
     def _get_or_404(self, user_id: int) -> User:
         user = self.users.get(user_id)

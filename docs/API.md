@@ -199,7 +199,7 @@ Responses:
 
 **Edit, change role or deactivate** · **Access:** admin
 
-Partial update. Deactivating someone unassigns their unfinished tasks.
+Partial update. Deactivating someone unassigns their unfinished tasks and issues.
 
 Path parameters:
 
@@ -1799,7 +1799,7 @@ A new person; they set their own password from the invite link.
 
 Every kind of in-app notification: what the bell can say (not emails).
 
-One of: `task_assigned`, `status_changed`, `task_blocked`, `due_soon`, `overdue`, `late_untouched`, `mentioned`.
+One of: `task_assigned`, `status_changed`, `task_blocked`, `due_soon`, `overdue`, `late_untouched`, `mentioned`, `issue_raised`, `issue_assigned`, `issue_status_changed`.
 
 ### UserRead
 

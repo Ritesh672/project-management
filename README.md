@@ -235,9 +235,10 @@ request with the database session and a clock, which is why every rule can be te
 
 ### Database design
 
-Seven tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
+Nine tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
 one admin. AI plans belong to a project, notifications are the email outbox and its log,
-and user notifications are the in-app inbox. Comments belong to a task.
+and user notifications are the in-app inbox. Projects also hold issues, each with its history of
+events. A comment belongs to a task or to an issue.
 
 ```mermaid
 erDiagram
@@ -251,6 +252,11 @@ erDiagram
     USERS ||--o{ COMMENTS : writes
     USERS ||--o{ USER_NOTIFICATIONS : "is told"
     TASKS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
+    PROJECTS ||--o{ ISSUES : "contains (CASCADE)"
+    TASKS |o--o{ ISSUES : "about (SET NULL)"
+    USERS |o--o{ ISSUES : "is assigned (SET NULL)"
+    ISSUES ||--o{ ISSUE_EVENTS : "has (CASCADE)"
+    ISSUES ||--o{ COMMENTS : "has (CASCADE)"
 ```
 
 The rules live in the database as well as in the code, so no bug or script can store a bad row:
@@ -260,7 +266,7 @@ The rules live in the database as well as in the code, so no bug or script can s
 - Emails are unique ignoring case, as are project names; a deadline can't be before the start; an
   estimate is more than 0 and at most 80 hours (the API asks for half hours from 0.5); an employee
   must have a job role; capacity is 1–60 hours a week.
-- Deleting a project deletes its tasks, their comments and its plans (CASCADE); a person is never deleted, only
+- Deleting a project deletes its tasks, issues, their comments and its plans (CASCADE); a person is never deleted, only
   deactivated, and a task whose assignee goes keeps its history (SET NULL).
 - Indexes follow the queries: tasks by project and status, by assignee and status, open tasks by
   due date (a partial index), plans by status.

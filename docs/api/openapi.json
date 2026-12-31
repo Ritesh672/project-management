@@ -2563,7 +2563,10 @@
           "due_soon",
           "overdue",
           "late_untouched",
-          "mentioned"
+          "mentioned",
+          "issue_raised",
+          "issue_assigned",
+          "issue_status_changed"
         ],
         "title": "UserNotificationKind",
         "type": "string"
@@ -6617,7 +6620,7 @@
         "x-access": "admin"
       },
       "patch": {
-        "description": "Partial update. Deactivating someone unassigns their unfinished tasks.",
+        "description": "Partial update. Deactivating someone unassigns their unfinished tasks and issues.",
         "operationId": "update_user",
         "parameters": [
           {

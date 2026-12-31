@@ -36,6 +36,9 @@ class UserNotification(Base):
     task_id: Mapped[int | None] = mapped_column(
         ForeignKey("tasks.id", ondelete="SET NULL"), index=True
     )
+    issue_id: Mapped[int | None] = mapped_column(
+        ForeignKey("issues.id", ondelete="SET NULL"), index=True
+    )
     text: Mapped[str] = mapped_column(String(TEXT_CHARS))
     dedupe_key: Mapped[str | None] = mapped_column(String(200), unique=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

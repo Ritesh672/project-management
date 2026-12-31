@@ -102,6 +102,15 @@ erDiagram
     USERS |o--o{ USER_NOTIFICATIONS : "caused"
     PROJECTS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
     TASKS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
+    PROJECTS ||--o{ ISSUES : "contains (CASCADE)"
+    TASKS |o--o{ ISSUES : "about (SET NULL)"
+    USERS ||--o{ ISSUES : reports
+    USERS |o--o{ ISSUES : "is assigned (SET NULL)"
+    ISSUES ||--o{ ISSUE_EVENTS : "has (CASCADE)"
+    USERS ||--o{ ISSUE_EVENTS : did
+    ISSUES ||--o{ COMMENTS : "has (CASCADE)"
+    ISSUES |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
+    ISSUES |o--o{ NOTIFICATIONS : "about (SET NULL)"
 
     USERS {
         int id PK
@@ -166,6 +175,7 @@ erDiagram
         string kind
         int recipient_id FK
         int task_id FK "nullable"
+        int issue_id FK "nullable"
         string dedupe_key "unique while queued or sent"
         string status "queued | sent | failed | skipped"
         int attempts
@@ -176,7 +186,8 @@ erDiagram
     }
     COMMENTS {
         int id PK
-        int task_id FK
+        int task_id FK "exactly one of task_id"
+        int issue_id FK "and issue_id is set"
         int author_id FK
         string body "1-2,000 characters, as typed"
         datetime created_at
@@ -184,24 +195,47 @@ erDiagram
     USER_NOTIFICATIONS {
         int id PK
         int recipient_id FK
-        string kind "task_assigned | status_changed | task_blocked | due_soon | overdue | late_untouched | mentioned"
+        string kind "task_assigned | status_changed | task_blocked | due_soon | overdue | late_untouched | mentioned | issue_raised | issue_assigned | issue_status_changed"
         int actor_id FK "nullable: scheduled work has no actor"
         int project_id FK "nullable"
         int task_id FK "nullable"
+        int issue_id FK "nullable"
         string text "the sentence, saved when it happened"
         string dedupe_key UK "nullable; scheduled work only"
         datetime read_at "null = unread"
         datetime created_at
     }
+    ISSUES {
+        int id PK
+        int project_id FK
+        int task_id FK "nullable, a task of the same project"
+        string title
+        text description
+        int reporter_id FK
+        int assignee_id FK "nullable"
+        string severity "critical | high | medium | low"
+        string status "open | in_progress | resolved | closed"
+        datetime resolved_at "set when resolved, kept once closed"
+        datetime closed_at "set iff closed"
+    }
+    ISSUE_EVENTS {
+        int id PK
+        int issue_id FK
+        int actor_id FK
+        string kind "created | edited | linked | severity_changed | assigned | status_changed | reopened | commented"
+        string from_value "nullable, as it read then"
+        string to_value "nullable, as it read then"
+        datetime created_at
+    }
 ```
 
 - Every table has `created_at` and `updated_at` (UTC); an inbox row has `created_at` and
-  `read_at`, and a comment, never edited, only `created_at`.
+  `read_at`, and a comment or an issue's event, never edited, only `created_at`.
 - `NOTIFICATIONS` is the email outbox (see *Email*); `USER_NOTIFICATIONS` is the in-app inbox behind
   the bell (see *In-app notifications*). Deleting a task or project keeps both histories.
 - People are never deleted, only deactivated.
-- Only active employees hold open tasks: deactivating an employee, or making them an admin, unassigns
-  their unfinished tasks (finished ones keep their history).
+- Only active employees hold open tasks and unfinished issues: deactivating an employee, or making
+  them an admin, unassigns their unfinished tasks and issues (finished ones keep their history).
 - Only active admins manage projects: demoting or deactivating an admin who still manages projects is a
   409 that names those projects, until they are handed to another admin.
 - Progress, health, workload and overdue are computed with SQL when asked, never stored.
@@ -247,19 +281,32 @@ without a lock; only a change to the count locks the user row, and re-reads it, 
 once both count. nginx also allows 10 login requests a minute per client IP (burst 5), then answers
 429 in the API's JSON error shape.
 
-**Rules that depend on a person's current state.** Only active employees hold open tasks; only
-active admins manage projects. The check and the change run in different requests, so they are
+**Rules that depend on a person's current state.** Only active employees hold open tasks and
+unfinished issues; only active admins manage projects. The check and the change run in different requests, so they are
 serialised with row locks rather than trusted to timing:
-- assigning someone (`TaskService._ensure_assignable`) or naming a manager
+- assigning someone (`TaskService._ensure_assignable`, `IssueService._can_hold`) or naming a manager
   (`ProjectService._ensure_manager`) reads that person `FOR SHARE` until commit;
 - changing a person (`UserService.update`) locks first the active admins, in id order, when role or
-  active flag may change, and then the person `FOR UPDATE`. The admins are locked `FOR NO KEY
-  UPDATE`, which still excludes every check above but not a row that merely references an admin: a
-  task change holds its assignee while it writes the manager's notification, so waiting there would
-  deadlock with that assignee's deactivation.
+  active flag may change, and then the person, then the tasks and the issues it unassigns (in id
+  order). All the people are locked `FOR NO KEY UPDATE`, which still excludes every check above but
+  not a row that merely references a person: a task change holds its assignee while it writes the
+  manager's notification, and an issue change holds the issue while it writes an event or a
+  notification naming the assignee, so waiting there would deadlock with that assignee's
+  deactivation.
 
-Every path takes locks in that order (admins, then the person), so two requests wait for each other
-and never deadlock. Tested with two real sessions in `tests/services/test_locking.py`.
+**Lock order.** Every path takes what it needs of this list, in this order, so two requests wait for
+each other and never deadlock:
+1. the project (`FOR SHARE` for a change inside it, `FOR UPDATE` to pause, archive and the like);
+2. people: the active admins in id order, then the person assigned, reopened to or changed;
+3. tasks: for an issue, the task it is being linked to (`FOR KEY SHARE`: it can't be deleted);
+4. issues: the one being changed (`FOR NO KEY UPDATE`), or in id order those being unassigned.
+
+An issue is always locked before its state is read for a change (`IssueRepository.get_for_change`),
+so of two simultaneous changes the second is judged on what the first did. Reopening needs to know
+the assignee, a person, before it may lock the issue: it checks the one it saw, and if the issue has
+been handed to someone else by the time it is locked, answers 409 "This issue changed a moment ago".
+Tested with two real sessions in `tests/services/test_locking.py` and
+`tests/services/test_issue_locking.py`.
 
 **Demo data.** `seed-demo` (the three demo people) and `seed-sample` (three projects with a few weeks
 of history) are for development, tests and demos. On a production server they refuse, unless run
@@ -701,6 +748,41 @@ who leaves keeps their comments; deleting a task deletes its comments. Their tex
 
 A mention rings the bell in the same transaction and never emails. The notification doesn't quote the
 comment, so deleting a comment removes what it said.
+
+## Issues (M13)
+
+A problem in a project that needs following up, raised by whoever hit it. `IssueService`
+(`app/services/issues.py`) holds every rule.
+
+**Status.** One table, `NEXT_STATUSES`; any other move, the status it already has included, is a 409:
+
+| From | Allowed next |
+|---|---|
+| open | in_progress, resolved, closed |
+| in_progress | open, resolved, closed |
+| resolved | closed, open (reopen) |
+| closed | open (reopen) |
+
+`resolved_at` is set on resolving and kept when a resolved issue is closed; an issue closed without
+being resolved has none. `closed_at` is set exactly while closed. Back to open clears both. Two
+CHECKs enforce it.
+
+**History.** Every change writes one `issue_events` row per thing changed, in the same transaction
+and under the issue's lock, so the row says what was really replaced. Raising is one `created` event
+whatever it sets; an edit of several fields is one event each (title and description together are one
+`edited`, without the old text); saving the same value writes nothing. Values are saved as they read
+then (a status or severity, a person's name, a task's title), so the history survives renames and
+deletions.
+
+**Who may hold one.** The assignee is an active employee, as for a task, and a member of the project,
+because nobody else could open the issue (422 otherwise; only a new assignee is checked). Someone who
+is deactivated or made an admin gives back their open and in-progress issues, each with an `assigned`
+event, and notifies nobody, as with tasks; resolved and closed ones keep who dealt with them. If such
+an issue is reopened, it goes to nobody unless that person could still be given it.
+
+**Deletions.** An issue outlives the task it is linked to: the problem may still be there, so only the
+link is cleared (its `linked` event still names the task). Deleting the project deletes its issues,
+their history and their comments. Issues themselves are closed, never deleted.
 
 ## In-app notifications (M11)
 

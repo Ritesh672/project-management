@@ -103,7 +103,7 @@ def get_user(_: AdminUser, user_id: PathId, service: Service) -> UserWithWorkloa
     },
 )
 def update_user(acting: AdminUser, user_id: PathId, body: UserUpdate, service: Service) -> User:
-    """Partial update. Deactivating someone unassigns their unfinished tasks."""
+    """Partial update. Deactivating someone unassigns their unfinished tasks and issues."""
     return service.update(acting, user_id, body)
 
 

@@ -77,7 +77,10 @@ class UserRepository(Repository[User]):
         return self._locked(user_id, read=True)
 
     def get_for_update(self, user_id: int) -> User | None:
-        """Read a person to change them; waits for any check holding a share lock on them."""
+        """Read a person to change them; waits for any check holding a share lock on them. NO KEY
+        UPDATE, as for the admins below: a row that only refers to them (an issue's event, a
+        notification) is still inserted, instead of its transaction waiting here while it holds
+        an issue this one will unassign."""
         return self._locked(user_id, read=False)
 
     def lock_active_admin_ids(self) -> set[int]:
@@ -119,7 +122,7 @@ class UserRepository(Repository[User]):
         query = (
             select(User)
             .where(User.id == user_id)
-            .with_for_update(read=read)  # read=True is FOR SHARE
+            .with_for_update(read=read, key_share=not read)  # FOR SHARE, or FOR NO KEY UPDATE
             .execution_options(populate_existing=True)  # fresh values, not the cached object
         )
         return self.session.scalar(query)

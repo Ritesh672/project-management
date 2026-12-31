@@ -2,10 +2,21 @@
 
 from app.models.ai_plan import AIPlan
 from app.models.comment import Comment
+from app.models.issue import Issue, IssueEvent
 from app.models.notification import Notification
 from app.models.project import Project
 from app.models.task import Task
 from app.models.user import User
 from app.models.user_notification import UserNotification
 
-__all__ = ["AIPlan", "Comment", "Notification", "Project", "Task", "User", "UserNotification"]
+__all__ = [
+    "AIPlan",
+    "Comment",
+    "Issue",
+    "IssueEvent",
+    "Notification",
+    "Project",
+    "Task",
+    "User",
+    "UserNotification",
+]
