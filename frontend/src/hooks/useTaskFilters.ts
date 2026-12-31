@@ -28,22 +28,22 @@ export function isFiltered(filters: TaskFilters): boolean {
   });
 }
 
+/** Some filters to set, or a function of the ones on now, for a choice that adds to them. */
+export type TaskFilterChange = Partial<TaskFilters> | ((now: TaskFilters) => Partial<TaskFilters>);
+
 /** Tasks (the table) is the default and stays out of the URL, so filter links keep working. */
 export type ProjectView = "overview" | "table" | "board";
 
-/**
- * Task filters live in the URL query string, so a filtered view can be bookmarked or sent as a
- * link, and Back/refresh keep it. This hook is the only place that reads or writes them; the
- * view (table or board) sits beside them and is kept when a filter changes.
- */
-export function useTaskFilters(): [TaskFilters, (next: Partial<TaskFilters>, view?: ProjectView) => void] {
-  const [params, setParams] = useSearchParams();
+/** The address bar now, not at the last render: a second quick click can come before the page has
+ *  caught up with the first, and would undo it. */
+const paramsNow = () => new URLSearchParams(window.location.search);
 
+/** A hand-edited link can hold anything: unknown values are dropped rather than sent to the API. */
+function read(params: URLSearchParams): TaskFilters {
   const sort = params.get("sort") as TaskSort | null;
   const assignee = Number(params.get("assignee_id"));
   const page = Number(params.get("page"));
-  // A hand-edited link can hold anything: unknown values are dropped rather than sent to the API.
-  const filters: TaskFilters = {
+  return {
     status: params.getAll("status").filter((s): s is TaskStatus => STATUSES.includes(s as TaskStatus)),
     priority: params.getAll("priority").filter((p): p is TaskPriority => PRIORITIES.includes(p as TaskPriority)),
     assignee_id: Number.isSafeInteger(assignee) && assignee > 0 ? assignee : undefined,
@@ -56,12 +56,22 @@ export function useTaskFilters(): [TaskFilters, (next: Partial<TaskFilters>, vie
     sort: sort && SORTS.includes(sort) ? sort : DEFAULT_SORT,
     page: Number.isSafeInteger(page) && page > 1 && page <= MAX_PAGE ? page : 1,
   };
+}
+
+/**
+ * Task filters live in the URL query string, so a filtered view can be bookmarked or sent as a
+ * link, and Back/refresh keep it. This hook is the only place that reads or writes them; the
+ * view (table or board) sits beside them and is kept when a filter changes.
+ */
+export function useTaskFilters(): [TaskFilters, (change: TaskFilterChange, view?: ProjectView) => void] {
+  const [params, setParams] = useSearchParams();
 
   /** Changing a filter, search or sort starts again from page 1; `view` switches view as well. */
-  const update = (next: Partial<TaskFilters>, nextView?: ProjectView) => {
-    const merged = { ...filters, page: 1, ...next };
+  const update = (change: TaskFilterChange, nextView?: ProjectView) => {
+    const now = read(paramsNow());
+    const merged = { ...now, page: 1, ...(typeof change === "function" ? change(now) : change) };
     const out = new URLSearchParams();
-    const view = nextView ?? params.get("view");
+    const view = nextView ?? paramsNow().get("view");
     if (view === "board" || view === "overview") out.set("view", view);
     merged.status.forEach((s) => out.append("status", s));
     merged.priority.forEach((p) => out.append("priority", p));
@@ -77,7 +87,7 @@ export function useTaskFilters(): [TaskFilters, (next: Partial<TaskFilters>, vie
     setParams(out, { replace: true });
   };
 
-  return [filters, update];
+  return [read(params), update];
 }
 
 /** Overview, table or board, in the URL (`?view=board`) next to the filters the last two share. */
@@ -86,7 +96,7 @@ export function useProjectView(): [ProjectView, (view: ProjectView) => void] {
   const raw = params.get("view");
   const view: ProjectView = raw === "board" || raw === "overview" ? raw : "table";
   const setView = (next: ProjectView) => {
-    const out = new URLSearchParams(params);
+    const out = paramsNow();
     out.delete("page"); // the board has no pages, and the table starts again at the top
     if (next === "table") out.delete("view");
     else out.set("view", next);

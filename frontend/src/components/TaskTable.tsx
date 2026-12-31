@@ -7,6 +7,7 @@ import { useChangeStatus } from "../api/tasks";
 import { useUser } from "../api/users";
 import type { Task, TaskFilters, TaskPriority, TaskStatus, UserWithWorkload } from "../api/types";
 import { useDebounced } from "../hooks/useDebounced";
+import type { TaskFilterChange } from "../hooks/useTaskFilters";
 import { ErrorBanner } from "./Feedback";
 import { formatDate, PRIORITIES, STATUS_LABEL, STATUSES } from "./format";
 import { frozenLabel, onHold } from "./projectState";
@@ -24,7 +25,7 @@ export function TaskFilterBar({
   sortable = true,
 }: {
   filters: TaskFilters;
-  onChange: (next: Partial<TaskFilters>) => void;
+  onChange: (change: TaskFilterChange) => void;
   people?: UserWithWorkload[];
   /** The board has an order of its own, so it has no Sort. */
   sortable?: boolean;
@@ -42,18 +43,16 @@ export function TaskFilterBar({
   }, [q]); // filters and onChange are new on every render; only the text should trigger this
 
   const toggleStatus = (status: TaskStatus) =>
-    onChange({
-      status: filters.status.includes(status)
-        ? filters.status.filter((s) => s !== status)
-        : [...filters.status, status],
-    });
+    onChange((now) => ({
+      status: now.status.includes(status) ? now.status.filter((s) => s !== status) : [...now.status, status],
+    }));
 
   const togglePriority = (priority: TaskPriority) =>
-    onChange({
-      priority: filters.priority.includes(priority)
-        ? filters.priority.filter((p) => p !== priority)
-        : [...filters.priority, priority],
-    });
+    onChange((now) => ({
+      priority: now.priority.includes(priority)
+        ? now.priority.filter((p) => p !== priority)
+        : [...now.priority, priority],
+    }));
 
   const assigneeValue = filters.unassigned ? "none" : filters.assignee_id ? String(filters.assignee_id) : "";
   // A link can filter by someone the picker doesn't list (deactivated, or now an admin): fetch

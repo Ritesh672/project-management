@@ -139,6 +139,7 @@ export default async function (browser, check) {
   await employee.click(`button[aria-label='Move "Wire up payments"']`);
   await employee.click(".status-choices button:has-text('Completed')");
   await employee.waitForSelector("section[aria-labelledby=column-completed] .task-card:has-text('Wire up payments')");
+  await employee.waitForSelector("[role=status]:has-text('Moved')"); // shown at once, said once saved
   const done = await api.get(`/tasks/${stuck.id}`);
   check.ok(
     done.status === "completed" && done.blocked_reason === null,

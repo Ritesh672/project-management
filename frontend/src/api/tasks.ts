@@ -134,17 +134,22 @@ export function useChangeStatus() {
 }
 
 /**
- * Save where a card was dropped. The board shows it there meanwhile (`TaskBoard`), until this
- * settles: after a success that is once the lists are fresh, so the card never jumps back.
- * One at a time, in order: the next card may have been dropped right after this one, which the
- * server only accepts once this one is there.
+ * Save where a card was dropped or sent with Move. The board shows it there meanwhile
+ * (`TaskBoard`), until this settles: after a success that is once the lists are fresh, so the card
+ * never jumps back. One at a time, in order: the next card may have been dropped right after this
+ * one, which the server only accepts once this one is there, and a second choice for the same card
+ * is saved last, so it wins. An ordinary change of status already puts a card at the end of the
+ * whole column, however much of it is on screen.
  */
 export function useMoveCard(projectId: number) {
   const invalidate = useInvalidateWork();
   return useMutation({
     scope: { id: `board-${projectId}` },
+    networkMode: "always", // offline it fails and says so, instead of waiting while the card looks saved
     mutationFn: ({ task, status, afterId }: CardMove) =>
-      api<Task>("PATCH", `/tasks/${task.id}/move`, { status, after_id: afterId }),
+      afterId === "end"
+        ? api<Task>("PATCH", `/tasks/${task.id}`, { status })
+        : api<Task>("PATCH", `/tasks/${task.id}/move`, { status, after_id: afterId }),
     onSuccess: invalidate,
     onError: () => void invalidate(), // the card goes back at once; the lists follow
   });

@@ -8,10 +8,10 @@ import {
   useSensors,
   type CollisionDetection,
 } from "@dnd-kit/core";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { ApiError } from "../api/client";
-import { BOARD_COLUMN_SIZE, useBoardColumn, useChangeStatus, useMoveCard } from "../api/tasks";
+import { BOARD_COLUMN_SIZE, useBoardColumn, useMoveCard } from "../api/tasks";
 import type { CardMove, Task, TaskFilters, TaskStatus } from "../api/types";
 import { REDUCED_MOTION, useMediaQuery } from "../hooks/useMediaQuery";
 import { isFiltered } from "../hooks/useTaskFilters";
@@ -32,9 +32,10 @@ import { STATUS_LABEL, STATUSES } from "./format";
 /** A card picked up and not yet put down, over the columns as they were then: a reload meanwhile
  *  doesn't move anything under the pointer. */
 type Held = CardMove & { from: Columns; by: "pointer" | "keyboard" };
-/** A dropped card being saved, shown only while the filters are the ones it was dropped under. */
+/** A card dropped, or sent with Move, while it is saved. It shows there only under the filters it
+ *  was moved under. */
 type Saving = CardMove & { view: string };
-type Refusal = { title: string; error: unknown };
+type Refusal = { task: Task; reason: string };
 
 const HOW_TO_DRAG =
   "Press Space to pick up the card, the arrow keys to move it, Space again to drop it, or Escape to put it back.";
@@ -73,19 +74,22 @@ const underPointer: CollisionDetection = ({ active, pointerCoordinates, droppabl
   return [{ id: below[0]?.id ?? column.id }];
 };
 
-/** Why a move was refused, for the person who made it. */
-function reasonFor(error: unknown): string {
-  if (!(error instanceof ApiError)) return "The server can't be reached. Check your connection and try again.";
+/** Why a move was refused, for the person who made it. `above` is the card it was to follow, if
+ *  that one's own move there was refused. */
+function reasonFor(error: Error, above: Task | undefined): string {
+  if (!(error instanceof ApiError)) return error.message;
   if (error.status === 404) return "It's no longer on this board.";
   if (error.status === 409 && error.fieldErrors().after_id)
-    return "Someone else changed that column first. The board is up to date now, so try again.";
+    return above
+      ? `It was to go under "${above.title}", which couldn't move there.`
+      : "Someone else changed that column first. The board is up to date now, so try again.";
   return error.status >= 500 && error.requestId ? `${error.message} Reference ${error.requestId}` : error.message;
 }
 
 /**
  * A project's tasks as columns by status, sharing the table's filters. Cards keep the order people
- * give them. A drop shows at once and is saved behind it; if the server refuses, the card goes
- * back and a message says why. Everything is also announced for screen readers.
+ * give them. A drop, or a choice from Move, shows at once and is saved behind it; if the server
+ * refuses, the card goes back and a message says why. Everything is also announced for screen readers.
  */
 export function TaskBoard({
   projectId,
@@ -109,12 +113,11 @@ export function TaskBoard({
     review: useBoardColumn(projectId, filters, "review"),
     completed: useBoardColumn(projectId, filters, "completed"),
   };
-  const changeStatus = useChangeStatus();
   const moveCard = useMoveCard(projectId);
-  const [pickedUp, setHeld] = useState<Held | null>(null);
-  const held = readOnly ? null : pickedUp; // archived by someone else meanwhile: the card is let go
+  const [held, setHeld] = useState<Held | null>(null);
   const [saving, setSaving] = useState<Saving[]>([]);
-  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [refusals, setRefusals] = useState<Refusal[]>([]);
+  const refusedMoves = useRef(new Map<number, CardMove>()); // by card: what a card dropped under it needs to know
   const [announcement, setAnnouncement] = useState("");
   const headings = useRef<Partial<Record<TaskStatus, HTMLHeadingElement | null>>>({});
   const board = useRef<HTMLDivElement>(null);
@@ -147,14 +150,19 @@ export function TaskBoard({
     const handle = board.current?.querySelector<HTMLElement>(`[data-handle="${id}"]`);
     (handle ?? headings.current[status])?.focus();
   });
+  // The whole card comes into view, not only its handle: a phone shows about one column.
+  useLayoutEffect(() => {
+    if (held?.by !== "keyboard") return;
+    const handle = board.current?.querySelector(`[data-handle="${held.task.id}"]`);
+    handle?.closest(".task-card")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [held]);
 
   const pickUp = (id: number, by: Held["by"]) => {
     const place = placeOf(settled, id);
     if (!place) return;
     const task = settled[place.status]!.tasks[place.index];
     setHeld({ task, status: place.status, afterId: place.afterId, from: settled, by });
-    setRefusal(null);
-    changeStatus.reset();
+    setRefusals([]);
     setAnnouncement(`Picked up "${task.title}". ${describePlace(settled, id)}.`);
   };
 
@@ -172,28 +180,43 @@ export function TaskBoard({
     setAnnouncement(`"${held.task.title}" is back in ${describePlace(held.from, held.task.id)}.`);
   };
 
+  // Archived by someone else meanwhile: the card is let go.
+  useEffect(() => {
+    if (readOnly) putBack();
+  }, [readOnly]); // only that change lets go; putBack is new on every render
+
+  /** Show the card in its new place and save it behind that. Resolves to whether it was saved. */
+  const save = async (task: Task, place: Place, where: string): Promise<boolean> => {
+    const move: Saving = { task, ...place, view };
+    const settle = (refused: Refusal[]) => {
+      setSaving((moves) => moves.filter((m) => m !== move));
+      setRefusals((all) => [...all.filter((r) => r.task.id !== task.id), ...refused]); // a card's latest news
+    };
+    setSaving((moves) => [...moves, move]);
+    try {
+      await moveCard.mutateAsync(move);
+    } catch (error) {
+      const above = refusedMoves.current.get(place.afterId as number); // none for the top or the end
+      refusedMoves.current.set(task.id, move);
+      settle([{ task, reason: reasonFor(error as Error, above?.status === place.status ? above.task : undefined) }]);
+      return false;
+    }
+    refusedMoves.current.delete(task.id);
+    settle([]);
+    setAnnouncement(`Moved "${task.title}" to ${where}.`);
+    return true;
+  };
+
   const drop = () => {
     if (!held) return;
     const { task, status, afterId, from } = held;
     const start = placeOf(from, task.id);
     if (start?.status === status && start.afterId === afterId) return putBack();
-    const move: Saving = { task, status, afterId, view };
-    const after = applyMove(from, move);
+    const after = applyMove(from, held);
     const cutOff = placeOf(after, task.id)!.index >= BOARD_COLUMN_SIZE;
     const where = `${describePlace(after, task.id)}${cutOff ? ", below the cards shown here" : ""}`;
-    const done = () => setSaving((moves) => moves.filter((m) => m !== move));
     setHeld(null);
-    setSaving((moves) => [...moves, move]);
-    moveCard.mutateAsync(move).then(
-      () => {
-        done();
-        setAnnouncement(`Moved "${task.title}" to ${where}.`);
-      },
-      (error: unknown) => {
-        done();
-        setRefusal({ title: task.title, error });
-      },
-    );
+    void save(task, { status, afterId }, where);
   };
 
   const actions: CardActions = {
@@ -203,20 +226,12 @@ export function TaskBoard({
       // on the column the card left. The announcement waits for the server.
       const hidden = !headings.current[status];
       const target = headings.current[status] ?? headings.current[task.status];
-      setRefusal(null);
-      changeStatus.mutate(
-        { id: task.id, status },
-        {
-          onSuccess: () =>
-            setAnnouncement(
-              `Moved "${task.title}" to ${STATUS_LABEL[status]}${hidden ? " (hidden by the status filter)" : ""}.`,
-            ),
-          onError: () => {
-            setAnnouncement(`Couldn't move "${task.title}".`);
-            headings.current[task.status]?.focus(); // the card went back: so does focus
-          },
-        },
-      );
+      setRefusals([]);
+      const where = `${STATUS_LABEL[status]}${hidden ? " (hidden by the status filter)" : ""}`;
+      void save(task, { status, afterId: "end" }, where).then((saved) => {
+        // the card went back: so does focus, unless it has moved on
+        if (!saved && document.activeElement === target) headings.current[task.status]?.focus();
+      });
       requestAnimationFrame(() => target?.focus());
     },
     onHandleKey: (event: KeyboardEvent, task: Task) => {
@@ -260,12 +275,11 @@ export function TaskBoard({
       onDragEnd={drop}
       onDragCancel={putBack}
     >
-      <ErrorBanner error={changeStatus.error} />
-      {refusal && (
-        <div className="banner banner-error" role="alert">
-          Couldn't move "{refusal.title}". {reasonFor(refusal.error)}
+      {refusals.map(({ task, reason }) => (
+        <div key={task.id} className="banner banner-error" role="alert">
+          Couldn't move "{task.title}". {reason}
         </div>
-      )}
+      ))}
       <p className="sr-only" role="status">
         {announcement}
       </p>
