@@ -198,6 +198,7 @@ a.row-title:hover, .link-button.row-title:hover { color: var(--brand); }
 }
 .status-todo { background: var(--todo); }
 .status-in_progress { background: var(--progress); }
+.status-review { background: var(--review); }
 .status-completed { background: var(--done); }
 .status-menu { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .status-toggle { min-width: 132px; justify-content: space-between; gap: var(--space-2); padding-right: var(--space-2); cursor: pointer; }
@@ -298,7 +299,7 @@ a.row-title:hover, .link-button.row-title:hover { color: var(--brand); }
 
 /* ---------- board: one column per status; cards on a sunken lane ---------- */
 /* positioned, so screen-reader-only text inside stays in the board's scroll box instead of widening the page */
-.board { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
+.board { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
 .board-column { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3); background: var(--sunken); border-radius: var(--radius-panel); }
 .column-head { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-1) var(--space-1) var(--space-2); font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-strong); color: var(--ink); }
 .column-dot { width: 10px; height: 10px; flex: none; border-radius: var(--radius-pill); }
@@ -419,6 +420,7 @@ a.strip-item { text-decoration: none; }
 a.status-seg:hover { filter: brightness(0.9); }
 @container (max-width: 18px) { .seg-count { visibility: hidden; } } /* too narrow to read: hover, label and table have it */
 .seg-completed { background: var(--done); }
+.seg-review { background: var(--review); }
 .seg-in_progress { background: var(--progress); }
 .seg-todo { background: var(--todo); }
 .chart-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); padding: 0; list-style: none; color: var(--ink-2); font-size: var(--text-sm); line-height: var(--lh-sm); }

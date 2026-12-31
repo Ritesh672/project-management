@@ -41,7 +41,7 @@ export default async function (browser, check) {
     const add = (title, extra) => api.post(`/projects/${late.id}/tasks`, { title: `${title} ${s}`, ...extra });
     await add("Done part", { assignee_id: asha.id, status: "completed", estimate_hours: 4 });
     await add("Open part", { assignee_id: asha.id, estimate_hours: 6, due_date: day(-2) });
-    await add("Nobody's part", { estimate_hours: 2, due_date: day(3) });
+    await add("Nobody's part", { status: "review", estimate_hours: 2, due_date: day(3) }); // in review is still open
     // someone with almost no time this week, so the workload shows over capacity
     busy = (
       await api.post("/users", {
@@ -52,7 +52,7 @@ export default async function (browser, check) {
         weekly_capacity_hours: 1,
       })
     ).user;
-    await add("Too much", { assignee_id: busy.id, estimate_hours: 4, due_date: day(1) });
+    await add("Too much", { assignee_id: busy.id, status: "review", estimate_hours: 4, due_date: day(1) });
 
     // someone deactivated who keeps a completed task: they still get a row, marked, and a door
     const gone = (
@@ -91,6 +91,7 @@ export default async function (browser, check) {
         Number(await tile("Tasks").innerText()) === dash.totals.tasks &&
         Number(await tile("Todo").innerText()) === dash.totals.todo &&
         Number(await tile("In progress").innerText()) === dash.totals.in_progress &&
+        Number(await tile("Review").innerText()) === dash.totals.review &&
         Number(await tile("Completed").innerText()) === dash.totals.completed,
       "the brief's totals match the server's",
     );
@@ -187,7 +188,7 @@ export default async function (browser, check) {
     const byPerson = admin.locator("section.chart-panel:has(h2:text-is('Tasks by person'))");
     await byPerson.locator("button:has-text('Show as table')").click();
     const rows = await byPerson.locator("tbody tr").count();
-    const unassignedRow = dash.unassigned.todo + dash.unassigned.in_progress + dash.unassigned.completed > 0 ? 1 : 0;
+    const unassignedRow = Object.values(dash.unassigned).some((count) => count > 0) ? 1 : 0;
     check.ok(
       rows === dash.people.length + unassignedRow &&
         (await byPerson.locator("button:has-text('Show as chart')").count()) === 1,

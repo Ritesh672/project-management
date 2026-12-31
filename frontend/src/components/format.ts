@@ -3,8 +3,12 @@ import type { TaskPriority, TaskStatus } from "../api/types";
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   todo: "Todo",
   in_progress: "In progress",
+  review: "Review",
   completed: "Completed",
 };
+
+/** The order work moves through them: filters, status menus and the board's columns. */
+export const STATUSES: TaskStatus[] = ["todo", "in_progress", "review", "completed"];
 
 export const PRIORITY_LABEL: Record<TaskPriority, string> = { high: "High", medium: "Medium", low: "Low" };
 

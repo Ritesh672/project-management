@@ -9,7 +9,7 @@ import { formatDate } from "./format";
 import { Burnup, shortDate } from "./ui/Burnup";
 import { ChartPanel } from "./ui/ChartPanel";
 import { DueDate } from "./ui/DueDate";
-import { BarName, StatusBar, StatusLegend } from "./ui/StatusBar";
+import { BarName, countTasks, StatusBar, StatusLegend } from "./ui/StatusBar";
 import { StatusPill } from "./ui/StatusPill";
 
 /**
@@ -24,15 +24,14 @@ export function ProjectOverview({ project, onOpen }: { project: Project; onOpen:
   if (overview.error) return <ErrorBanner error={overview.error} />;
   const { burnup, people, unassigned, due_soon, due_soon_total } = overview.data;
 
-  const total = (c: { todo: number; in_progress: number; completed: number }) => c.todo + c.in_progress + c.completed;
   const base = `/projects/${project.id}`;
   const rows = [
     ...people.map((p) => ({ key: String(p.id), name: p.name, counts: p, link: `assignee_id=${p.id}` })),
-    ...(total(unassigned) > 0
+    ...(countTasks(unassigned) > 0
       ? [{ key: "none", name: "Unassigned", counts: unassigned, link: "unassigned=true" }]
       : []),
   ];
-  const max = Math.max(1, ...rows.map((r) => total(r.counts)));
+  const max = Math.max(1, ...rows.map((r) => countTasks(r.counts)));
 
   return (
     <div className="dash-grid">
@@ -81,6 +80,7 @@ export function ProjectOverview({ project, onOpen }: { project: Project; onOpen:
               <tr>
                 <th>Person</th>
                 <th className="num">Completed</th>
+                <th className="num">Review</th>
                 <th className="num">In progress</th>
                 <th className="num">Todo</th>
               </tr>
@@ -90,6 +90,7 @@ export function ProjectOverview({ project, onOpen }: { project: Project; onOpen:
                 <tr key={r.key}>
                   <td>{r.name}</td>
                   <td className="num">{r.counts.completed}</td>
+                  <td className="num">{r.counts.review}</td>
                   <td className="num">{r.counts.in_progress}</td>
                   <td className="num">{r.counts.todo}</td>
                 </tr>
@@ -110,10 +111,10 @@ export function ProjectOverview({ project, onOpen }: { project: Project; onOpen:
                   <StatusBar
                     counts={r.counts}
                     label={r.name}
-                    scale={total(r.counts) / max}
+                    scale={countTasks(r.counts) / max}
                     linkFor={(s) => `${base}?status=${s}&${r.link}`}
                   />
-                  <span className="bar-total num">{total(r.counts)}</span>
+                  <span className="bar-total num">{countTasks(r.counts)}</span>
                 </li>
               ))}
             </ul>

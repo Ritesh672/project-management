@@ -23,13 +23,14 @@ export default async function (browser, check) {
   const late = await add("Ship the late fix", { assignee_id: asha.id, due_date: day(-3) });
   const plan = await add("Plan the launch email", { due_date: day(12) }); // created after, due later
   await add("Write the release notes", { status: "in_progress", due_date: day(2) });
+  await add("Check pricing", { status: "review", due_date: day(4) });
   await add("Archive the old site", { status: "completed", due_date: day(-9) });
   const stuck = await add("Wire up payments", { assignee_id: asha.id, due_date: day(20) });
   await api.patch(`/tasks/${stuck.id}`, { blocked_reason: "Waiting for the merchant account" });
 
   // the table leads with what needs doing next, and that default stays out of the URL
   await admin.goto(`${BASE}/projects/${project.id}`);
-  await admin.waitForSelector("text=Showing 1–5 of 5");
+  await admin.waitForSelector("text=Showing 1–6 of 6");
   const firstRow = await admin.locator("table tbody tr").first().innerText();
   check.ok(firstRow.includes("Ship the late fix"), "by default the overdue task comes first");
   check.ok(
@@ -54,6 +55,8 @@ export default async function (browser, check) {
   );
   const todoHead = await admin.locator("#column-todo").innerText();
   check.ok(/Todo\s*2/.test(todoHead), "each column heading shows its count");
+  const columns = (await admin.locator(".column-head").allInnerTexts()).map((t) => t.replace(/\s*\d+[^]*$/, "").trim());
+  check.ok(columns.join() === "Todo,In progress,Review,Completed", `the columns follow the work (${columns.join()})`);
   await admin.screenshot({ path: `${SHOTS}board.png`, fullPage: true });
 
   // tabs work from the keyboard: arrow keys switch views, and Back returns to the table
@@ -81,7 +84,7 @@ export default async function (browser, check) {
   await admin.keyboard.press("ArrowUp");
   check.ok(
     firstChoice === "In progress" &&
-      secondChoice === "Completed" &&
+      secondChoice === "Review" &&
       (await api.get(`/tasks/${late.id}`)).status === "todo",
     "Move opens its choices with Enter; arrow keys go between them without moving the card",
   );

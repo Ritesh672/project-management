@@ -63,7 +63,7 @@ async function showcase(api) {
   const tasks = [
     ["Build the login API", asha, "high", "in_progress", -2, 8],
     ["Fix password reset email", asha, "medium", "todo", -1, 3],
-    ["Design the landing page", ravi, "high", "in_progress", 3, 12],
+    ["Design the landing page", ravi, "high", "review", 3, 12],
     ["Write sign-up copy", ravi, "low", "completed", -10, 4],
     ["Set up analytics events", null, "medium", "todo", 9, 5],
     ["Accessibility pass on the new pages", asha, "medium", "todo", 14, 6],

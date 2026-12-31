@@ -1,10 +1,10 @@
 import { useSearchParams } from "react-router-dom";
 
 import type { TaskFilters, TaskSort, TaskStatus } from "../api/types";
+import { STATUSES } from "../components/format";
 
 const SORTS: TaskSort[] = ["attention", "created_at", "priority", "due_date"];
 const DEFAULT_SORT: TaskSort = "attention"; // what needs doing next; left out of the URL
-const STATUSES: TaskStatus[] = ["todo", "in_progress", "completed"];
 const MAX_PAGE = 100_000; // a hand-edited ?page=2e17 falls back to page 1
 
 /** Every filter off (sort and view are kept): one list, so "Clear filters" can't miss one. */

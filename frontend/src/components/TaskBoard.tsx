@@ -5,15 +5,13 @@ import { useMe } from "../api/auth";
 import { useBoardColumn, useChangeStatus } from "../api/tasks";
 import type { Task, TaskFilters, TaskStatus } from "../api/types";
 import { ErrorBanner } from "./Feedback";
-import { STATUS_LABEL } from "./format";
+import { STATUS_LABEL, STATUSES } from "./format";
 import { Avatar } from "./ui/Avatar";
 import { BlockedPill } from "./ui/BlockedPill";
 import { DueDate } from "./ui/DueDate";
 import { frozenLabel, onHold } from "./projectState";
 import { PriorityIcon } from "./ui/PriorityIcon";
 import { leftFor, StatusChoices } from "./ui/StatusPill";
-
-const STATUSES: TaskStatus[] = ["todo", "in_progress", "completed"];
 
 type Move = (task: Task, status: TaskStatus) => void;
 

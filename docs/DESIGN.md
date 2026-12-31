@@ -14,8 +14,8 @@ burnup chart, ChartPanel ("Show as table"), the admin's Home and a project's Ove
 TaskFlow is a work tool for a small team: project managers (admins) need to see what's slipping
 across projects and rebalance people; employees need their own work in under a minute a day. So the
 interface is calm and neutral, and **colour appears only where it means something**. A screen
-should read in one glance: red is what needs you now, amber is what's coming, blue is moving, green
-is done. Everything else is ink on paper.
+should read in one glance: red is what needs you now, amber is what's coming, blue is moving,
+purple is waiting for a review, green is done. Everything else is ink on paper.
 
 What we took from the tools teams already like, and what we left:
 
@@ -67,6 +67,7 @@ soft fill with darker text (inline badges), and a chart mark.
 |---|---|---|---|---|
 | Not started | Todo | `#5b6678` | `#edf0f4` / `#475467` | `#8a94a6` |
 | Moving | In progress | `#2e62e8` | `#e7eefe` / `#1f4bc4` | `#2e62e8` |
+| Being checked | Review | `#6b2a9c` | `#f0eaf5` / `#5a2285` | `#6b2a9c` |
 | Done | Completed, On track | `#13854a` | `#e3f5ea` / `#0e6b38` | `#1f9d57` |
 | Needs you now | Overdue, Blocked, Off track, over capacity, errors, Delete buttons, a plan's flags ("N need a look") | `#d4373d` | `#fdebec` / `#b4232a` | `#e5484d` |
 | Coming up | Due today or within 3 days, At risk | `#f0a20f` (dark text `#3d2a00`) | `#fdf2dc` / `#875400` | `#c98a00` (`--soon-chart`: `#f0a20f` is 1.9:1 on a sunken track) |
@@ -76,6 +77,9 @@ Rules:
 - Chart palettes are checked for colour-blind separation: Done/In progress/Todo and On track/At
   risk/Off track both pass (worst adjacent ΔE 10.1, OKLab×100; target ≥ 8). Amber sits below 3:1 on
   white, so amber marks always carry a visible label.
+- Review (T35) is a deep purple, not the usual violet: to people with deuteranopia a violet such as
+  `#7c3aed` is nearly the In progress blue (ΔE 0.7). This one stays apart from every other status
+  (worst pair 10.6, against Todo for tritanopia; 13.3 against In progress).
 - No gradients, no tinted shadows, no decorative colour.
 
 ## Type
@@ -290,9 +294,9 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
 - Pick the form by the job: a single number is a stat tile; part of a whole is one stacked bar;
   per person is horizontal bars; over time is a line. No pies with more than three parts, no 3D,
   never two y-axes.
-- Status colours as above, in a fixed order (Done, In progress, Todo). Stacked bars use the solid
-  fills (they carry white counts) and the burnup the solid lines; the colour-blind check on those
-  three passes (worst pair 18.3 ΔE for deuteranopia; 5.9 for the rare tritanopia, Todo against In
+- Status colours as above, in a fixed order (Done, Review, In progress, Todo). Stacked bars use the solid
+  fills (they carry white counts) and the burnup the solid lines; the colour-blind check on Done,
+  In progress and Todo passes (worst pair 18.3 ΔE for deuteranopia; 5.9 for the rare tritanopia, Todo against In
   progress, so every segment also carries its count, a 2 px gap and the legend). Todo is deliberately
   neutral (not started), so the check flags its low chroma by design; a segment's count is written
   on it (a count too narrow to read is hidden; the hover title, the bar's label and "Show as table"

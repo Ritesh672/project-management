@@ -5,8 +5,10 @@ import { PHONE, useMediaQuery } from "../../hooks/useMediaQuery";
 import type { StatusCounts, TaskStatus } from "../../api/types";
 import { STATUS_LABEL } from "../format";
 
-/** Fixed order everywhere a chart splits tasks by status: what's done first, then what's moving. */
-export const CHART_ORDER: TaskStatus[] = ["completed", "in_progress", "todo"];
+/** Fixed order everywhere a chart splits tasks by status: the nearest to done first. */
+export const CHART_ORDER: TaskStatus[] = ["completed", "review", "in_progress", "todo"];
+
+export const countTasks = (counts: StatusCounts): number => CHART_ORDER.reduce((sum, s) => sum + counts[s], 0);
 
 export function describeCounts(counts: StatusCounts): string {
   return CHART_ORDER.map((s) => `${counts[s]} ${STATUS_LABEL[s].toLowerCase()}`).join(", ");
@@ -31,7 +33,7 @@ export function StatusBar({
   scale?: number;
 }) {
   const phone = useMediaQuery(PHONE);
-  const total = counts.todo + counts.in_progress + counts.completed;
+  const total = countTasks(counts);
   if (total === 0) return <span className="hint">No tasks</span>;
   return (
     // with links it's a group of links; without (phones, or no linkFor) it's one image, as the

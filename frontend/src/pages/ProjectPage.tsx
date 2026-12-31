@@ -239,6 +239,7 @@ export function ProjectPage() {
         <div className="stat-row">
           <StatTile label="Todo" value={p.stats.todo} />
           <StatTile label="In progress" value={p.stats.in_progress} />
+          <StatTile label="Review" value={p.stats.review} />
           <StatTile label="Completed" value={p.stats.completed} />
           <StatTile
             label="Overdue"

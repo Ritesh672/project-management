@@ -36,7 +36,7 @@ export default async function (browser, check) {
   const project = await newProject(api, `Home screen ${s}`);
   const add = (title, extra) =>
     api.post(`/projects/${project.id}/tasks`, { title: `${title} ${s}`, assignee_id: asha.id, ...extra });
-  await add("Late", { due_date: day(-4) });
+  await add("Late", { due_date: day(-4), status: "review" });
   const today = await add("Today", { due_date: day(0) });
   const todayToo = await add("Today too", { due_date: day(0) }); // the next row, where focus should go
   const soon = await add("Soon", { due_date: day(3) });
@@ -69,6 +69,7 @@ export default async function (browser, check) {
   check.ok(await inGroup("Later", "Someday"), "a task with no due date is under Later");
   const lateText = await section(employee, "Overdue").locator(`.work-row:has-text('Late ${s}')`).innerText();
   check.ok(lateText.includes("4 days late") && lateText.includes(project.name), "a row shows its project and lateness");
+  check.ok(lateText.includes("Review"), "a task in review is still open work: late, and marked Review");
 
   // the strip's numbers match the API and each one narrows the page
   const counts = (await apiOf(employee).get("/me/summary")).counts;
@@ -179,7 +180,8 @@ export default async function (browser, check) {
   );
   await employee.route("**/api/auth/me", slowly); // the same bad order as above
   await employee.keyboard.press("Enter");
-  await employee.keyboard.press("ArrowDown"); // In progress, then Completed
+  await employee.keyboard.press("ArrowDown"); // In progress, Review, then Completed
+  await employee.keyboard.press("ArrowDown");
   await employee.keyboard.press("Enter");
   await section(employee, "Recently done").locator(`text=Today ${s}`).waitFor({ state: "attached" });
   const doneSaid = await said(employee, "Recently done");

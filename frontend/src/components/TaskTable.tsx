@@ -8,15 +8,13 @@ import { useUser } from "../api/users";
 import type { Task, TaskFilters, TaskStatus, UserWithWorkload } from "../api/types";
 import { useDebounced } from "../hooks/useDebounced";
 import { ErrorBanner } from "./Feedback";
-import { formatDate, STATUS_LABEL } from "./format";
+import { formatDate, STATUS_LABEL, STATUSES } from "./format";
 import { frozenLabel, onHold } from "./projectState";
 import { Avatar } from "./ui/Avatar";
 import { BlockedPill } from "./ui/BlockedPill";
 import { DueDate } from "./ui/DueDate";
 import { PriorityIcon } from "./ui/PriorityIcon";
 import { StatusMenu, StatusPill } from "./ui/StatusPill";
-
-const STATUSES: TaskStatus[] = ["todo", "in_progress", "completed"];
 
 /** The brief's filters, search and sort. Values come from and go to the URL. */
 export function TaskFilterBar({
