@@ -109,6 +109,7 @@ read -rs TASKFLOW_DEMO_PASSWORD; export TASKFLOW_DEMO_PASSWORD   # type it; noth
 docker compose exec -e TASKFLOW_DEMO_PASSWORD api python -m app.cli seed-sample --allow-production
 unset TASKFLOW_DEMO_PASSWORD
 ```
+
 In PowerShell, the first and last lines are:
 ```powershell
 $env:TASKFLOW_DEMO_PASSWORD = [Net.NetworkCredential]::new("", (Read-Host "Demo password" -AsSecureString)).Password
@@ -117,7 +118,9 @@ Remove-Item Env:TASKFLOW_DEMO_PASSWORD
 
 Sign in as `meera@example.com` (admin), `asha@example.com` or `ravi@example.com` (employees) with
 that password. Optional extras: `docker compose exec api python -m app.cli check-llm` tests the AI
-key; the Mailpit lines in `.env.example` send every email to a test inbox that delivers nothing.
+key; the Mailpit lines in `.env.example` send every email to a test inbox that delivers nothing. With
+email on, the demo data queues three alerts to example.com addresses, so use that inbox for it, not a
+real mail server.
 Deploying on a VM, with HTTPS: `docs/DEPLOY_NUTANIX.md`.
 
 ## Run it for development
@@ -164,9 +167,9 @@ npm run dev                                              # http://localhost:5173
 ```
 
 For AI plans and email, the worker in a third terminal (`backend`, venv active):
-`python -m app.worker`. It runs queued plans, sends queued email and runs the 9:00 job (notifications, with email off too). To see email,
-add the Mailpit lines from the end of `.env.example` to `backend/.env`, restart the API and the
-worker, and open `http://localhost:8025`. `python -m app.cli check-mail you@example.com` sends one
+`python -m app.worker`. It runs queued plans, sends queued email and runs the 9:00 job (notifications,
+with email off too). To see email, add the Mailpit lines from the end of `.env.example` to
+`backend/.env`, restart the API and the worker, and open `http://localhost:8025`. `python -m app.cli check-mail you@example.com` sends one
 test email; `python -m app.cli check-llm` tests the AI key; `python -m app.cli try-plan --scope
 tests/fixtures/scopes/landing_page.txt` drafts a plan with the real model and prints what it cost,
 saving nothing.

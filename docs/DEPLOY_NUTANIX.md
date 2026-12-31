@@ -133,8 +133,8 @@ morning's run sends what still applies).
 
 ## 5c. Demo data (optional, for a review)
 
-To show TaskFlow with believable data: the three demo people (one admin, two employees) and three
-sample projects with a few weeks of history and an AI plan waiting for review. On a production
+To show TaskFlow with believable data: the three demo people (one admin, two employees) and four
+sample projects, one archived, with a few weeks of history and an AI plan waiting for review. On a production
 server the seed commands refuse unless told `--allow-production` and given a demo password of your
 own (10 or more characters, not the one in the README), so nobody can sign in with a published
 password. They also refuse beside projects of the server's own, so a real deployment never gets
@@ -146,9 +146,9 @@ docker compose exec -e TASKFLOW_DEMO_PASSWORD api python -m app.cli seed-sample 
 unset TASKFLOW_DEMO_PASSWORD
 ```
 `seed-sample` adds the people too. Sign in as `meera@example.com` (admin), `asha@example.com` or
-`ravi@example.com` (employees) with that password. The sample data queues a blocked alert to the
-demo admin's example.com address: use the demo inbox (5b), where it shows up, rather than a real
-mail server. Running the command again changes nothing.
+`ravi@example.com` (employees) with that password. With email on, the sample data queues
+three alerts (a blocked task and a Critical issue) to the demo people's example.com addresses: use the
+demo inbox (5b), where they show up, not a real mail server. Running the command again changes nothing.
 
 ## 6. HTTPS
 

@@ -464,7 +464,7 @@ def test_the_sample_projects_email_their_blocked_task_when_email_is_on(
 
     [email] = blocked_emails(db_session)  # the sample's blocked task is High priority
     assert db_session.get_one(Task, email.task_id).blocked_reason is not None
-    assert "Queued 1 blocked alert email(s) for the demo inbox." in capsys.readouterr().out
+    assert "1 about a blocked task" in capsys.readouterr().out
 
 
 def test_only_the_named_projects_alert(

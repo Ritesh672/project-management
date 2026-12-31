@@ -1,22 +1,24 @@
 """What people did on the sample projects: comments, issues, notifications, two
 attachments and an archived project.
 
-`python -m app.cli seed-sample` calls it for the projects it just added. Everything goes through the
-app's own services, as the demo people would have done it, each step at its own time in the past.
+`python -m app.cli seed-sample` calls it for the projects it just added. It goes through the app's
+own services, as the demo people would have done it, each step at its own time in the past. Two
+things don't: the tasks themselves, which `app/seed.py` writes straight to their table, and the
+times an issue was made and last changed, which the database would set to now.
 """
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import BinaryIO
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.clock import Clock
 from app.core.config import Settings
 from app.core.storage import FileStorage
-from app.models import Issue, Project, Task, User
-from app.models.enums import IssueSeverity, IssueStatus, TaskStatus
-from app.repositories.users import UserRepository
+from app.models import Issue, Notification, Project, Task, User
+from app.models.enums import IssueSeverity, IssueStatus, NotificationKind, TaskStatus
 from app.schemas.comments import CommentCreate
 from app.schemas.issues import IssueCreate, IssueUpdate
 from app.seed import ARCHIVED_PROJECT, ASHA, DEMO_PEOPLE, MEERA, RAVI
@@ -114,11 +116,11 @@ SAMPLE_ISSUES = (
         "Password reset emails never arrive",
         "Ask for a reset link on the sign-in page: no email comes, not even in the spam folder.",
         IssueSeverity.CRITICAL,
-        1,
+        0.25,  # six hours: an alert not emailed within a day of this never is
         RAVI,
         task="Fix password reset email",
         given_to=ASHA,
-        comments=(Said(0.8, RAVI, "@Asha Rao two more customers asked about this."),),
+        comments=(Said(0.12, RAVI, "@Asha Rao two more customers asked about this."),),
     ),
     SampleIssue(
         "Cookie notice covers the sign-up button",
@@ -156,41 +158,70 @@ def archive_sample(session: Session, clock: Clock, added: list[str]) -> bool:
     return True
 
 
-def seed_history(
-    session: Session, clock: Clock, settings: Settings, storage: FileStorage, added: list[str]
-) -> bool:
-    """Add the comments, issues, notifications and attachments if both projects they are about
-    were just added; True if so. Not when a demo person was since deactivated or changed role:
-    they couldn't have done their part."""
-    people = {p.email: UserRepository(session).get_by_email(p.email) for p in DEMO_PEOPLE}
-    as_seeded = all(
-        (user := people[p.email]) and user.is_active and user.role == p.role for p in DEMO_PEOPLE
-    )
-    if not {WEBSITE, BETA} <= set(added) or not as_seeded:
-        return False
-    history = _History(session, clock, settings, people)
-    history.write()
-    history.attach(storage)
-    return True
+class SeedStorage(FileStorage):
+    """The uploads folder, remembering what was stored: a rollback doesn't delete files."""
+
+    def __init__(self, storage: FileStorage) -> None:
+        super().__init__(storage.root)
+        self.storage = storage
+        self.stored: list[str] = []
+
+    def write(self, key: str, source: BinaryIO, *, at_most: int) -> int:
+        """Store it, and remember it."""
+        self.stored.append(key)
+        return self.storage.write(key, source, at_most=at_most)
+
+    def undo(self) -> None:
+        """Delete everything that was stored."""
+        self.remove(*self.stored)
 
 
-class _History:
-    def __init__(
-        self, session: Session, clock: Clock, settings: Settings, people: dict[str, User]
-    ) -> None:
-        self.session, self.clock, self.settings, self.people = session, clock, settings, people
+def history_obstacle(session: Session, added: list[str]) -> str | None:
+    """Why the history can't be added, or None. It needs both projects it is about to be new, and
+    the demo people as they were made, or they couldn't have done their part."""
+    if not {WEBSITE, BETA} <= set(added):
+        return (
+            f'they come only with a new "{WEBSITE}" and "{BETA}", and older ones are here. '
+            "To get them, delete those two projects and run this again"
+        )
+    people = _demo_people(session)
+    if not all(people[p.email].is_active and people[p.email].role == p.role for p in DEMO_PEOPLE):
+        return "a demo person was deactivated or changed role"
+    return None
+
+
+def has_history(session: Session) -> bool:
+    """Whether an earlier run added it (issues are never deleted on their own)."""
+    titles = [sample.title for sample in SAMPLE_ISSUES]
+    return session.scalar(select(Issue.id).where(Issue.title.in_(titles)).limit(1)) is not None
+
+
+def _demo_people(session: Session) -> dict[str, User]:
+    emails = [person.email for person in DEMO_PEOPLE]
+    return {p.email: p for p in session.scalars(select(User).where(User.email.in_(emails)))}
+
+
+class SampleHistory:
+    """Writes the history of the two projects, just added (`history_obstacle` is None)."""
+
+    def __init__(self, session: Session, clock: Clock, settings: Settings) -> None:
+        self.session, self.clock, self.settings = session, clock, settings
+        self.people = _demo_people(session)
         rows = session.scalars(
             select(Task).join(Task.project).where(Project.name.in_([WEBSITE, BETA]))
         )
         self.tasks = {(task.project.name, task.title): task for task in rows}
 
-    def write(self) -> None:
+    def write(self) -> int:
+        """Add the comments, issues and notifications; how many emails the issues queued."""
         self._ring_for_tasks()
         for project, title, said in SAMPLE_COMMENTS:
             self._comment("task", self.tasks[project, title].id, said)
         for sample in SAMPLE_ISSUES:
             self._issue(sample)
         self._read_older_notifications()
+        alerts = Notification.kind == NotificationKind.ISSUE_ALERT
+        return self.session.scalar(select(func.count(Notification.id)).where(alerts)) or 0
 
     def attach(self, storage: FileStorage) -> None:
         """An image on the landing page task and a PDF on its project."""
