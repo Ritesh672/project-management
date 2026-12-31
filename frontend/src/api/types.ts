@@ -215,6 +215,27 @@ export type ProjectOverview = {
   due_soon_total: number;
 };
 
+// ---------- notifications and comments ----------
+
+export type NotificationKind =
+  "task_assigned" | "status_changed" | "task_blocked" | "due_soon" | "overdue" | "late_untouched" | "mentioned";
+
+/** One thing the person was told. `text` is a whole sentence, saved when it happened. */
+export type Notification = {
+  id: number;
+  kind: NotificationKind;
+  text: string;
+  /** Who caused it; null for the daily reminders. */
+  actor: PersonRef | null;
+  /** Null once the project or task has been deleted (or, for a whole AI plan, no single task). */
+  project_id: number | null;
+  task_id: number | null;
+  read_at: string | null;
+  created_at: string;
+};
+
+export type Comment = { id: number; author: PersonRef; body: string; created_at: string };
+
 // ---------- AI plans ----------
 
 export type PlanStatus = "queued" | "running" | "ready" | "failed" | "applied";

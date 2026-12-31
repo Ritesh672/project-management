@@ -205,14 +205,16 @@ class TaskRepository(Repository[Task]):
         )
         return {task.id: task for task in tasks}
 
-    def due_soon(self, first: date, last: date) -> list[Task]:
-        """Open, assigned tasks due between `first` and `last` in followed-up projects."""
+    def due_by(self, last: date) -> list[Task]:
+        """Open, assigned tasks due on or before `last` (overdue ones too) in followed-up
+        projects, with their project."""
         return list(
             self.session.scalars(
                 select(Task)
                 .join(Task.project)
+                .options(selectinload(Task.project))
                 .where(OPEN, Project.ongoing, Task.assignee_id.is_not(None))
-                .where(Task.due_date.between(first, last))
+                .where(Task.due_date <= last)
                 .order_by(Task.assignee_id, Task.due_date, Task.id)
             )
         )

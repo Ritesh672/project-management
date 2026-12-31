@@ -25,9 +25,11 @@ that failed validation (422); `request_id` matches the `X-Request-ID` header and
 - [health](#health): 1 endpoint
 - [auth](#auth): 4 endpoints
 - [people](#people): 5 endpoints
-- [projects](#projects): 12 endpoints
+- [projects](#projects): 13 endpoints
 - [tasks](#tasks): 6 endpoints
+- [comments](#comments): 3 endpoints
 - [me](#me): 1 endpoint
+- [notifications](#notifications): 4 endpoints
 - [dashboard](#dashboard): 1 endpoint
 - [ai plans](#ai-plans): 7 endpoints
 - [Schemas](#schemas)
@@ -380,6 +382,27 @@ Responses:
 | 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
+### `GET /api/projects/{project_id}/members`
+
+**A project's members** · **Access:** signed in
+
+Its manager and the active people with a task in it, by name: who a comment can mention.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | list of [PersonRef](#personref) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
 ### `GET /api/projects/{project_id}/overview`
 
 **Project overview** · **Access:** signed in
@@ -576,7 +599,7 @@ Responses:
 |---|---|---|
 | 200 | Successful Response | [Page_TaskRead_](#page_taskread_) |
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
-| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not a project of yours | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
 ### `POST /api/projects/{project_id}/tasks`
@@ -611,7 +634,7 @@ Responses:
 | 201 | Successful Response | [TaskRead](#taskread) |
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
 | 403 | Admins only | [ErrorResponse](#errorresponse) |
-| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not a project of yours | [ErrorResponse](#errorresponse) |
 | 409 | The project is archived | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
@@ -651,7 +674,7 @@ Responses:
 
 **One task** · **Access:** signed in
 
-Admins see any task; employees see their own.
+Admins see any task; employees any of a project they are a member of.
 
 Path parameters:
 
@@ -665,7 +688,7 @@ Responses:
 |---|---|---|
 | 200 | Successful Response | [TaskRead](#taskread) |
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
-| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not a project of yours | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
 ### `PATCH /api/tasks/{task_id}`
@@ -700,8 +723,8 @@ Responses:
 |---|---|---|
 | 200 | Successful Response | [TaskRead](#taskread) |
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
-| 403 | Employees may only change the status | [ErrorResponse](#errorresponse) |
-| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 403 | Employees: only the status and blocked flag of their own tasks | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not a project of yours | [ErrorResponse](#errorresponse) |
 | 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
@@ -724,8 +747,89 @@ Responses:
 | 204 | Successful Response | — |
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
 | 403 | Admins only | [ErrorResponse](#errorresponse) |
-| 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 404 | No such task or project, or not a project of yours | [ErrorResponse](#errorresponse) |
 | 409 | The project is archived | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+## comments
+
+### `GET /api/tasks/{task_id}/comments`
+
+**A task's comments** · **Access:** signed in
+
+Newest first.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `task_id` | integer | yes | Record id |
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `limit` | integer | no | 1–100; default `50`; Page size, 1–100 |
+| `offset` | integer | no | at least 0; default `0`; How many items to skip |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_CommentRead_](#page_commentread_) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such task, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/tasks/{task_id}/comments`
+
+**Comment on a task** · **Access:** signed in
+
+`@Full Name` notifies that member of the project in the app; other names are plain text.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `task_id` | integer | yes | Record id |
+
+Body (application/json, [CommentCreate](#commentcreate)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `body` | string | yes | 1–2000 characters; Plain text; `@Full Name` mentions a project member |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 201 | Successful Response | [CommentRead](#commentread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such task, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `DELETE /api/comments/{comment_id}`
+
+**Delete a comment** · **Access:** signed in
+
+Your own; admins may delete any.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `comment_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Someone else's comment (employees) | [ErrorResponse](#errorresponse) |
+| 404 | No such comment, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
 ## me
@@ -741,6 +845,79 @@ Responses:
 | Status | Meaning | Body |
 |---|---|---|
 | 200 | Successful Response | [MyWorkSummary](#myworksummary) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+## notifications
+
+### `GET /api/notifications`
+
+**Your notifications** · **Access:** signed in
+
+What you were told, newest first.
+
+Query parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `unread` | boolean | no | default `false`; Only the ones you haven't read |
+| `limit` | integer | no | 1–100; default `50`; Page size, 1–100 |
+| `offset` | integer | no | at least 0; default `0`; How many items to skip |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [Page_NotificationRead_](#page_notificationread_) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/notifications/unread-count`
+
+**How many you haven't read** · **Access:** signed in
+
+The number on the bell; the app asks every 30 seconds.
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [UnreadCount](#unreadcount) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/notifications/{notification_id}/read`
+
+**Mark one read** · **Access:** signed in
+
+Marking it again changes nothing.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `notification_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such notification, or not yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/notifications/read-all`
+
+**Mark all your notifications read** · **Access:** signed in
+
+Other people's are untouched.
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
 | 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
@@ -969,6 +1146,25 @@ One day: the hours of work on the project so far, and the hours done.
 | `scope_hours` | number | yes | Estimates of the tasks created by the end of the day |
 | `completed_hours` | number | yes | Estimates of the tasks completed by then |
 
+### CommentCreate
+
+A new comment on a task.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `body` | string | yes | 1–2000 characters; Plain text; `@Full Name` mentions a project member |
+
+### CommentRead
+
+A comment as the API shows it.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `author` | [PersonRef](#personref) | yes |  |
+| `body` | string | yes |  |
+| `created_at` | date-time | yes |  |
+
 ### Dashboard
 
 Everything on the admin's Home, worked out with a handful of grouped queries.
@@ -1145,6 +1341,21 @@ What needs the signed-in person, across every project they work on.
 | `counts` | [MyWorkCounts](#myworkcounts) | yes |  |
 | `groups` | [MyWorkGroups](#myworkgroups) | yes |  |
 
+### NotificationRead
+
+One thing you were told. The text was saved when it happened; the ids are for linking, and opening one checks access as usual. Nothing about the project or task as it is now is here, because you may no longer be able to see it.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `kind` | [UserNotificationKind](#usernotificationkind) | yes |  |
+| `text` | string | yes |  |
+| `actor` | [PersonRef](#personref) or null | yes |  |
+| `project_id` | integer or null | yes |  |
+| `task_id` | integer or null | yes |  |
+| `read_at` | date-time or null | yes |  |
+| `created_at` | date-time | yes |  |
+
 ### OverviewPerson
 
 Someone with tasks on the project.
@@ -1157,6 +1368,24 @@ Someone with tasks on the project.
 | `id` | integer | yes |  |
 | `name` | string | yes |  |
 | `overdue` | integer | yes |  |
+
+### Page_CommentRead_
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | list of [CommentRead](#commentread) | yes |  |
+| `total` | integer | yes |  |
+| `limit` | integer | yes |  |
+| `offset` | integer | yes |  |
+
+### Page_NotificationRead_
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `items` | list of [NotificationRead](#notificationread) | yes |  |
+| `total` | integer | yes |  |
+| `limit` | integer | yes |  |
+| `offset` | integer | yes |  |
 
 ### Page_ProjectRead_
 
@@ -1546,6 +1775,14 @@ The brief's totals: projects, tasks, and tasks by status.
 | `projects` | integer | yes |  |
 | `tasks` | integer | yes |  |
 
+### UnreadCount
+
+The number on the bell.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `unread` | integer | yes |  |
+
 ### UserCreate
 
 A new person; they set their own password from the invite link.
@@ -1557,6 +1794,12 @@ A new person; they set their own password from the invite link.
 | `role` | [Role](#role) | no | default `"employee"` |
 | `job_role` | string or null | no | 1–80 characters |
 | `weekly_capacity_hours` | integer | no | 1–60; default `40` |
+
+### UserNotificationKind
+
+Every kind of in-app notification: what the bell can say (not emails).
+
+One of: `task_assigned`, `status_changed`, `task_blocked`, `due_soon`, `overdue`, `late_untouched`, `mentioned`.
 
 ### UserRead
 

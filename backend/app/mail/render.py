@@ -25,8 +25,13 @@ SUBJECTS = {
     "invite": "You're invited to TaskFlow",
     "check": "TaskFlow test email",
     "reminder": (
-        "{% if tasks|length == 1 %}Due {{ tasks[0].due_words or (tasks[0].due|day) }}: "
+        "{% set late = tasks|selectattr('days_late')|list|length %}"
+        "{% if tasks|length == 1 and late %}Overdue: {{ tasks[0].title }}"
+        "{% elif tasks|length == 1 %}Due {{ tasks[0].due_words or (tasks[0].due|day) }}: "
         "{{ tasks[0].title }}"
+        "{% elif late == tasks|length %}{{ late }} tasks are overdue"
+        "{% elif late %}{{ tasks|length }} tasks need you: {{ late }} overdue, "
+        "{{ tasks|length - late }} due soon"
         "{% else %}{{ tasks|length }} tasks due by {{ last_due|day }}{% endif %}"
     ),
     "escalation": (

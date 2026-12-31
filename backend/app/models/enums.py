@@ -105,6 +105,18 @@ class NotificationStatus(StrEnum):
     SKIPPED = "skipped"  # nothing left to say when its turn came
 
 
+class UserNotificationKind(StrEnum):
+    """Every kind of in-app notification: what the bell can say (not emails)."""
+
+    TASK_ASSIGNED = "task_assigned"
+    STATUS_CHANGED = "status_changed"
+    TASK_BLOCKED = "task_blocked"
+    DUE_SOON = "due_soon"
+    OVERDUE = "overdue"
+    LATE_UNTOUCHED = "late_untouched"
+    MENTIONED = "mentioned"
+
+
 def text_enum(enum_cls: type[StrEnum], name: str) -> SAEnum:
     """Store a StrEnum as text guarded by a named CHECK constraint.
 

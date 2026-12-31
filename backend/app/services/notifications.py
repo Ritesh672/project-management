@@ -1,9 +1,11 @@
 """Who gets which email, and whether it is still worth sending (docs/ARCHITECTURE.md, *Email*).
 
 The API and the worker's jobs queue emails here, in the same transaction as the change that
-causes them; nothing is queued while email is off. The worker's sender asks this service, just
-before sending, to check each leased row against the data as it is now and to gather what the
-email will say. Rendering and SMTP live in `app/mail/`; the loop in `app/worker/sender.py`.
+causes them; nothing is queued while email is off. Most events only ring the bell
+(`app/services/inbox.py`); `is_crucial` decides which tasks also email. The worker's sender asks
+this service, just before sending, to check each leased row against the data as it is now and to
+gather what the email will say. Rendering and SMTP live in `app/mail/`; the loop in
+`app/worker/sender.py`.
 """
 
 import uuid
@@ -24,6 +26,7 @@ from app.models.enums import (
     NotificationKind,
     NotificationStatus,
     ProjectStatus,
+    TaskPriority,
     TaskStatus,
 )
 from app.repositories.notifications import Leased, NotificationRepository
@@ -31,11 +34,13 @@ from app.repositories.projects import ProjectRepository
 from app.repositories.tasks import TaskRepository
 from app.repositories.users import UserRepository
 from app.schemas.users import InviteEmailRead
+from app.services.inbox import InboxService
 from app.services.links import issue_password_link
 from app.services.projects import ProjectService
 
 NOT_SENT_IN_A_DAY = "Not sent within a day: check the mail settings."
 STALE = "Not sent on the day it was for."
+NOT_CRUCIAL = "The task is no longer High priority."
 REMINDER_DAYS = 2  # a task is mentioned from the second working day before it is due
 UNMOVED_DAYS = 2  # a late task escalates once untouched for two full working days
 WEEK = timedelta(days=7)
@@ -48,11 +53,33 @@ HEALTH_WORDS = {
 
 @dataclass(frozen=True)
 class DailyRun:
-    """What one run of the 9:00 job queued."""
+    """What one run of the 9:00 job did: bells rung, and emails queued by kind."""
 
+    bells: int = 0
     reminders: int = 0
     escalations: int = 0
     reports: int = 0
+
+
+@dataclass(frozen=True)
+class BlockedAlert:
+    """How the manager is told of a blocked task."""
+
+    rang: bool = False
+    emailed: bool = False
+
+
+def is_crucial(task: Task) -> bool:
+    """Whether a reminder or a blocked alert about this task is worth an email beside the bell.
+    Asked when the email is queued and again just before it is sent. (A late task nobody is
+    moving is crucial whatever its priority, so escalations don't ask.)"""
+    return task.priority == TaskPriority.HIGH
+
+
+def _concerns_manager(task: Task, actor: User) -> bool:
+    """Whether the manager is told what `actor` did to a blocked task: not their own action, and
+    not in a project that isn't ongoing."""
+    return task.project.ongoing and actor.id != task.project.manager_id
 
 
 @dataclass
@@ -76,6 +103,7 @@ class NotificationService:
         self.users = UserRepository(session)
         self.tasks = TaskRepository(session)
         self.projects = ProjectRepository(session)
+        self.inbox = InboxService(session, clock)
 
     # queueing
 
@@ -92,63 +120,101 @@ class NotificationService:
             self.clock.now(),
         )
 
-    def queue_blocked_alert(self, task: Task, flagged_by: User) -> bool:
+    def alert_blocked(self, task: Task, flagged_by: User) -> BlockedAlert:
         """Tell the project's manager that `task` was just flagged as blocked, unless they set
-        the flag themselves or the project isn't ongoing (paused, completed or archived). False
-        while email is off."""
-        project = task.project
-        if (
-            not self.settings.mail_enabled
-            or not project.ongoing
-            or flagged_by.id == project.manager_id
-        ):
+        the flag themselves or the project isn't ongoing (paused, completed or archived): the
+        bell always, an email too when the task is crucial and email is on."""
+        if not _concerns_manager(task, flagged_by):
+            return BlockedAlert()
+        rang = self.inbox.task_blocked(flagged_by, task) > 0
+        return BlockedAlert(rang, self._queue_blocked_email(task))
+
+    def blocked_task_raised(self, task: Task, raised_by: User) -> None:
+        """An already blocked task just became crucial: its manager heard the bell when it was
+        flagged, so only the email is due, under the same guards."""
+        if _concerns_manager(task, raised_by):
+            self._queue_blocked_email(task)
+
+    def _queue_blocked_email(self, task: Task) -> bool:
+        """Queue the manager's alert if the task is crucial and email is on, replacing an unsent
+        one, so flagging or raising it again and again never lists it twice."""
+        if not self.settings.mail_enabled or not is_crucial(task):
             return False
+        manager_id = task.project.manager_id
+        self.notifications.skip_queued_blocked_alert(
+            task.id, manager_id, "A newer alert replaced it."
+        )
         return self.notifications.queue(
             NotificationKind.BLOCKED_ALERT,
-            project.manager_id,
+            manager_id,
             f"blocked:task:{task.id}:{uuid.uuid4().hex}",
             self.clock.now(),
             task.id,
         )
 
     def queue_daily(self) -> DailyRun:
-        """The 9:00 job, in one transaction so the sender never sees half of anyone's rows:
-        reminders to assignees, escalations to managers (one follow-up email per person per
-        day), and on Mondays the reports. Running it again the same day queues nothing new."""
+        """The 9:00 job, in one transaction so the sender never sees half of anyone's rows. The
+        bells always; with email on, also reminders to assignees, escalations to managers (one
+        follow-up email per person per day), and on Mondays the reports. Running it again the
+        same day adds nothing new."""
         today = self.clock.today()
-        if not self.settings.mail_enabled or not is_working_day(today):
+        if not is_working_day(today):
             return DailyRun()
+        due = self.tasks.due_by(add_working_days(today, REMINDER_DAYS))
+        untouched = self.tasks.late_and_unmoved(today, self._unmoved_since(today))
+        # Bells first: they reference each task's project and then the task, the order in which
+        # resuming a project locks them; an email row references only the task.
+        bells = self.inbox.daily(due, untouched, today)
+        reminders = escalations = reports = 0
+        if self.settings.mail_enabled:
+            reminders, escalations = self._queue_follow_ups(due, untouched, today)
+            reports = self._queue_reports(today)
+        self.session.commit()
+        return DailyRun(bells, reminders, escalations, reports)
+
+    def _queue_follow_ups(
+        self, due: list[Task], untouched: list[Task], today: date
+    ) -> tuple[int, int]:
+        """Reminder and escalation rows, for people who haven't had a follow-up email today."""
         now = self.clock.now()
         start = self._start_of(today)
         self.notifications.skip_stale_followups(start, STALE)
         followed_up = self.notifications.followed_up_since(start)
-        reminders = escalations = reports = 0
-        last_day = add_working_days(today, REMINDER_DAYS)
-        for task in self.tasks.due_soon(today, last_day):
+        reminded: list[int] = []  # who each reminder row is for
+        for task in due:
             assert task.assignee_id is not None and task.due_date is not None  # by the query
-            if task.assignee_id in followed_up:
+            if task.assignee_id in followed_up or not is_crucial(task):
                 continue
-            key = f"reminder:task:{task.id}:{task.due_date}:{task.assignee_id}"
-            reminders += self.notifications.queue(
+            event = "overdue" if task.due_date < today else "reminder"
+            key = f"{event}:task:{task.id}:{task.due_date}:{task.assignee_id}"
+            if self.notifications.queue(
                 NotificationKind.REMINDER, task.assignee_id, key, now, task.id
-            )
-        for task in self.tasks.late_and_unmoved(today, self._unmoved_since(today)):
+            ):
+                reminded.append(task.assignee_id)
+        followed_up.update(reminded)  # someone who is also a manager gets the other kind tomorrow
+        escalations = 0
+        for task in untouched:
             manager_id = task.project.manager_id
             if manager_id in followed_up:
                 continue
-            key = f"escalation:task:{task.id}:{task.due_date}"
+            key = f"escalation:task:{task.id}:{task.due_date}:{manager_id}"
             escalations += self.notifications.queue(
                 NotificationKind.ESCALATION, manager_id, key, now, task.id
             )
-        if today.weekday() == 0:
-            year, week, _ = today.isocalendar()
-            for manager_id in sorted({p.manager_id for p in self.projects.reported()}):
-                key = f"weekly:user:{manager_id}:{year}-W{week:02d}"
-                reports += self.notifications.queue(
-                    NotificationKind.WEEKLY_REPORT, manager_id, key, now
-                )
-        self.session.commit()
-        return DailyRun(reminders, escalations, reports)
+        return len(reminded), escalations
+
+    def _queue_reports(self, today: date) -> int:
+        """Mondays: one report row per manager with a project to report on."""
+        if today.weekday() != 0:
+            return 0
+        year, week, _ = today.isocalendar()
+        reports = 0
+        for manager_id in sorted({p.manager_id for p in self.projects.reported()}):
+            key = f"weekly:user:{manager_id}:{year}-W{week:02d}"
+            reports += self.notifications.queue(
+                NotificationKind.WEEKLY_REPORT, manager_id, key, self.clock.now()
+            )
+        return reports
 
     def skip_invites(self, user_id: int, reason: str) -> None:
         """Stop a person's queued invites (a link was copied instead, or they were deactivated);
@@ -267,6 +333,8 @@ class NotificationService:
                 outcome.skipped[row.id] = "The task is no longer blocked."
             elif task.project.manager_id != recipient.id:  # type: ignore[union-attr]
                 outcome.skipped[row.id] = "The project has a new manager."
+            elif not is_crucial(task):  # type: ignore[arg-type]
+                outcome.skipped[row.id] = NOT_CRUCIAL
             else:
                 assert task is not None
                 items.append((row.id, self._task_line(task, today)))
@@ -349,13 +417,14 @@ class NotificationService:
         return None
 
     def _reminder_obstacle(self, task: Task, recipient: User) -> str | None:
-        today = self.clock.today()
+        """Due soon or overdue both still deserve a reminder, which words each as it is now."""
         if task.assignee_id != recipient.id:
             return "The task was reassigned."
-        if task.due_date is None or not today <= task.due_date <= add_working_days(
-            today, REMINDER_DAYS
-        ):
+        last_day = add_working_days(self.clock.today(), REMINDER_DAYS)
+        if task.due_date is None or task.due_date > last_day:
             return "The due date moved."
+        if not is_crucial(task):
+            return NOT_CRUCIAL
         return None
 
     def _escalation_obstacle(self, task: Task, recipient: User) -> str | None:

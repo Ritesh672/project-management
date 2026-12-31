@@ -6,6 +6,7 @@ import { AllTasksPage } from "./pages/AllTasksPage";
 import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { MyWorkPage } from "./pages/MyWorkPage";
+import { NotificationsPage } from "./pages/NotificationsPage";
 import { PeoplePage } from "./pages/PeoplePage";
 import { PlanPage } from "./pages/PlanPage";
 import { ProjectPage } from "./pages/ProjectPage";
@@ -43,6 +44,7 @@ export default function App() {
           }
         />
         <Route path="my-work" element={<MyWorkPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:projectId" element={<ProjectPage />} />
         <Route

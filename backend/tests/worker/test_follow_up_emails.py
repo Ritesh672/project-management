@@ -1,4 +1,8 @@
-"""The follow-up emails as sent: what each says, and what the check at send time stops."""
+"""The follow-up emails as sent: what each says, and what the check at send time stops.
+
+Tasks here are High priority unless a test says otherwise: only those email a reminder or a
+blocked alert.
+"""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -11,13 +15,20 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.mail.mailer import Mailer
 from app.models import Notification, Project, Task, User
-from app.models.enums import NotificationKind, NotificationStatus, ProjectStatus, TaskStatus
+from app.models.enums import (
+    NotificationKind,
+    NotificationStatus,
+    ProjectStatus,
+    TaskPriority,
+    TaskStatus,
+)
 from app.repositories.notifications import NotificationRepository
 from app.schemas.tasks import TaskUpdate
 from app.services.notifications import NOT_SENT_IN_A_DAY, STALE, NotificationService
 from app.services.tasks import TaskService
 from app.worker.sender import MailSender
-from tests.factories import make_admin, make_project, make_task, make_user
+from tests import factories
+from tests.factories import make_admin, make_project, make_user
 from tests.fakes import FakeMailServer, FrozenClock
 
 MAIL = Settings(
@@ -30,6 +41,11 @@ MAIL = Settings(
 )
 MON, TUE, WED = date(2027, 1, 11), date(2027, 1, 12), date(2027, 1, 13)
 QUIET = "The project is paused, completed or archived."
+
+
+def make_task(db_session: Session, **kw: object) -> Task:
+    kw.setdefault("priority", TaskPriority.HIGH)
+    return factories.make_task(db_session, **kw)  # type: ignore[arg-type]
 
 
 @pytest.fixture()
@@ -122,6 +138,113 @@ def test_several_tasks_go_in_one_reminder(
     assert message["Subject"] == "2 tasks due by Wed 13 Jan"  # type: ignore[index]
     plain, _ = parts(message)
     assert "due today" in plain and "due Wed 13 Jan" in plain
+
+
+def test_an_overdue_task_says_so(
+    db_session: Session,
+    clock: FrozenClock,
+    sender: MailSender,
+    server: FakeMailServer,
+    site: Project,
+    asha: User,
+) -> None:
+    make_task(
+        db_session,
+        project=site,
+        assignee=asha,
+        title="Fix the login",
+        due_date=date(2027, 1, 8),
+    )
+    queue_daily(db_session, clock)
+
+    sender.run_pass()
+
+    [message] = to(server, "asha@example.com")
+    assert message["Subject"] == "Overdue: Fix the login"  # type: ignore[index]
+    for part in parts(message):
+        assert "This is overdue:" in part
+        assert "Website relaunch, was due Fri 8 Jan (3 days late)" in part
+        assert "due soon" not in part
+
+
+def test_several_overdue_tasks_are_counted_in_the_subject(
+    db_session: Session,
+    clock: FrozenClock,
+    sender: MailSender,
+    server: FakeMailServer,
+    site: Project,
+    asha: User,
+) -> None:
+    for day in (date(2027, 1, 7), date(2027, 1, 10)):
+        make_task(db_session, project=site, assignee=asha, title=f"Due {day}", due_date=day)
+    queue_daily(db_session, clock)
+
+    sender.run_pass()
+
+    [message] = to(server, "asha@example.com")
+    assert message["Subject"] == "2 tasks are overdue"  # type: ignore[index]
+    plain, _ = parts(message)
+    assert "These are overdue:" in plain and "(1 day late)" in plain
+
+
+def test_overdue_and_due_soon_share_one_email_each_under_its_own_words(
+    db_session: Session,
+    clock: FrozenClock,
+    sender: MailSender,
+    server: FakeMailServer,
+    site: Project,
+    asha: User,
+) -> None:
+    make_task(db_session, project=site, assignee=asha, title="Soon one", due_date=TUE)
+    make_task(db_session, project=site, assignee=asha, title="Soon two", due_date=WED)
+    make_task(db_session, project=site, assignee=asha, title="Late one", due_date=date(2027, 1, 8))
+    queue_daily(db_session, clock)
+
+    sender.run_pass()
+
+    [message] = to(server, "asha@example.com")
+    assert message["Subject"] == "3 tasks need you: 1 overdue, 2 due soon"  # type: ignore[index]
+    for part in parts(message):
+        order = [part.index(w) for w in ("is overdue:", "Late one", "are due soon:", "Soon one")]
+        assert order == sorted(order)
+        assert "was due Fri 8 Jan" in part and "due tomorrow" in part
+
+
+def test_a_task_lowered_from_high_before_the_email_goes_is_skipped(
+    db_session: Session,
+    clock: FrozenClock,
+    sender: MailSender,
+    server: FakeMailServer,
+    site: Project,
+    asha: User,
+) -> None:
+    soon = make_task(db_session, project=site, assignee=asha, due_date=TUE)
+    late = make_task(db_session, project=site, assignee=asha, due_date=date(2027, 1, 8))
+    stuck = make_task(db_session, project=site, assignee=asha, due_date=date(2027, 1, 29))
+    nobodys = make_task(db_session, project=site, due_date=date(2027, 1, 8))
+    TaskService(db_session, clock, MAIL).update(
+        asha, stuck.id, TaskUpdate(blocked_reason="Vendor late")
+    )
+    queue_daily(db_session, clock)
+    for task in (soon, late, stuck, nobodys):
+        task.priority = TaskPriority.MEDIUM
+    db_session.flush()
+
+    sender.run_pass()
+
+    for task, kind in (
+        (soon, NotificationKind.REMINDER),
+        (late, NotificationKind.REMINDER),
+        (stuck, NotificationKind.BLOCKED_ALERT),
+    ):
+        row = row_of(db_session, task, kind)
+        assert (row.status, row.error) == (
+            NotificationStatus.SKIPPED,
+            "The task is no longer High priority.",
+        )
+    # late with nobody moving it is crucial at any priority
+    assert row_of(db_session, nobodys, NotificationKind.ESCALATION).status == "sent"
+    assert to(server, "asha@example.com") == []
 
 
 def test_a_reminder_for_a_task_done_reassigned_or_moved_meanwhile_is_skipped(
@@ -357,6 +480,36 @@ def test_another_admins_flag_names_who_has_the_task_not_who_flagged_it(
 
     plain, _ = parts(to(server, "meera@example.com")[0])
     assert "Asha Rao has it." in plain and "Dev Lead" not in plain
+
+
+def test_an_alert_for_a_task_raised_to_high_names_who_has_it_not_who_raised_it(
+    db_session: Session,
+    clock: FrozenClock,
+    sender: MailSender,
+    server: FakeMailServer,
+    site: Project,
+    asha: User,
+) -> None:
+    lead = make_admin(db_session, name="Dev Lead", email="lead@example.com")
+    task = make_task(
+        db_session,
+        project=site,
+        assignee=asha,
+        title="Order the domains",
+        priority=TaskPriority.MEDIUM,
+    )
+    tasks = TaskService(db_session, clock, MAIL)
+    tasks.update(asha, task.id, TaskUpdate(blocked_reason="Vendor late"))
+    tasks.update(lead, task.id, TaskUpdate(priority=TaskPriority.HIGH))
+
+    sender.run_pass()
+
+    [message] = to(server, "meera@example.com")
+    assert message["Subject"] == "Blocked: Order the domains"  # type: ignore[index]
+    for part in parts(message):
+        assert "a task in your project is blocked:" in part
+        assert "Asha Rao has it." in part and "Dev Lead" not in part
+    assert 'Why: "Vendor late"' in parts(message)[0]
 
 
 def test_a_follow_up_whose_project_was_paused_meanwhile_is_skipped(

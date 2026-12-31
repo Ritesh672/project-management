@@ -7,7 +7,8 @@ the API or schema changes.
 ## Principles every feature must pass
 1. **It removes a chore.** Employees should need under a minute a day in the app.
 2. **AI proposes, people decide.** The model drafts tasks, code assigns them, an admin approves.
-3. **Email only when someone must act.** No email for assignments or status changes.
+3. **Email only what is crucial.** Everything that concerns a person rings their bell in the app; only
+   what can't wait is emailed too.
 4. **Lead with what needs attention.** Every screen opens on what is late, blocked or at risk.
 
 ## Components
@@ -95,6 +96,12 @@ erDiagram
     PROJECTS ||--o{ AI_PLANS : "has (CASCADE)"
     USERS ||--o{ NOTIFICATIONS : receives
     TASKS |o--o{ NOTIFICATIONS : "about (SET NULL)"
+    TASKS ||--o{ COMMENTS : "has (CASCADE)"
+    USERS ||--o{ COMMENTS : writes
+    USERS ||--o{ USER_NOTIFICATIONS : "is told"
+    USERS |o--o{ USER_NOTIFICATIONS : "caused"
+    PROJECTS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
+    TASKS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
 
     USERS {
         int id PK
@@ -167,9 +174,31 @@ erDiagram
         string message_id "groups rows sent in one email"
         datetime sent_at
     }
+    COMMENTS {
+        int id PK
+        int task_id FK
+        int author_id FK
+        string body "1-2,000 characters, as typed"
+        datetime created_at
+    }
+    USER_NOTIFICATIONS {
+        int id PK
+        int recipient_id FK
+        string kind "task_assigned | status_changed | task_blocked | due_soon | overdue | late_untouched | mentioned"
+        int actor_id FK "nullable: scheduled work has no actor"
+        int project_id FK "nullable"
+        int task_id FK "nullable"
+        string text "the sentence, saved when it happened"
+        string dedupe_key UK "nullable; scheduled work only"
+        datetime read_at "null = unread"
+        datetime created_at
+    }
 ```
 
-- Every table has `created_at` and `updated_at` (UTC).
+- Every table has `created_at` and `updated_at` (UTC); an inbox row has `created_at` and
+  `read_at`, and a comment, never edited, only `created_at`.
+- `NOTIFICATIONS` is the email outbox (see *Email*); `USER_NOTIFICATIONS` is the in-app inbox behind
+  the bell (see *In-app notifications*). Deleting a task or project keeps both histories.
 - People are never deleted, only deactivated.
 - Only active employees hold open tasks: deactivating an employee, or making them an admin, unassigns
   their unfinished tasks (finished ones keep their history).
@@ -185,15 +214,25 @@ erDiagram
 
 | Action | Admin | Employee |
 |---|---|---|
-| See projects, tasks, people | all | projects they have tasks in, not archived ones; only their own tasks |
+| See projects, task lists, people | all | projects they are a member of, not archived ones; only their own tasks |
+| Open a task, read its comments | any | any task of those projects |
 | Create/edit/delete/pause projects, plan with AI | yes | no (403) |
 | Archive and restore projects | yes | no (403) |
 | Create, edit, reassign, delete tasks | yes | no (403) |
-| Change status, flag blocked | any task | own tasks only |
+| Change status, flag blocked | any task | own tasks only (a colleague's: 403) |
+| Comment on a task, mention members | any task | any task of those projects, while ongoing |
+| Delete a comment | any | own only (a colleague's: 403), while the project is ongoing |
 | Manage people | yes | no (403) |
+| Read notifications, mark them read | own only (404) | own only (404) |
 
-Someone else's task returns 404 to an employee, so its existence is not revealed. Project counts follow
-the same rule: whole-project numbers for admins, only their own tasks for employees.
+**Members** of a project are its manager and the active people with a task in it, finished ones
+included. `IS_MEMBER` in `app/repositories/projects.py` is the one definition, used for access, for
+mentions and for `GET /api/projects/{id}/members`. Admins need no membership.
+
+A member can open any task of the project, read-only unless it is theirs, so a mention never leads to
+"not found"; anything outside their projects is a 404, so its existence is not revealed. Being able
+to open a task doesn't list it: an employee's lists, My work, project counts and overview still hold
+only their own tasks, where admins get the whole project.
 
 Login sets a signed JWT in an httpOnly, SameSite=Strict cookie (12 h). Passwords use Argon2id.
 Set-password links carry their one-time token after `#`, so it never reaches server access logs; only
@@ -214,7 +253,10 @@ serialised with row locks rather than trusted to timing:
 - assigning someone (`TaskService._ensure_assignable`) or naming a manager
   (`ProjectService._ensure_manager`) reads that person `FOR SHARE` until commit;
 - changing a person (`UserService.update`) locks first the active admins, in id order, when role or
-  active flag may change, and then the person `FOR UPDATE`.
+  active flag may change, and then the person `FOR UPDATE`. The admins are locked `FOR NO KEY
+  UPDATE`, which still excludes every check above but not a row that merely references an admin: a
+  task change holds its assignee while it writes the manager's notification, so waiting there would
+  deadlock with that assignee's deactivation.
 
 Every path takes locks in that order (admins, then the person), so two requests wait for each other
 and never deadlock. Tested with two real sessions in `tests/services/test_locking.py`.
@@ -260,10 +302,18 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `GET /api/projects/{id}/tasks` | signed in | a project's tasks (task query) | 404, 422 |
 | `POST /api/projects/{id}/tasks` | admin | create a task (409 when archived) | 403, 404, 409, 422 |
 | `GET /api/tasks` | signed in | all tasks (admin) or own tasks (employee), not archived projects' | 422 |
-| `GET /api/tasks/{id}` | signed in | one task | 404 |
+| `GET /api/tasks/{id}` | signed in | one task (employees: any of a project they are a member of) | 404 |
 | `PATCH /api/tasks/{id}` | signed in | admin: any field; employee: status and blocked flag of own task, not in a paused or completed project; nobody in an archived one | 403, 404, 409, 422 |
 | `DELETE /api/tasks/{id}` | admin | delete a task (409 when archived) | 403, 404, 409 |
+| `GET /api/tasks/{id}/comments` | signed in | a task's comments, newest first | 401, 404, 422 |
+| `POST /api/tasks/{id}/comments` | signed in | comment on a task; `@Full Name` notifies that member | 401, 404, 409, 422 |
+| `DELETE /api/comments/{id}` | signed in | delete your own comment (admins any) | 401, 403, 404, 409 |
+| `GET /api/projects/{id}/members` | signed in | who a comment can mention: ids and names, by name | 401, 404 |
 | `GET /api/me/summary` | signed in | My work: your tasks grouped by when they're due, and the counts for the attention strip | 401 |
+| `GET /api/notifications` | signed in | your in-app notifications, newest first; `?unread=true` for unread ones | 401, 422 |
+| `GET /api/notifications/unread-count` | signed in | the number on the bell | 401 |
+| `POST /api/notifications/{id}/read` | signed in | mark one of yours read (again changes nothing) | 401, 404, 422 |
+| `POST /api/notifications/read-all` | signed in | mark all of yours read | 401 |
 | `GET /api/dashboard` | admin | Home: the brief's totals, attention counts, projects by health, people's workload and tasks by status | 403 |
 | `POST /api/projects/{id}/plans` | admin | Ask for a plan (from a scope, given steps or a transcript); 202, the worker drafts it | 403, 404, 409, 422, 503 |
 | `GET /api/projects/{id}/plans` | admin | The project's plans, newest first | 403, 404 |
@@ -290,8 +340,8 @@ server, so no client guesses the date in its own time zone.
 
 **Blocked flag.** `blocked_reason` (1–200 characters, `null` clears it) says why the assignee is
 stuck. Employees may set it on their own tasks, as they may the status; completing a task clears
-it, and a completed task can't be flagged (422). Flagging a task emails its project manager
-(see *Email*).
+it, and a completed task can't be flagged (422). Flagging a task rings its project manager's bell,
+and emails them when the task is High priority (see *In-app notifications* and *Email*).
 
 **Health** (every project response, `health` and `time_elapsed_percent`). Progress is the share of
 estimated hours completed; time elapsed runs from 0 on the start date to 100 on the deadline, from
@@ -633,17 +683,75 @@ review becomes theirs (`admin`) and is kept by Re-plan dates; clearing it hands 
 allocator. `seed-sample` adds a plan waiting for review on "Mobile app beta" (a fixed draft put
 through the real checks and allocator, no model call), for the demo and the browser checks.
 
+## Comments (M11)
+
+Whoever may open a task may read its comments and add one (`app/services/comments.py`). Comments are
+plain text, never edited; you delete your own, admins any. When a project is paused or completed they
+are read-only for employees, and when it is archived for everyone, deleting included (409). Someone
+who leaves keeps their comments; deleting a task deletes its comments. Their text is never logged.
+
+**Mentions** are matched once, on the server, when the comment is added (`app/services/mentions.py`):
+- `@` and a member's full name, ignoring case and extra spaces. A first name alone isn't a mention;
+  the picker writes the full name.
+- The longest name wins (`@Asha Rao` isn't a member called Asha), and the name must end where the
+  word does: `@Asha Rao's` counts, `@Asha Raoul` and `@Asha Rao-Smith` don't, and neither does the
+  `@` of an email address.
+- Members who share a name are all told, since the text can't tell them apart.
+- Each person hears once per comment, never the author, and anyone who isn't a member is plain text.
+
+A mention rings the bell in the same transaction and never emails. The notification doesn't quote the
+comment, so deleting a comment removes what it said.
+
+## In-app notifications (M11)
+
+`user_notifications` is what the bell shows. `InboxService` (`app/services/inbox.py`) inserts the
+rows in the same transaction as the change, so a refused or rolled-back change tells nobody.
+
+| Event | Told | Email too |
+|---|---|---|
+| Task created with an assignee, or reassigned | the new assignee | no |
+| Task status changed | the project's manager and the assignee | no |
+| AI plan applied | each assignee once, with how many tasks they got | no |
+| Mentioned in a comment | the members named | no |
+| Task flagged as blocked | the project's manager | High priority |
+| Due soon (today to the second working day after) | the assignee | High priority |
+| Overdue | the assignee | High priority |
+| Late and untouched for two working days | the project's manager | any priority |
+
+What is *crucial*, and so emails too, is a fixed rule in one function (`is_crucial` in
+`app/services/notifications.py`): a High priority task. A late task nobody is moving is crucial
+whatever its priority. The bell works with email off.
+
+- Nobody is told of their own action, and inactive people are told nothing: one method (`_ring`)
+  applies both rules to every event. If one edit reassigns a task and moves it, the new assignee
+  hears only that it is theirs.
+- Assignments, status changes and mentions are told whatever state the project is in: a person did something,
+  so the people concerned hear of it. Blocked flags and the 9:00 events are only told in ongoing
+  projects.
+- The last three rows of the table are written by the 9:00 job, which runs with email on or off. `dedupe_key`
+  (`<kind>:task:<id>:<due date>:<person id>`, unique) rings each once per task, person and due date:
+  a second run adds nothing, and moving the date or handing the task (or the project) to someone else
+  rings again. The emails' one-a-day rule doesn't hold bells back.
+- `text` is saved whole when the event happens (it fits the longest names and titles) and the API
+  returns it with the actor and the project and task ids for a link, never anything read from the
+  project or task as it is now. Opening the link checks access as always, so an archived project, or
+  one they are no longer a member of, is a 404 to an employee and the row has told them nothing new.
+- Every query names the signed-in person as the recipient; someone else's id is a 404.
+- The app asks for the unread count every 30 seconds (the index on recipient, read state and date
+  answers it).
+
 ## Email (M6)
 
-Email exists for one reason: someone must act (principle 3). Four kinds: an **invite** (set your
-password), the **daily follow-up** (to an assignee: your tasks due soon; to a manager: late tasks
-nobody is moving), a **blocked alert** (a task in your project is stuck) and the **Monday report**
-(how your projects stand). Nothing is emailed for assignments, status changes, or a forgotten
+Email is for what can't wait (principle 3); the rest only rings the bell (since M11, *In-app
+notifications* above). Four kinds: an **invite** (set your password), the **daily follow-up** (to an
+assignee: your High priority tasks due soon or overdue; to a manager: late tasks nobody is moving,
+at any priority), a **blocked alert** (a High priority task in your project is stuck) and the
+**Monday report** (how your projects stand). Nothing is emailed for assignments, status changes, or a forgotten
 password (Reset link stays a link the admin copies).
 
 **Off until configured.** `SMTP_HOST` empty (the default, also in `docker-compose.yml`) means email
-is off: nothing is queued, the worker runs no email jobs, and an invite shows its link to copy, as
-before M6. With email on, the worker sends through `SMTP_HOST:SMTP_PORT` from `SMTP_FROM` (required
+is off: no email is queued or sent, and an invite shows its link to copy, as before M6. The 9:00 job
+still runs, for the bells. With email on, the worker sends through `SMTP_HOST:SMTP_PORT` from `SMTP_FROM` (required
 then: the app refuses to start without it, like its other settings rules); with
 `SMTP_STARTTLS=true` it upgrades the connection and checks the server's certificate
 (`ssl.create_default_context()`), and `SMTP_USERNAME`/`SMTP_PASSWORD` (a secret, never printed) are
@@ -669,9 +777,9 @@ rolled-back change queues nothing, and a crash loses nothing.
 | Kind | Dedupe key | Queued by |
 |---|---|---|
 | `invite` | `invite:user:<id>:<random>` | the API: Add person, New invite |
-| `reminder` | `reminder:task:<id>:<due date>:<assignee id>` | the 9:00 job |
-| `escalation` | `escalation:task:<id>:<due date>` | the 9:00 job |
-| `blocked_alert` | `blocked:task:<id>:<random>` | the API, when a task goes from not blocked to blocked |
+| `reminder` | `reminder:task:<id>:<due date>:<assignee id>` when due soon, `overdue:task:…` (the same ids) once late | the 9:00 job |
+| `escalation` | `escalation:task:<id>:<due date>:<manager id>` | the 9:00 job |
+| `blocked_alert` | `blocked:task:<id>:<random>` | the API, when a High priority task becomes blocked, or a blocked task becomes High priority |
 | `weekly_report` | `weekly:user:<id>:<ISO year-week>` | the 9:00 job on Mondays |
 
 - Status: `queued`, then `sent`, `failed` (gave up) or `skipped` (nothing left to say when its turn
@@ -690,8 +798,9 @@ rolled-back change queues nothing, and a crash loses nothing.
      last try) is marked `failed` there and then.
   2. *Check*, per row, against the data as it is now (`NotificationService`): the row's rule must
      still hold, or the row is `skipped` with the reason. Reminder: open, still assigned to the
-     recipient, due in the window; escalation: open, still late and still unmoved, recipient still
-     the manager; blocked alert: still blocked, recipient still the manager; report: recipient still
+     recipient, still High priority, due by the end of the window or late (it is worded as it stands
+     now); escalation: open, still late and still unmoved, recipient still
+     the manager; blocked alert: still blocked and High priority, recipient still the manager; report: recipient still
      an active admin with a project to report; and for all, the recipient active and the project
      ongoing (not paused, completed or archived). A reminder or escalation not sent on the team date it was queued
      is stale and skipped; an invite, alert or report not sent within 24 hours of being queued is
@@ -750,28 +859,37 @@ someone who has) always returns a link to copy.
 
 **The daily follow-up** (Monday to Friday at 9:00 in `TEAM_TIMEZONE`, the allocator's working days,
 `app/core/workdays.py`). One job, one transaction, so the sender never sees half of a person's rows.
-It first marks reminders and escalations still `queued` from an earlier team date as `skipped`
-(stale; their keys free), then decides, so a worker that was down overnight doesn't push them back
-another day.
+It rings the bells first; the rest of this section is its emails, only with email on. It marks
+reminders and escalations still `queued` from an earlier team date as `skipped` (stale; their keys
+free), then decides, so a worker that was down overnight doesn't push them back another day.
 It looks at open tasks in ongoing projects (not paused, completed or archived):
-- *Reminder*, to the assignee: due between today and the second working day after it (a task due
+- *Reminder*, to the assignee, of High priority tasks: due between today and the second working day after it (a task due
   Friday is mentioned on Wednesday; one given a closer date, on the next run). Once per due date and
-  assignee, so moving the date or reassigning the task re-arms it.
+  assignee, so moving the date or reassigning the task re-arms it. Then once more when it is
+  overdue, under its own key. Both go in one email, overdue first, each with its own wording. The
+  email has its own key, apart from the bell's, so a task raised to High after its bell rang still
+  emails at the next run; one lowered before the email goes is skipped.
 - *Escalation*, to the project manager: overdue, and either unassigned or untouched by its assignee
   since before the start of the second working day before today. Untouched means
   `last_activity_at`: the assignee's last status change or flag, set to the time of the
-  reassignment when the task is given to someone new; else when the task was made. Once per due date.
+  reassignment when the task is given to someone new; else when the task was made. Once per due
+  date and manager, so handing the project over re-arms it. (The manager id joined the key in M11:
+  a task already escalated under the older key is emailed once more after that deployment.)
 - **One follow-up email per person per day.** Assignees are employees and managers are admins, so a
-  person gets reminders or escalations, never both, in one email. The job skips anyone who already
+  person gets reminders or escalations, never both, in one email (if someone ever were both, the
+  reminders go first and the escalation the next working day). The job skips anyone who already
   has a reminder or escalation row created on today's team date, whatever its status; what they
   miss is still due tomorrow, so a run after a restart never sends a second follow-up. Invites,
   blocked alerts and the Monday report are outside this rule: on a Monday a manager can get the
   follow-up and the report.
 
 **Blocked alerts.** When a task in an ongoing project (not paused, completed or archived) goes from not
-blocked to blocked, `TaskService` queues an alert to the project manager in the same transaction,
-unless the manager set the flag. It goes out within about 10 seconds; changing the reason while
-still blocked sends nothing new, and a task unblocked before its turn is skipped.
+blocked to blocked, `TaskService` rings the project manager's bell in the same transaction, unless the
+manager set the flag, and queues an email too if the task is High priority. It goes out within about 10 seconds; changing the reason while
+still blocked sends nothing new, and a task unblocked before its turn is skipped. A task that is
+already blocked and then raised to High priority emails the manager too, with no second bell, unless
+the manager raised it. A new alert replaces one for the same task that hasn't gone out (`skipped`), so
+an email never lists a task twice.
 
 **The Monday report** (the 9:00 job on Mondays, after the follow-up), to each active admin who
 manages a project that is neither completed nor archived. For each such project: health, progress against time
@@ -783,9 +901,9 @@ dashboard; blocked and due in the next 7 days use the dashboard's definitions (a
 The links in the escalation and blocked emails open the project's task list filtered to its late
 or blocked tasks (`?view=table&overdue=true`, `&blocked=true`); reminders link to My work.
 
-**Missed runs.** The 9:00 job runs with `coalesce` and no misfire limit, like the input cleanup.
+**Missed runs.** The 9:00 job is always scheduled, with email on or off. It runs with `coalesce` and no misfire limit, like the input cleanup.
 Jobs live in the worker's memory, so one that was down at 9:00 missed it: on start, the worker runs
-today's job if it is a working day past 9:00, which the dedupe keys and the one-a-day rule make
+today's job if it is a working day past 9:00, which the dedupe keys and the one-email-a-day rule make
 safe however often it restarts.
 
 ## Testing strategy

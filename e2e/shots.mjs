@@ -1,6 +1,7 @@
 // Screenshots of the main screens, as an admin and as an employee, at laptop and phone widths:
 // Home, projects, a project's overview, table and board, Plan with AI (form and review), all
-// tasks, the task form, people, archiving a project, and the employee's My work. The tester runs `seed-sample` first, so the charts have history.
+// tasks, the task form, people, archiving a project, the bell, the Notifications page, a task with its
+// comments, and the employee's My work. The tester runs `seed-sample` first, so the charts have history.
 // The frontend agent, the reviewer and the tester look at these against the UI checklist
 // (.claude/skills/taskflow-ui/review-checklist.md). scripts/tester.py runs this after the checks.
 //
@@ -121,15 +122,53 @@ async function toArchive(api) {
     if (left) await api.delete(`/projects/${left.id}`); // from a crashed run
   }
   const project = await api.post("/projects", { name, start_date: day(-20), deadline: day(30) });
-  const asha = (await api.get("/users")).items.find((p) => p.email === EMPLOYEE);
+  // Ravi's, so Asha's bell doesn't fill with tasks of a project that is deleted right after
+  const ravi = (await api.get("/users")).items.find((p) => p.email === "ravi@example.com");
   for (const [title, status] of [
     ["Book the movers", "completed"],
     ["Order the network switches", "in_progress"],
     ["Draw the desk plan", "todo"],
   ]) {
-    await api.post(`/projects/${project.id}/tasks`, { title, status, assignee_id: asha.id, due_date: day(7) });
+    await api.post(`/projects/${project.id}/tasks`, { title, status, assignee_id: ravi.id, due_date: day(7) });
   }
   return project;
+}
+
+/**
+ * A discussion on Ravi's landing page task, by all three people, so the bell, the Notifications page
+ * and the task panel have something to show, long text included. Returns the task.
+ */
+async function discuss(browser, api, project) {
+  const task = (await api.get(`/projects/${project.id}/tasks?q=Design%20the%20landing%20page`)).items[0];
+  if ((await api.get(`/tasks/${task.id}/comments`)).total > 0) return task;
+  const say = {};
+  const pages = [];
+  for (const [name, email] of [
+    ["asha", EMPLOYEE],
+    ["ravi", "ravi@example.com"],
+  ]) {
+    const page = await session(browser, email, "desktop");
+    pages.push(page);
+    say[name] = (body) => apiOf(page).post(`/tasks/${task.id}/comments`, { body });
+  }
+  say.meera = (body) => api.post(`/tasks/${task.id}/comments`, { body });
+  for (let i = 1; i <= 8; i += 1) await say.ravi(`Draft ${i} is in the shared folder.`);
+  await say.asha("The sign-up form needs two more fields: company and team size. @Ravi Kumar can the hero make room?");
+  await say.ravi(
+    "Yes, if we drop the second paragraph. The reference is " +
+      "https://example.com/design/landing-page/hero-with-form-and-a-very-long-address-that-has-no-break-in-it-anywhere\n\n" +
+      "@Meera Rao is that all right with you? @Asha Rao I'll send the new sizes tonight.",
+  );
+  await say.meera("Fine by me. @Asha Rao please check the copy with @Ravi Kumar before Friday.");
+  const [asha, spare] = [
+    (await api.get("/users")).items.find((p) => p.email === EMPLOYEE),
+    await api.post("/projects", { name: "Quarterly report", start_date: day(-3), deadline: day(20) }),
+  ];
+  const title = "Collect the figures from finance, support and sales, and check them against last quarter's report";
+  await api.post(`/projects/${spare.id}/tasks`, { title, assignee_id: asha.id });
+  await api.delete(`/projects/${spare.id}`); // its notification stays, with nothing left to open
+  for (const page of pages) await page.context().close();
+  return task;
 }
 
 /** Reduced motion turns transitions off, so a drawer is never caught halfway open. */
@@ -164,12 +203,25 @@ async function shoot(page, name) {
   console.log(`${OUT}${name}.png`);
 }
 
+/** A dialog longer than the window, all of it: the window grows until the dialog stops scrolling. */
+async function shootDialog(page, name) {
+  const size = page.viewportSize();
+  const extra = await page.evaluate(() => {
+    const body = document.querySelector("dialog[open] .modal-body");
+    return body.scrollHeight - body.clientHeight;
+  });
+  if (extra > 0) await page.setViewportSize({ width: size.width, height: size.height + extra });
+  await shoot(page, name);
+  await page.setViewportSize(size);
+}
+
 mkdirSync(OUT, { recursive: true });
 // Default (hidden) scrollbars here: a full-page capture with a scrollbar crops the right edge.
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--no-sandbox"] });
 try {
   const setup = await session(browser, ADMIN, "desktop");
   const project = await showcase(apiOf(setup));
+  const discussed = await discuss(browser, apiOf(setup), project);
   await setup.context().close();
 
   // the narrow laptop: one shot of the collapsed sidebar
@@ -245,10 +297,20 @@ try {
     await admin.waitForSelector("dialog[open] option:has-text('(you)')", { state: "attached" }); // admins loaded
     await shoot(admin, `admin-archived-manager-${size}`);
     await admin.keyboard.press("Escape");
+    // one of its tasks, whose comments say why there is no box
+    await admin.click(".row-title:has-text('Draw the desk plan')");
+    await admin.waitForSelector("dialog[open] .comments");
+    await shoot(admin, `admin-task-archived-${size}`);
+    await admin.keyboard.press("Escape");
     await admin.goto(`${BASE}/projects?archived=true`);
     await admin.waitForSelector("table");
     await shoot(admin, `admin-projects-archived-${size}`);
     await apiOf(admin).delete(`/projects/${moving.id}`);
+    // the task form with its comments beside it
+    await admin.goto(`${BASE}/projects/${project.id}?task=${discussed.id}`);
+    await admin.waitForSelector("dialog[open] .comment-list");
+    await shootDialog(admin, `admin-task-comments-${size}`);
+    await admin.keyboard.press("Escape");
     if (size === "phone") {
       await admin.click("button[aria-label='Open navigation']");
       await shoot(admin, "admin-navigation-phone");
@@ -258,6 +320,26 @@ try {
     const employee = await session(browser, EMPLOYEE, size);
     await employee.waitForSelector(".attention-strip");
     await shoot(employee, `employee-my-work-${size}`);
+    // the bell over My work, then the page behind it
+    await employee.click(".bell > button");
+    await employee.waitForSelector(".bell-panel .notice");
+    await shoot(employee, `employee-bell-${size}`);
+    await employee.keyboard.press("Escape");
+    await employee.goto(`${BASE}/notifications`);
+    await employee.waitForSelector(".notice");
+    await shoot(employee, `employee-notifications-${size}`);
+    // a colleague's task, read-only, with the mention list open
+    await employee.goto(`${BASE}/projects/${project.id}?task=${discussed.id}`);
+    await employee.waitForSelector("dialog[open] .comment-list");
+    await shootDialog(employee, `employee-colleague-task-${size}`);
+    await employee.focus("dialog[open] textarea");
+    await employee.keyboard.type("Thanks, @");
+    await employee.waitForSelector(".mention-list");
+    await shootDialog(employee, `employee-mention-${size}`);
+    employee.once("dialog", (d) => d.accept()); // leave the comment unsaid
+    await employee.keyboard.press("Escape");
+    await employee.goto(`${BASE}/my-work`);
+    await employee.waitForSelector(".attention-strip");
     if (size === "desktop") {
       await employee.click(".work-row:has-text('Review the beta build') button:has-text('Flag blocked')");
       await employee.waitForSelector("dialog[open]");

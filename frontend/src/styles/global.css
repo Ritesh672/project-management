@@ -37,7 +37,7 @@ a:hover { color: var(--brand-strong); text-decoration: underline; }
 /* ---------- app shell: sidebar + content ---------- */
 .shell { min-height: 100vh; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
 .sidebar {
-  position: sticky; top: 0; height: 100vh;
+  position: sticky; top: 0; z-index: 30; height: 100vh; /* above the page: the bell opens over it */
   display: flex; flex-direction: column; gap: var(--space-5);
   padding: var(--space-4) var(--space-3);
   background: var(--surface); border-right: 1px solid var(--line);
@@ -149,6 +149,7 @@ input[type="checkbox"] { width: auto; min-height: 0; accent-color: var(--brand);
 .banner-error { background: var(--attention-soft); color: var(--attention-text); }
 .banner-list { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
 .banner-ref { color: var(--ink-2); font-size: var(--text-xs); }
+.banner-retry { display: flex; margin-top: var(--space-2); }
 .empty { padding: var(--space-7) var(--space-5); text-align: center; background: var(--surface); border: 1px dashed var(--line-strong); border-radius: var(--radius-panel); color: var(--ink-2); }
 .empty-title { color: var(--ink); font-weight: var(--weight-medium); margin-bottom: var(--space-2); }
 .empty p + a, .empty p + button { display: inline-block; margin-top: var(--space-2); }
@@ -262,6 +263,68 @@ a.row-title:hover, .link-button.row-title:hover { color: var(--brand); }
 .details { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: var(--space-3) var(--space-5); margin: var(--space-4) 0; }
 .details dt { color: var(--ink-3); }
 .details dd { margin: 0; }
+
+/* ---------- the task panel: the task, and its discussion beside it (T34) ---------- */
+.modal-wide { max-width: 920px; }
+.task-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); }
+.comments { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); min-width: 0; padding-left: var(--space-5); border-left: 1px solid var(--line); }
+.comments h3 { margin: 0; font-size: var(--text-md); line-height: var(--lh-md); font-weight: var(--weight-strong); }
+.comments .banner { margin: 0; }
+.comments > .button { align-self: flex-start; }
+.comment-form { gap: var(--space-2); }
+.comment-field { display: flex; flex-direction: column; gap: var(--space-1); }
+.comment-tools { display: flex; justify-content: space-between; gap: var(--space-3); }
+.comment-actions { margin-top: 0; }
+/* the names under the box: in the flow, so the dialog's scroll box never cuts them off */
+.mention-list { max-height: 220px; margin: 0; padding: var(--space-1); overflow-y: auto; list-style: none; border: 1px solid var(--line-strong); border-radius: var(--radius-control); }
+.mention-list li { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); cursor: pointer; }
+.mention-list li:hover { background: var(--sunken); }
+.mention-list li[aria-selected="true"] { background: var(--brand-soft); color: var(--brand-strong); }
+.mention-list li[aria-selected="true"] .hint { color: var(--ink-2); }
+.mention-name { min-width: 0; overflow-wrap: anywhere; }
+.comment-list { margin: 0; padding: 0; list-style: none; }
+.comment-list li { padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.comment-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.comment-author { min-width: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.comment-delete { margin-left: auto; font-size: var(--text-sm); }
+.comment-body { margin-top: var(--space-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-skeleton { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+
+/* ---------- notifications: the bell, its panel and the page (T34) ---------- */
+.bell { margin-left: auto; }
+.bell .icon-button { position: relative; }
+.bell-count {
+  position: absolute; top: 0; left: 50%; min-width: 16px; padding: 0 var(--space-1); text-align: center;
+  color: var(--on-brand); background: var(--brand); border-radius: var(--radius-pill);
+  font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-medium);
+}
+/* fixed, so the sidebar's own scroll box doesn't clip it */
+.bell-panel {
+  position: fixed; top: var(--space-3); left: calc(var(--sidebar-width) + var(--space-2));
+  display: flex; flex-direction: column; width: 400px; max-height: calc(100dvh - 2 * var(--space-3));
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel); box-shadow: var(--shadow-overlay);
+}
+.bell-panel:focus { outline: none; box-shadow: var(--shadow-overlay); border-radius: var(--radius-panel); }
+.bell-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.bell-body { min-height: 0; overflow-y: auto; }
+.bell-body .banner { margin: var(--space-3); }
+.bell-body .skeleton, .bell-body .notice-list { border: none; }
+.bell-empty { padding: var(--space-5) var(--space-4); text-align: center; }
+.bell-all { display: flex; align-items: center; justify-content: center; min-height: var(--touch-target); border-top: 1px solid var(--line); font-weight: var(--weight-medium); }
+.notice-list { margin: 0; padding: 0; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel); }
+.notice-list li { border-top: 1px solid var(--line); }
+.notice-list li:first-child { border-top: none; }
+.notice { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); color: var(--ink-2); }
+a.notice:hover { color: var(--ink-2); text-decoration: none; background: var(--canvas); }
+.notice > svg { flex: none; margin-top: 2px; color: var(--ink-2); }
+.notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notice-text time { display: block; }
+.notice-unread .notice { color: var(--ink); font-weight: var(--weight-medium); }
+.notice-unread time { font-weight: var(--weight-regular); }
+.unread-dot { width: 8px; height: 8px; flex: none; margin-top: 6px; border-radius: var(--radius-pill); background: var(--brand); }
+.notice-read { flex: none; }
+/* the lists clip nothing, but rows touch: the focus ring goes inside each */
+.notice:focus-visible, .bell-all:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--brand); }
 
 /* ---------- paging and loading ---------- */
 .pager { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
@@ -546,6 +609,9 @@ input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand); }
   .sidebar-footer { flex-direction: column; padding: var(--space-3) 0 0; }
   .sidebar-projects { display: none; } /* names can't fit; the Projects page lists them */
   .page { padding: var(--space-5); }
+  .sidebar-brand { flex-direction: column; padding: 0; }
+  .bell { margin: 0; }
+  .bell-panel { left: calc(var(--sidebar-collapsed) + var(--space-2)); }
   .project-summary { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
@@ -575,6 +641,12 @@ input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand); }
   .banner-archived > svg { align-self: flex-start; } /* beside the first line of the wrapped text */
   .banner-archived p { flex-basis: calc(100% - var(--space-6)); }
   .form-row { grid-template-columns: 1fr; }
+  .bell { margin-left: auto; }
+  .bell-panel { top: calc(var(--mobile-bar-height) + var(--space-1)); left: var(--space-2); right: var(--space-2); width: auto; max-height: calc(100dvh - var(--mobile-bar-height) - var(--space-3)); }
+  .task-panel { grid-template-columns: minmax(0, 1fr); }
+  .comments { padding: var(--space-4) 0 0; border-left: none; border-top: 1px solid var(--line); }
+  .mention-list li, .comment-delete, .bell-head .link-button, .notice-read, .empty .link-button { min-height: var(--touch-target); }
+  .notice-read { margin-top: calc((var(--lh-md) - var(--touch-target)) / 2); } /* its words stay level with the first line */
   .modal-body { padding: var(--space-4); }
   .table th, .table td { padding: var(--space-2) var(--space-3); }
   .hide-sm { display: none; }

@@ -4,12 +4,25 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.models import Project, Task
+from app.models import Project, Task, User
 from app.models.enums import ProjectStatus, TaskStatus
 from app.repositories.base import Repository, contains_pattern
+
+# Who is a member of a project: its manager, and everyone active with a task in it, finished ones
+# included. The one definition, for queries over projects and people; admins need no membership.
+IS_MEMBER = and_(
+    User.is_active,
+    or_(
+        Project.manager_id == User.id,
+        select(Task.id)
+        .where(Task.project_id == Project.id, Task.assignee_id == User.id)
+        .correlate(Project, User)
+        .exists(),
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -39,9 +52,18 @@ class ProjectRepository(Repository[Project]):
         return self.session.scalar(query) is not None
 
     def is_member(self, project_id: int, user_id: int) -> bool:
-        """True if the person has at least one task in the project."""
-        query = select(Task.id).where(Task.project_id == project_id, Task.assignee_id == user_id)
-        return self.session.scalar(query.limit(1)) is not None
+        """True if the person is a member of the project (see IS_MEMBER)."""
+        query = self._members(project_id).where(User.id == user_id)
+        return self.session.scalar(query) is not None
+
+    def members(self, project_id: int) -> list[User]:
+        """The project's members, by name."""
+        query = self._members(project_id).order_by(func.lower(User.name), User.id)
+        return list(self.session.scalars(query))
+
+    @staticmethod
+    def _members(project_id: int) -> Select:
+        return select(User).join(Project, IS_MEMBER).where(Project.id == project_id)
 
     def find(
         self,
@@ -54,11 +76,12 @@ class ProjectRepository(Repository[Project]):
         offset: int,
     ) -> tuple[list[Project], int]:
         """Projects that aren't archived, newest first; or with `archived`, only archived ones,
-        most recently archived first. `member_id` limits them to projects that person works on."""
+        most recently archived first. `member_id` limits them to projects that person is
+        a member of."""
         query = select(Project).where(Project.archived if archived else ~Project.archived)
         if member_id is not None:
             query = query.where(
-                Project.id.in_(select(Task.project_id).where(Task.assignee_id == member_id))
+                Project.id.in_(select(Project.id).join(User, IS_MEMBER).where(User.id == member_id))
             )
         if search:
             query = query.where(Project.name.ilike(contains_pattern(search), escape="\\"))

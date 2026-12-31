@@ -13,9 +13,18 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
 /**
  * Shows the API's message as written. A 422 also lists the problems the form doesn't show next
  * to a field (`inlineFields` names those it does). The request id is only for server faults,
- * where support needs it; a wrong password or a duplicate email is the user's to fix.
+ * where support needs it; a wrong password or a duplicate email is the user's to fix. `onRetry`
+ * adds Try again, for something that failed to load.
  */
-export function ErrorBanner({ error, inlineFields = [] }: { error: unknown; inlineFields?: string[] }) {
+export function ErrorBanner({
+  error,
+  inlineFields = [],
+  onRetry,
+}: {
+  error: unknown;
+  inlineFields?: string[];
+  onRetry?: () => void;
+}) {
   if (!error) return null;
   const apiError = error instanceof ApiError ? error : null;
   const all = Array.isArray(apiError?.details) ? (apiError.details as FieldError[]) : [];
@@ -39,6 +48,11 @@ export function ErrorBanner({ error, inlineFields = [] }: { error: unknown; inli
             <li key={`${d.field}:${d.message}`}>{d.message}</li>
           ))}
         </ul>
+      )}
+      {onRetry && (
+        <button type="button" className="button banner-retry" onClick={onRetry}>
+          Try again
+        </button>
       )}
     </div>
   );

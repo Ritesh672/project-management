@@ -71,7 +71,8 @@ Strict layering, dependencies point downward only:
 - Every route except `/api/health`, `/api/auth/login`, `/api/auth/set-password` and `GET /` (a static
   pointer to the app and the docs, no data) requires a signed-in user.
 - Admin-only actions use `AdminUser` and return 403 to employees.
-- Employees' data is scoped inside services: another person's record returns 404, never 403.
+- Employees' data is scoped inside services: a record they may not see returns 404, never 403.
+  Members may open any task of their project; only its assignee and admins change it.
 - Never log or return password hashes or raw tokens. One-time tokens are stored hashed (SHA-256).
 - Secrets only from environment (`app/core/config.py`); `.env.example` documents every variable.
 

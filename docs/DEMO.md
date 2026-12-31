@@ -45,12 +45,18 @@ it was paused." Show the banner; press *Resume*.
 
 ## As the employee
 
-**8. My work.** Switch to Asha's window. "An employee lands on their own work across projects:
-overdue, today, the next 7 days, later. They see only their own tasks; another person's task is a
-404, so they can't even tell it exists." Move a task to *In progress*.
+**8. The bell and My work.** Switch to Asha's window: her bell shows the task assigned in step 5
+(within 30 seconds, or on returning to the window). Open it and press the notification: the task
+opens with its comments beside it. Type `@`, pick Meera and add a comment. "Mentions reach only the
+project's members, and the server decides who. Meera's bell now shows it, with no email: those are
+kept for what can't wait." Close it and open *My work*. "An employee lands on their own work across
+projects: overdue, today, the next 7 days, later. Their lists hold only their own tasks; they can
+open a colleague's task in a shared project to read it, and anything in another project is a 404."
+Move a task to *In progress*.
 
-**9. Blocked.** Press *Flag blocked* on a task, give a reason. "The task shows as blocked on the
-admin's Home, and, with email on, the manager gets an alert (in the demo inbox)."
+**9. Blocked.** Press *Flag blocked* on a High priority task, give a reason. "The task shows as blocked on the
+admin's Home, and the manager is notified. Because it is High priority, with email on they get an
+email too (in the demo inbox)."
 
 ## The code, if asked
 
