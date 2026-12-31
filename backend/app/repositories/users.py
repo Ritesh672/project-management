@@ -83,6 +83,12 @@ class UserRepository(Repository[User]):
         an issue this one will unassign."""
         return self._locked(user_id, read=False)
 
+    def hold(self, user_ids: set[int]) -> None:
+        """Hold these people until commit, in id order, for rows that will refer to them. KEY SHARE
+        is the lock such a row takes itself: only a new email address waits for it."""
+        query = select(User.id).where(User.id.in_(user_ids)).order_by(User.id)
+        self.session.scalars(query.with_for_update(read=True, key_share=True)).all()
+
     def lock_active_admin_ids(self) -> set[int]:
         """Ids of the active admins, row-locked until commit, so two admins demoting or
         deactivating each other at the same moment are handled one after the other.

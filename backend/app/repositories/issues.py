@@ -4,6 +4,7 @@ from datetime import datetime
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import selectinload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models import Issue, IssueEvent, Task, User
 from app.models.enums import UNFINISHED_ISSUE_STATUSES, IssueEventKind
@@ -88,6 +89,19 @@ class IssueRepository(Repository[Issue]):
             .execution_options(populate_existing=True)
         )
         return list(self.session.scalars(query))
+
+    def lock_linked(self, task_id: int) -> None:
+        """Lock the issues about a task, in id order, before a delete of the task unlinks them."""
+        self._lock_in_id_order(Issue.task_id == task_id)
+
+    def lock_for_delete(self, project_id: int) -> None:
+        """Lock a project's issues, in id order, before they are deleted with it: FOR UPDATE, as a
+        DELETE takes itself."""
+        self._lock_in_id_order(Issue.project_id == project_id, deleting=True)
+
+    def _lock_in_id_order(self, which: ColumnElement[bool], *, deleting: bool = False) -> None:
+        query = select(Issue.id).where(which).order_by(Issue.id)
+        self.session.scalars(query.with_for_update(key_share=not deleting)).all()
 
     def task_to_link(self, project_id: int, task_id: int) -> Task | None:
         """The task if it is in the project, held (KEY SHARE) so it can't be deleted before the
