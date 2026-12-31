@@ -6,4 +6,6 @@ __pycache__
 .ruff_cache
 .venv
 *.db
+# files uploaded while developing
+uploads
 tests

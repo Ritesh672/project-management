@@ -366,7 +366,7 @@ Responses:
 
 **Delete a project and its tasks** · **Access:** admin
 
-Deletes its tasks and AI plans too; the UI confirms with the task count first.
+Deletes its tasks, AI plans and files too; the UI confirms with the task count first.
 
 Path parameters:
 
@@ -736,7 +736,7 @@ Responses:
 
 **Delete a task** · **Access:** admin
 
-Remove one task.
+Remove one task, with its comments and files.
 
 Path parameters:
 

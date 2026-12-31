@@ -9,6 +9,8 @@ import json
 import re
 from pathlib import Path
 
+from app.services.attachments import TOO_LARGE
+
 NGINX = Path(__file__).resolve().parents[2] / "frontend" / "nginx"
 SNIPPET = "/etc/nginx/snippets/taskflow-headers.conf"
 CSP = (
@@ -138,3 +140,42 @@ def test_a_rate_limited_login_gets_the_apps_json_error_shape() -> None:
     assert error["message"] == "Too many sign-in attempts. Wait a minute and try again."
     assert error["details"] is None
     assert error["request_id"] == "abc"
+
+
+def test_the_api_takes_uploads_and_only_the_api() -> None:
+    """12 MB leaves room for the form around a 10 MB file; elsewhere nginx's own 1 MB is plenty."""
+    limited = {
+        where: body
+        for text in _confs().values()
+        for where, body in _blocks(text, "location")
+        if "client_max_body_size" in body
+    }
+
+    assert list(limited) == ["/api/"]
+    assert "client_max_body_size 12m;" in limited["/api/"]
+
+
+def test_a_far_too_large_upload_gets_the_apis_own_error() -> None:
+    """nginx's own 413 page is HTML; the person reads the same sentence from either."""
+    locations = dict(_blocks(_confs()["locations.conf"], "location"))
+    assert "error_page 413 = @too_large;" in locations["/api/"]
+
+    refused = locations["@too_large"]
+    assert "default_type application/json;" in refused
+    body = re.search(r"return 413 '(.+)';", refused)
+    assert body is not None
+    assert json.loads(body.group(1).replace("$request_id", "abc")) == {
+        "error": {
+            "code": "file_too_large",
+            "message": TOO_LARGE,
+            "details": None,
+            "request_id": "abc",
+        }
+    }
+
+
+def test_nosniff_is_sent_once_on_a_file() -> None:
+    """The API sends its own with a file, for when nothing is in front of it."""
+    locations = dict(_blocks(_confs()["locations.conf"], "location"))
+
+    assert "proxy_hide_header X-Content-Type-Options;" in locations["/api/"]

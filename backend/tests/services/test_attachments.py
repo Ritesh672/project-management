@@ -1,4 +1,5 @@
-"""An upload that fails halfway leaves neither a row nor a file."""
+"""What fails halfway: an upload leaves neither a row nor a file, and a delete that isn't saved
+keeps both."""
 
 from io import BytesIO
 from pathlib import Path
@@ -11,7 +12,9 @@ from app.core.config import get_settings
 from app.core.storage import CHUNK_BYTES, FileStorage
 from app.models import Attachment, Project, User
 from app.services.attachments import AttachmentService
-from tests.factories import make_admin, make_project
+from app.services.projects import ProjectService
+from app.services.tasks import TaskService
+from tests.factories import make_admin, make_project, make_task
 from tests.fakes import FrozenClock
 from tests.files import PNG, png_of
 
@@ -99,3 +102,32 @@ def test_a_file_whose_removal_fails_is_still_deleted(
     assert db_session.scalars(select(Attachment)).all() == []
     assert key is not None and key in caplog.text
     assert "secret plan" not in caplog.text  # the log names the stored file, never the person's
+
+
+@pytest.mark.parametrize("what", ["file", "task", "project"])
+def test_a_delete_that_isnt_saved_keeps_the_file(
+    files: AttachmentService,
+    db_session: Session,
+    clock: FrozenClock,
+    storage: FileStorage,
+    site: Project,
+    meera: User,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+) -> None:
+    task = make_task(db_session, project=site)
+    added = files.add(meera, "task", task.id, "photo.png", BytesIO(PNG))
+
+    def fail() -> None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(db_session, "commit", fail)
+    with pytest.raises(RuntimeError, match="went away"):
+        if what == "file":
+            files.delete(meera, added.id)
+        elif what == "task":
+            TaskService(db_session, clock, get_settings()).delete(task.id, storage)
+        else:
+            ProjectService(db_session, clock).delete(site.id, storage)
+
+    assert len(list(storage.root.iterdir())) == 1

@@ -176,10 +176,38 @@ start https://<vm-ip>/docs      # Swagger UI
 | Logs | `docker compose logs -f api worker` |
 | Test email | `docker compose exec worker python -m app.cli check-mail you@example.com` |
 | Restart | `docker compose restart` |
-| Backup now | `./deploy/backup.sh` → `backups/taskflow-<date>.sql.gz` |
+| Backup now | `./deploy/backup.sh` → `backups/taskflow-<date>.sql.gz` (the database) and `backups/taskflow-uploads-<date>.tar.gz` (the attached files) |
 | Nightly backup | `crontab -e` → `0 2 * * * /opt/taskflow/deploy/backup.sh` |
-| Restore | `gunzip -c backups/<file>.sql.gz \| docker compose exec -T db psql -U taskflow taskflow` |
+| Restore | see section 9 |
 | Roll back | `git checkout <previous-tag> && ./deploy/deploy.sh`; after a bad migration, restore the snapshot |
+
+## 9. Restore a backup
+
+A backup is two files of the same date: the database, and the files people attached. Restore both, in
+this order. **This replaces everything in the app with what was there that night.** Take a backup of
+the present state first (`./deploy/backup.sh`; copy its two files elsewhere if one of today's date is
+what you are about to restore, because it is written over).
+
+```bash
+cd /opt/taskflow
+day=2027-01-11                                          # the date in the two file names
+docker compose stop api worker                          # nobody writes meanwhile
+docker compose exec -T db dropdb -U taskflow --force taskflow
+docker compose exec -T db createdb -U taskflow taskflow  # the dump needs an empty database
+gunzip -c "backups/taskflow-$day.sql.gz" \
+  | docker compose exec -T db psql -q -v ON_ERROR_STOP=1 -U taskflow taskflow
+docker compose run --rm --no-deps -T api tar -C /app -xzf - < "backups/taskflow-uploads-$day.tar.gz"
+docker compose start api worker                         # the API brings an older schema up to date
+docker compose restart frontend                         # nginx looks up the API's address once
+curl -k https://localhost/api/health
+```
+Use your own names if `.env` sets `POSTGRES_USER` or `POSTGRES_DB`. Then open a project's file in the app.
+
+- The database is dumped before the files are archived. A file deleted between the two is listed but
+  answers "not found": delete its line.
+- Files added since the backup stay on the volume with no row naming them. They do no harm.
+- `docker compose down -v` deletes both volumes, the database and the files. Plain `down`, a rebuild and
+  `deploy.sh` keep them.
 
 ## Troubleshooting
 
@@ -189,4 +217,4 @@ start https://<vm-ip>/docs      # Swagger UI
 | Page times out | lab firewall or VLAN routing; `sudo ufw status` shows 80 and 443 allowed |
 | `/api/health` 502 | `docker compose ps`; `docker compose logs api` (usually a wrong DB password in `.env`) |
 | `check-llm` fails | see section 5a; the app keeps working without AI |
-| Changed DB password, login fails | Postgres reads it only on first start: `ALTER USER` inside the db container, or `docker compose down -v` (wipes data) |
+| Changed DB password, login fails | Postgres reads it only on first start: `ALTER USER` inside the db container, or `docker compose down -v` (wipes data, attached files too) |

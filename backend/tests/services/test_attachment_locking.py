@@ -21,6 +21,7 @@ from app.repositories.projects import ProjectRepository
 from app.repositories.users import UserRepository
 from app.services.attachments import MAX_FILES, AttachmentService
 from app.services.projects import ProjectService
+from app.services.tasks import TaskService
 from tests.factories import make_admin, make_attachment, make_project, make_task, make_user
 from tests.fakes import FrozenClock
 from tests.files import PNG
@@ -155,6 +156,32 @@ def test_an_upload_that_waited_for_an_archive_is_refused(
         ProjectService(archiving, clock).archive(admin, ids["project"])
 
     assert waiting.finish()[:3] == outcome
+    assert (count(engine, ids), on_disk(storage)) == (0, 0)
+
+
+@pytest.mark.parametrize("what", ["task", "project"])
+def test_a_delete_that_waited_for_an_upload_takes_the_new_file_too(
+    engine: Engine,
+    ids: Ids,
+    clock: FrozenClock,
+    storage: FileStorage,
+    upload: Callable[..., Change],
+    what: str,
+) -> None:
+    """The delete looks for files only once it has the project, so it sees the one just added."""
+
+    def remove(session: Session) -> None:
+        if what == "task":
+            TaskService(session, clock, get_settings()).delete(ids["task"], storage)
+        else:
+            ProjectService(session, clock).delete(ids["project"], storage)
+
+    with production_session(engine) as uploading:
+        ProjectRepository(uploading).get_for_update(ids["project"])
+        waiting = Waiting(engine, remove)
+        upload()(uploading)
+        assert waiting.finish() == "ok"
+
     assert (count(engine, ids), on_disk(storage)) == (0, 0)
 
 

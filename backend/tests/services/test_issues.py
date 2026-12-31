@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import BusinessRuleError, ConflictError
+from app.core.storage import FileStorage
 from app.models import Issue, IssueEvent, Project, Task, User
 from app.models.enums import IssueEventKind, IssueSeverity, IssueStatus, Role, TaskStatus
 from app.schemas.issues import IssueCreate, IssueUpdate
@@ -349,6 +350,7 @@ def test_a_finished_issue_keeps_its_person_through_other_edits_after_they_leave(
 def test_deleting_the_linked_task_keeps_the_issue_and_deleting_the_project_takes_it(
     db_session: Session,
     clock: FrozenClock,
+    storage: FileStorage,
     issues: IssueService,
     site: Project,
     meera: User,
@@ -358,12 +360,12 @@ def test_deleting_the_linked_task_keeps_the_issue_and_deleting_the_project_takes
     issue = make_issue(db_session, project=site, reporter=asha)
     issues.update(meera, issue.id, IssueUpdate(task_id=task.id))
 
-    TaskService(db_session, clock, get_settings()).delete(task.id)
+    TaskService(db_session, clock, get_settings()).delete(task.id, storage)
     db_session.expire_all()
 
     assert issues.get(meera, issue.id).task is None
     assert events(db_session, issue.id) == [(Kind.LINKED, None, "Old form")]  # still says which
-    ProjectService(db_session, clock).delete(site.id)
+    ProjectService(db_session, clock).delete(site.id, storage)
     db_session.expire_all()
     assert db_session.scalars(select(Issue)).all() == []
     assert db_session.scalars(select(IssueEvent)).all() == []

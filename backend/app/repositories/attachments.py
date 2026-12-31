@@ -34,6 +34,17 @@ class AttachmentRepository(Repository[Attachment]):
         query = select(func.count(Attachment.id)).where(*self._on(project_id, task_id))
         return self.session.scalar(query) or 0
 
+    def keys_of_task(self, task_id: int) -> list[str]:
+        """The stored files of a task, to remove once it is deleted."""
+        return self._keys(Attachment.task_id == task_id)
+
+    def keys_of_project(self, project_id: int) -> list[str]:
+        """The stored files of a project and of all its tasks."""
+        return self._keys(Attachment.project_id == project_id)
+
+    def _keys(self, where: ColumnElement[bool]) -> list[str]:
+        return list(self.session.scalars(select(Attachment.storage_key).where(where)))
+
     @staticmethod
     def _on(project_id: int, task_id: int | None) -> list[ColumnElement[bool]]:
         # SQLAlchemy writes `== None` as IS NULL

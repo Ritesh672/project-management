@@ -18,6 +18,7 @@ flowchart LR
     B[Browser] -->|HTTPS| N[nginx<br/>React build, /api proxy]
     N --> A[FastAPI API]
     A --> P[(PostgreSQL 16<br/>data + job queue)]
+    A --> F[(uploads volume<br/>attached files)]
     W[Worker<br/>same code] --> P
     W -->|HTTPS| O[Hosted model API<br/>Groq free plan, OpenAI-compatible]
     W --> M[SMTP / Mailpit]
@@ -25,6 +26,7 @@ flowchart LR
 
 - The API never waits on the model or the mail server; the worker does slow and scheduled work.
 - PostgreSQL is also the job queue: plan requests are rows claimed with `FOR UPDATE SKIP LOCKED`.
+- Attached files are on a Docker volume that only the API mounts (M14).
 - Only nginx is exposed. The worker (`python -m app.worker`, same image as the API) joined in M5;
   Mailpit, a test inbox for the demo, joined in M6. Only one worker runs (it holds a PostgreSQL advisory lock; a second exits),
   so failing the plans left running when it starts is safe. Its container is healthy while it
@@ -417,7 +419,7 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `POST /api/projects` | admin | create | 403, 409, 422 |
 | `GET /api/projects/{id}` | signed in | details with counts (employees: 404 when archived) | 404 |
 | `PATCH /api/projects/{id}` | admin | edit (409 when archived, except handing it to a new manager) | 403, 404, 409, 422 |
-| `DELETE /api/projects/{id}` | admin | delete with its tasks | 403, 404 |
+| `DELETE /api/projects/{id}` | admin | delete with its tasks and files | 403, 404 |
 | `POST /api/projects/{id}/pause` | admin | pause (planning or active) | 403, 404, 409 |
 | `POST /api/projects/{id}/resume` | admin | resume; moves open due dates and the deadline by the days paused | 403, 404, 409 |
 | `POST /api/projects/{id}/complete` | admin | complete (planning, active or paused) | 403, 404, 409 |
@@ -430,7 +432,7 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `GET /api/tasks/{id}` | signed in | one task (employees: any of a project they are a member of) | 404 |
 | `PATCH /api/tasks/{id}` | signed in | admin: any field; employee: status and blocked flag of own task, not in a paused or completed project; nobody in an archived one | 403, 404, 409, 422 |
 | `PATCH /api/tasks/{id}/move` | signed in | put a card in a board column, after another card or on top (employee: own cards) | 403, 404, 409, 422 |
-| `DELETE /api/tasks/{id}` | admin | delete a task (409 when archived) | 403, 404, 409 |
+| `DELETE /api/tasks/{id}` | admin | delete a task and its files (409 when archived) | 403, 404, 409 |
 | `GET /api/tasks/{id}/comments` | signed in | a task's comments, newest first | 401, 404, 422 |
 | `POST /api/tasks/{id}/comments` | signed in | comment on a task; `@Full Name` notifies that member | 401, 404, 409, 422 |
 | `GET /api/projects/{id}/issues` | signed in | a project's issues, newest first (issue query) | 401, 404, 422 |
@@ -957,8 +959,18 @@ with `X-Content-Type-Options: nosniff`, so a file never runs as a web page; imag
 download; the name percent-encoded when it needs to be; and `Cache-Control: private, no-store`, so
 nothing stays on a shared computer. Bytes that are missing are a 404.
 
+**Deleting a task or a project** deletes its files too, a project's tasks' files included. The keys are
+read once the project is locked, so a file whose upload came first is among them and one that comes
+later finds nothing to be on; the bytes go after the delete is saved.
+
 **A request without a session** is refused only after its form has been read: FastAPI reads a form before
-it runs the route's access check. The limit on the whole request belongs to nginx.
+it runs the route's access check. So nginx is what stops a huge request: it lets 12 MB through to `/api/`
+(a 10 MB file and the form around it) and answers more with the API's own 413.
+
+**On the server** the folder is the `uploads` volume, so files survive a rebuild. A new volume belongs to
+`appuser`, who runs the API, because the image has the folder under that name. `deploy/backup.sh`
+archives it after it dumps the database: a file added in between is spare, and one deleted in between may
+be missing from that backup, where its row answers 404. Restoring both is in `docs/DEPLOY_NUTANIX.md`.
 
 ## In-app notifications (M11)
 

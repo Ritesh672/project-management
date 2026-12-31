@@ -1,8 +1,10 @@
 """Files on a task and on a project: who may add, open and delete them, and what is refused."""
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from io import BytesIO
+from pathlib import Path
 
 import httpx
 import pytest
@@ -519,3 +521,99 @@ def test_an_impossible_id_is_a_422(sign_in: SignIn, meera: User, record: str) ->
 
     for path in (f"/api/tasks/{record}/attachments", f"/api/attachments/{record}/file"):
         refused(client.get(path), 422, "validation_error")
+
+
+# a file goes with what it is on
+
+
+def test_deleting_a_task_removes_its_files_and_only_its(
+    sign_in: SignIn,
+    stored: Stored,
+    db_session: Session,
+    storage: FileStorage,
+    task: Task,
+    site: Project,
+    asha: User,
+    meera: User,
+) -> None:
+    other = make_task(db_session, project=site, assignee=asha)
+    for _ in range(2):
+        stored(asha, task=task)
+    kept = sorted([stored(asha, task=other).storage_key, stored(asha).storage_key])
+
+    assert sign_in(meera).delete(f"/api/tasks/{task.id}").status_code == 204
+
+    assert on_disk(storage) == sorted(row.storage_key for row in rows(db_session)) == kept
+
+
+@pytest.mark.parametrize("state", ["active", "archived"])
+def test_deleting_a_project_removes_its_files_and_its_tasks_files(
+    sign_in: SignIn,
+    stored: Stored,
+    db_session: Session,
+    storage: FileStorage,
+    task: Task,
+    site: Project,
+    asha: User,
+    meera: User,
+    state: str,
+) -> None:
+    stored(asha, task=task)
+    stored(asha)
+    elsewhere = make_attachment(
+        db_session, project=make_project(db_session, manager=meera), uploader=meera
+    )
+    storage.write(elsewhere.storage_key, BytesIO(PNG), at_most=len(PNG))
+    hold(db_session, site, state, meera)
+
+    assert sign_in(meera).delete(f"/api/projects/{site.id}").status_code == 204
+
+    assert on_disk(storage) == [row.storage_key for row in rows(db_session)]
+    assert on_disk(storage) == [elsewhere.storage_key]
+
+
+@pytest.mark.parametrize("what", ["tasks", "projects"])
+def test_a_file_that_cant_be_removed_doesnt_stop_the_delete(
+    sign_in: SignIn,
+    stored: Stored,
+    db_session: Session,
+    task: Task,
+    site: Project,
+    asha: User,
+    meera: User,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    what: str,
+) -> None:
+    key = stored(asha, task=task).storage_key
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    with caplog.at_level(logging.WARNING):
+        response = sign_in(meera).delete(f"/api/{what}/{(task if what == 'tasks' else site).id}")
+
+    assert response.status_code == 204
+    assert rows(db_session) == []
+    assert key in caplog.text
+
+
+def test_a_refused_delete_keeps_the_files(
+    sign_in: SignIn,
+    stored: Stored,
+    db_session: Session,
+    storage: FileStorage,
+    task: Task,
+    site: Project,
+    asha: User,
+    meera: User,
+) -> None:
+    key = stored(asha, task=task).storage_key
+
+    assert sign_in(asha).delete(f"/api/tasks/{task.id}").status_code == 403
+    assert sign_in(asha).delete(f"/api/projects/{site.id}").status_code == 403
+    hold(db_session, site, "archived", meera)
+    assert sign_in(meera).delete(f"/api/tasks/{task.id}").status_code == 409
+
+    assert on_disk(storage) == [row.storage_key for row in rows(db_session)] == [key]
