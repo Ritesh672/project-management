@@ -154,8 +154,8 @@ export type TaskFilters = {
   page?: number;
 };
 
-/** PATCH /api/tasks/{id}/move: a card goes to a column, right after another card or on top (null). */
-export type CardMove = { task: Task; status: TaskStatus; afterId: number | null };
+/** A card goes to a column: right after another card, on top (null), or to the end of the whole column. */
+export type CardMove = { task: Task; status: TaskStatus; afterId: number | null | "end" };
 
 export type TaskGroup = { items: Task[]; total: number };
 

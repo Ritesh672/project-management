@@ -41,6 +41,17 @@ const drag = async (page, ...where) => {
   await carry(page, ...where);
   await page.mouse.up();
 };
+/** Send a card to another column with its Move button. */
+const choose = async (page, title, label) => {
+  await page.click(`button[aria-label='Move "${title}"']`);
+  await page.click(`.status-choices button:has-text("${label}")`);
+};
+/** A slow line: every request to `path` waits first. */
+const slow = (page, path, ms) =>
+  page.route(path, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await route.continue();
+  });
 
 export default async function (browser, check) {
   const admin = await signIn(browser, ADMIN);
@@ -51,10 +62,10 @@ export default async function (browser, check) {
   const s = stamp();
   const project = await newProject(api, `Kanban ${s}`);
   const add = (title, extra) => api.post(`/projects/${project.id}/tasks`, { title, ...extra });
-  const saved = async (status) =>
-    (await api.get(`/projects/${project.id}/tasks?sort=position&status=${status}`)).items.map((t) => t.title);
-  const openBoard = async (page, query = "") => {
-    await page.goto(`${BASE}/projects/${project.id}?view=board${query}`);
+  const saved = async (status, id = project.id) =>
+    (await api.get(`/projects/${id}/tasks?sort=position&status=${status}`)).items.map((t) => t.title);
+  const openBoard = async (page, query = "", id = project.id) => {
+    await page.goto(`${BASE}/projects/${id}?view=board${query}`);
     await page.locator(".task-card").first().waitFor();
   };
   const spare = [];
@@ -292,11 +303,162 @@ export default async function (browser, check) {
     const again = column(admin, "review").locator("button:has-text('Try again')");
     await again.waitFor();
     const others = await admin.locator(".task-card").count();
+    const unreachable = await column(admin, "review").locator(".banner-error").innerText();
     await admin.screenshot({ path: `${SHOTS}kanban-column-error.png` });
     await admin.unroute("**/api/projects/*/tasks?**status=review**");
     await again.click();
     await column(admin, "review").locator(".task-card").first().waitFor();
-    check.ok(others > 0 && (await again.count()) === 0, "a column that fails to load offers Try again, which loads it");
+    check.ok(
+      others > 0 &&
+        (await again.count()) === 0 &&
+        unreachable === "The server can't be reached. Check your connection and try again.",
+      `a column that fails to load says so in plain words and offers Try again, which loads it (${unreachable})`,
+    );
+    await admin.locator("[role=group][aria-label=Priority] button").first().waitFor();
+    await admin.evaluate(() => {
+      const [high, , low] = document.querySelectorAll("[role=group][aria-label=Priority] button");
+      high.click();
+      low.click(); // before the page has caught up with the first
+    });
+    await admin.waitForURL("**priority=**low**");
+    check.ok(
+      admin.url().includes("priority=high&priority=low"),
+      `two filters clicked at once are both applied (${new URL(admin.url()).search})`,
+    );
+
+    // drags and the Move button share one queue: what was chosen last is what is saved
+    const queue = await newProject(api, `Queue ${s}`);
+    spare.push(queue);
+    const cards = {};
+    for (const title of ["Kilo", "Lima", "Mike", "November", "Oscar", "Papa", "Quebec"])
+      cards[title] = await api.post(`/projects/${queue.id}/tasks`, { title, priority: title === "Kilo" ? "low" : "high" });
+    const messages = () => message(admin).allInnerTexts();
+    await openBoard(admin, "", queue.id);
+    await slow(admin, "**/api/tasks/*/move", 1000);
+    await drag(admin, "Kilo", "in_progress");
+    await drag(admin, "Lima", "review");
+    await choose(admin, "Lima", "Completed");
+    const shownAtOnce = await shows(admin, "completed", ["Lima"]);
+    await said(admin, 'Moved "Lima" to Completed.');
+    check.ok(
+      shownAtOnce && (await saved("completed", queue.id)).join() === "Lima" && (await shows(admin, "completed", ["Lima"])),
+      "Move on a card whose drop is still waiting: the newer choice shows at once and is the one saved",
+    );
+    await drag(admin, "Kilo", "completed"); // so that Mike's drop has to wait
+    await drag(admin, "Mike", "review");
+    await drag(admin, "November", "review");
+    await choose(admin, "Mike", "In progress");
+    await said(admin, 'Moved "Mike" to In progress.');
+    check.ok(
+      (await saved("review", queue.id)).join() === "November" &&
+        (await saved("in_progress", queue.id)).join() === "Mike" &&
+        (await messages()).length === 0,
+      "a card dropped under one that then moves on keeps its place",
+    );
+    await admin.unroute("**/api/tasks/*/move");
+
+    // Move right after a drop, while the lists reload: the dropped card doesn't jump back
+    await slow(admin, "**/api/projects/*/tasks**", 700);
+    const accepted = admin.waitForResponse("**/api/tasks/*/move");
+    await drag(admin, "Oscar", "review");
+    await admin.evaluate(() => {
+      const review = document.querySelector("section[aria-labelledby=column-review]");
+      window.jumpedBack = false;
+      new MutationObserver(() => (window.jumpedBack ||= !review.textContent.includes("Oscar"))).observe(review, {
+        childList: true,
+        subtree: true,
+      });
+    });
+    await accepted;
+    await choose(admin, "Papa", "Completed");
+    await said(admin, 'Moved "Papa" to Completed.');
+    check.ok(
+      !(await admin.evaluate(() => window.jumpedBack)) && (await saved("completed", queue.id)).join() === "Lima,Kilo,Papa",
+      "using Move right after a drop leaves the dropped card where it is",
+    );
+    await admin.unroute("**/api/projects/*/tasks**");
+
+    // refusals: each is kept, with its own reason, whatever is picked up while it is being saved
+    await openBoard(admin, "", queue.id);
+    await api.delete(`/tasks/${cards.Quebec.id}`);
+    await slow(admin, `**/api/tasks/${cards.Quebec.id}`, 1000);
+    await choose(admin, "Quebec", "Review");
+    await drag(admin, "Kilo", "in_progress");
+    await message(admin).waitFor();
+    const gone = await messages();
+    check.ok(
+      gone.join() === `Couldn't move "Quebec". It's no longer on this board.` &&
+        (await comesTrue(async () => (await card(admin, "Quebec").count()) === 0)),
+      `a refused Move says so in the same words as a drop, though another card was picked up since (${gone})`,
+    );
+    await said(admin, 'Moved "Kilo" to In progress, 2 of 2.');
+    await api.delete(`/tasks/${cards.Papa.id}`);
+    await slow(admin, "**/api/tasks/*/move", 500);
+    await drag(admin, "Papa", "review");
+    await drag(admin, "Kilo", "review");
+    await comesTrue(async () => (await messages()).length === 2);
+    const both = (await messages()).join(" / ");
+    check.ok(
+      both ===
+        `Couldn't move "Papa". It's no longer on this board. / ` +
+          `Couldn't move "Kilo". It was to go under "Papa", which couldn't move there.`,
+      `two refused moves are both shown, the second with its real reason (${both})`,
+    );
+    await admin.unroute("**/api/tasks/*/move");
+
+    // offline: the card goes back and says so, instead of looking saved
+    await comesTrue(async () => (await card(admin, "Papa").count()) === 0);
+    await admin.context().setOffline(true);
+    await drag(admin, "Kilo", "completed");
+    await message(admin).waitFor();
+    const offline = await messages();
+    const wentBack = await shows(admin, "in_progress", ["Mike", "Kilo"]);
+    await admin.context().setOffline(false);
+    check.ok(
+      wentBack &&
+        offline.join() === `Couldn't move "Kilo". The server can't be reached. Check your connection and try again.` &&
+        (await saved("completed", queue.id)).join() === "Lima",
+      `offline a dropped card goes back, and the message says why (${offline})`,
+    );
+
+    // on a filtered board a card follows the one seen above it; the top is the whole column's
+    await admin.goto(`${BASE}/projects/${queue.id}?view=board&priority=high`);
+    await shows(admin, "review", ["November", "Oscar"]);
+    await api.patch(`/tasks/${cards.Kilo.id}/move`, { status: "review", after_id: cards.November.id }); // out of sight
+    const sent = [];
+    admin.on("request", (r) => r.url().endsWith("/move") && sent.push(r.postDataJSON().after_id));
+    await drag(admin, "Mike", "review", "Oscar");
+    await said(admin, 'Moved "Mike" to Review, 2 of 3.');
+    await drag(admin, "Oscar", "review", "November");
+    await said(admin, 'Moved "Oscar" to Review, 1 of 3.');
+    check.ok(
+      sent.length === 2 &&
+        sent[0] === cards.November.id &&
+        sent[1] === null &&
+        (await saved("review", queue.id)).join() === "Oscar,November,Mike,Kilo",
+      `a filtered board sends the card seen above, and null at the top (${JSON.stringify(sent)})`,
+    );
+
+    // archived by someone else while a card is held: the card is let go, for good
+    await openBoard(admin, "", queue.id);
+    await admin.route("**/api/tasks/*/move", async (route) => {
+      const response = await route.fetch();
+      await api.post(`/projects/${queue.id}/archive`);
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await route.fulfill({ response });
+    });
+    await drag(admin, "Mike", "in_progress");
+    await carry(admin, "Lima", "in_progress");
+    await admin.locator("button:has-text('Restore')").waitFor();
+    await admin.mouse.up();
+    await admin.unroute("**/api/tasks/*/move");
+    await admin.waitForTimeout(100); // the drag library ignores clicks for a moment after a drag
+    await admin.click("button:has-text('Restore')");
+    await admin.locator(".card-handle").first().waitFor();
+    check.ok(
+      (await admin.locator(".card-held-pointer").count()) === 0 && (await shows(admin, "completed", ["Lima"])),
+      "a card held while the project is archived is let go, and is back in place once it is restored",
+    );
 
     // nothing drags on hold (for the employee) or archived (for anyone)
     await api.post(`/projects/${project.id}/pause`);
@@ -367,6 +529,22 @@ export default async function (browser, check) {
       over !== "column-todo" && (await saved(over.replace("column-", ""))).includes("Hotel") && instant,
       `a card held with a finger drags to another column, scrolling the board at its edge (${over})`,
     );
+    // carried with the keyboard on a narrow screen, the whole card stays in view
+    await openBoard(phone, "", queue.id);
+    await handle(phone, "November").focus();
+    await phone.keyboard.press("Space");
+    const inView = async () => {
+      const box = await phone.locator(".card-held-keyboard").boundingBox();
+      return box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 800;
+    };
+    const seen = [];
+    for (const key of ["ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) {
+      await phone.keyboard.press(key);
+      await phone.waitForTimeout(300); // the columns snap into place
+      seen.push(await inView());
+    }
+    await phone.keyboard.press("Escape");
+    check.ok(seen.every(Boolean), `at 390 px a card carried with the keyboard is in full view in every column (${seen})`);
     await context.close();
     await employee.context().close();
 
@@ -380,6 +558,16 @@ export default async function (browser, check) {
       (await column(admin, "todo").locator(".task-card").count()) === 100 &&
         (await column(admin, "todo").locator(".column-more").innerText()).includes("Showing 100 of 101."),
       "a column longer than 100 cards shows the first 100 and says how many there are",
+    );
+    await api.post(`/projects/${long.id}/tasks`, { title: "Zulu", status: "review" });
+    await openBoard(admin, "", long.id);
+    await choose(admin, "Zulu", "Todo");
+    await said(admin, 'Moved "Zulu" to Todo.');
+    const last = (await api.get(`/projects/${long.id}/tasks?sort=position&status=todo&offset=100`)).items;
+    check.ok(
+      last.map((t) => t.title).join() === "Card 101,Zulu" &&
+        (await column(admin, "todo").locator(".column-more").innerText()).includes("Showing 100 of 102."),
+      "Move puts a card at the end of the whole column, past the cards on screen",
     );
   } finally {
     for (const p of [project, ...spare]) await api.delete(`/projects/${p.id}`);

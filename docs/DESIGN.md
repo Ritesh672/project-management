@@ -362,8 +362,10 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
   - *Keyboard.* On the handle, Space or Enter picks the card up (a brand ring), the arrow keys carry
     it one place or one column at a time, Space or Enter drops it, Escape or leaving puts it back.
     Focus stays on the card, and each step is said: "Review, 2 of 4".
-  - *Saving.* A drop shows at once. Moves are saved one after another, in the order they were made. A
-    refused one goes back with a red banner that says why; the board then reloads.
+  - *Saving.* A drop, or a choice from Move, shows at once. They are saved one after another, in the
+    order they were made, so the last one wins. A refused one goes back with a red banner that says why,
+    offline too, and the board then reloads. Each refusal has its own banner, until the next card is
+    picked up or sent with Move.
   - *Move* on each card opens the other statuses as pills (arrow keys go between them, Escape
     closes) and puts the card at the end of that column. Focus follows it to the new column, or stays
     on the old one if a filter hides the new one, and the move is announced once saved.
