@@ -16,11 +16,12 @@ have a small PDF ready, and a copy of it renamed so that it ends in .png.
 **1. Home.** "This is the admin's home. The brief asked for totals and how tasks are spread across
 employees: here are the projects and tasks, the split by status, and tasks by person. Above them is
 what needs attention now: overdue, blocked, unassigned, and anyone over capacity this week. Each
-number is a link to exactly those tasks." Click *Overdue tasks*.
+number opens what is behind it: a task count opens exactly those tasks." Click *Overdue tasks*.
 
 **2. A filtered list.** "Every filter, search and sort lives in the URL, so a link shows the same
 list to anyone. This is the brief's search and filters: status, assignee, keyword, sort by creation
-date or priority." Type *login* in the search box; open the sort menu; clear the filters.
+date or priority." Type *login* in the search box; open the sort menu; then empty the search box and
+untick *Overdue only*.
 
 **3. Projects.** Open *Projects*. "Each project shows its progress against the calendar: the bar is
 work done by estimated hours, the marker is how much of the time has gone, and health comes from
@@ -29,24 +30,26 @@ the gap." Open *Website relaunch*.
 **4. The board.** Switch to *Board* and drag *Set up analytics events* to *Review*. "It shows at once
 and is saved behind it." Reload: it's still there. "If the server refuses, the card goes back and the
 page says why. The *Move* button does the same without dragging, and a card's handle works from the
-keyboard." Press *High*: all four columns narrow. "Review is a real status: the work isn't done, so it
-doesn't count as progress and can still be late." Press *High* again, then open *Overview* for the
+keyboard." Press *High*: only High priority cards stay. "Review is a real status: the work isn't
+done, so it doesn't count as progress and can still be late." Press *High* again, then open *Overview* for the
 burnup and who holds what.
 
 **5. Add and assign a task.** On *Tasks*, press *Add task*. "Title, who does it, priority, due
 date and an estimate. Only active employees can be assigned; a blank title or an estimate over 80
 hours is refused, and the form says which field." Save it with Asha assigned.
 
-**6. Plan with AI.** Open *Mobile app beta*, then *Plan with AI*. "An admin can describe the scope,
-or upload a meeting transcript. The model drafts tasks and hours; code assigns people by role and
-free time and sets due dates on working days. The names and emails of people in the app are swapped
-for stand-ins before anything is sent." The sample leaves a plan waiting for review: "Each task says why that person and that date. I can change anything,
-untick tasks, and nothing is created until I press *Create*."
+**6. Plan with AI.** Open *Mobile app beta*, then *Plan with AI*. The sample leaves a plan waiting for
+review, so the page shows that plan and not the form it came from. "It started from a description of
+the scope; a meeting transcript works too. The model drafts tasks and hours; code assigns people by
+role and free time and sets due dates on working days. The names and emails of people in the app are
+swapped for stand-ins before anything is sent. Each task says why that person and that date. I can
+change anything, untick tasks, and nothing is created until I press *Create*."
 
 **7. Pause.** Back on *Website relaunch* (pausing *Mobile app beta* would discard its sample plan),
-press *Pause*. "When a project stops, its tasks freeze for employees and stop counting as late.
-Resuming moves every open due date and the deadline by the working days it was paused." Show the
-banner; press *Resume*.
+press *Pause*; a dialog says what will happen; confirm with *Pause project*. "When a project stops,
+its tasks freeze for employees and stop counting as late. Resuming moves every open due date and the
+deadline by the working days it was paused." Show the banner; press *Resume*. No working day has
+passed, so nothing moves, and the page says so.
 
 ## As the employee
 
