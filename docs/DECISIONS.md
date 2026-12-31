@@ -145,8 +145,8 @@ take turns: a move took about 30 ms in a column of 100 cards and about 100 ms in
 on a development laptop. In exchange there is one lock to reason about, an empty column is safe, and
 moves in opposite directions can't deadlock. An edit takes the same lock whenever it sends a status,
 even the one the task already has: whether it changes is only certain once the lock is held. That is
-the status menu and the Move button; the task form sends no status, so its edits run side by side. Cards nobody placed go to the end
-of their column (`TaskService._set_status`).
+the status menu and the Move button; the task form sends no status, so its edits run side by side.
+Cards nobody placed go to the end of their column (`TaskService._set_status`).
 
 **Two migrations for one milestone.** The plan was one each, but Review and card order are separate
 commits, each complete with its own schema, and a committed migration is never edited: so
