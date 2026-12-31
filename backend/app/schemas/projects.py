@@ -13,10 +13,13 @@ from pydantic import (
 )
 
 from app.models.enums import Health, ProjectStatus
-from app.schemas.common import Id, SafeText, reject_null
+from app.schemas.common import Id, SafeText, VisibleText, reject_null
 
 ProjectName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120), SafeText
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
+    SafeText,
+    VisibleText,
 ]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000), SafeText]
 DEADLINE_RULE = "The deadline can't be before the start date."

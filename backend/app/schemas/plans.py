@@ -13,7 +13,7 @@ from pydantic import (
 )
 
 from app.models.enums import PlanError, PlanSource, PlanStatus, TaskPriority
-from app.schemas.common import Id, JobRole, SafeText
+from app.schemas.common import Id, JobRole, SafeText, VisibleText
 from app.schemas.tasks import Estimate, TaskDescription, Title
 
 SCOPE_CHARS = 6_000
@@ -22,7 +22,10 @@ MAX_STEPS = 12
 MAX_DRAFT_TASKS = 40
 
 StepName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), SafeText
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+    SafeText,
+    VisibleText,
 ]
 
 
@@ -33,7 +36,9 @@ class PlanCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source: PlanSource
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), SafeText]
+    text: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1), SafeText, VisibleText
+    ]
     steps: list[StepName] | None = Field(default=None, max_length=MAX_STEPS, validate_default=True)
     meeting_date: date | None = Field(default=None, validate_default=True)
     team_ids: list[Id] | None = Field(default=None, min_length=1, max_length=500)

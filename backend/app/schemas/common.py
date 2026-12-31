@@ -1,5 +1,6 @@
 """Building blocks shared by request and response schemas."""
 
+import unicodedata
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
@@ -15,6 +16,21 @@ def no_nul(value: str) -> str:
     return value
 
 
+# Shown as nothing, though Unicode doesn't class them as spaces or format characters: a grapheme
+# joiner, Hangul fillers, the empty Braille pattern and variation selectors.
+BLANKS = {"\u034f", "\u115f", "\u1160", "\u2800", "\u3164", "\uffa0"} | {
+    chr(code) for code in range(0xFE00, 0xFE10)
+}
+
+
+def visible(value: str) -> str:
+    """Refuse text in which nothing shows, such as a lone zero-width space, as blank. Text with
+    something to see is kept as written: joined emoji, Hindi and Persian need such characters."""
+    if all(unicodedata.category(c) in ("Cc", "Cf", "Zs", "Zl", "Zp") or c in BLANKS for c in value):
+        raise ValueError("This can't be blank.")
+    return value
+
+
 def clean_search(value: str | None) -> str | None:
     """A search box: surrounding spaces don't count and a blank search is no search."""
     if value is None:
@@ -23,12 +39,19 @@ def clean_search(value: str | None) -> str | None:
 
 
 SafeText = AfterValidator(no_nul)  # add to every free-text field a person can type into
+VisibleText = AfterValidator(visible)  # and this to every one that must be filled in
 
 Name = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100), SafeText
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    SafeText,
+    VisibleText,
 ]
 JobRole = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), SafeText
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+    SafeText,
+    VisibleText,
 ]
 PASSWORD_MIN_LENGTH = 10
 Password = Annotated[str, StringConstraints(min_length=PASSWORD_MIN_LENGTH, max_length=200)]
