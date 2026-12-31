@@ -141,7 +141,7 @@ def test_seed_sample_on_production_with_the_flag_adds_the_samples_once(
     assert seed_sample(db_session, PRODUCTION, clock, allow_production=True) == 0
     assert seed_sample(db_session, PRODUCTION, clock, allow_production=True) == 0
 
-    assert len(db_session.scalars(select(Project)).all()) == 3
+    assert len(db_session.scalars(select(Project)).all()) == 4
     out = capsys.readouterr().out
     assert DEMO_SECRET not in out
     assert "Sign in as meera@example.com" in out and "your TASKFLOW_DEMO_PASSWORD" in out
@@ -239,10 +239,15 @@ def test_seed_sample_adds_projects_with_history_once(
     assert seed_sample(db_session, NO_MAIL, clock) == 0  # running it again changes nothing
 
     out = capsys.readouterr().out
-    assert "Added Website relaunch, Mobile app beta, Customer portal." in out
+    assert "Added Website relaunch, Mobile app beta, Customer portal, Intranet refresh." in out
     assert "already exist" in out
     projects = db_session.scalars(select(Project).order_by(Project.name)).all()
-    assert [p.name for p in projects] == ["Customer portal", "Mobile app beta", "Website relaunch"]
+    assert [p.name for p in projects] == [
+        "Customer portal",
+        "Intranet refresh",
+        "Mobile app beta",
+        "Website relaunch",
+    ]
     tasks = db_session.scalars(select(Task)).all()
     # history: tasks created and completed on different days, so the burnup has a shape
     assert len({t.created_at.date() for t in tasks}) > 5
@@ -327,7 +332,12 @@ def test_seed_sample_skips_a_project_whose_name_differs_only_in_case(
 
     assert seed_sample(db_session, NO_MAIL, clock) == 0
     names = sorted(db_session.scalars(select(Project.name)))
-    assert names == ["Customer portal", "Mobile app beta", "website relaunch"]
+    assert names == [
+        "Customer portal",
+        "Intranet refresh",
+        "Mobile app beta",
+        "website relaunch",
+    ]
 
 
 def test_check_mail_sends_one_test_email(
@@ -405,7 +415,8 @@ def test_the_sample_projects_ring_for_their_blocked_task_with_email_off(
     seed_sample(db_session, NO_MAIL, clock)  # running it again changes nothing
 
     blocked = db_session.scalars(select(Task).where(Task.blocked_reason.is_not(None))).all()
-    rung = db_session.scalars(select(UserNotification)).all()
+    query = select(UserNotification).where(UserNotification.kind == "task_blocked")
+    rung = db_session.scalars(query).all()
     assert [b.task_id for b in rung] == [t.id for t in blocked] and len(rung) == 1
     assert rung[0].recipient_id == blocked[0].project.manager_id
     assert blocked_emails(db_session) == []

@@ -333,9 +333,12 @@ try {
     await shoot(admin, `admin-people-${size}`);
     // archive: the empty Archived list, the confirmation, an archived project and its Change
     // manager, the list with it
+    const archivedList = "**/api/projects?*archived=true*"; // seed-sample archives one, so answer with none
+    await admin.route(archivedList, (route) => route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0 } }));
     await admin.goto(`${BASE}/projects?archived=true`);
     await admin.waitForSelector("text=No archived projects.");
     await shoot(admin, `admin-projects-archived-empty-${size}`);
+    await admin.unroute(archivedList);
     const moving = await toArchive(apiOf(admin));
     await admin.goto(`${BASE}/projects/${moving.id}`);
     await admin.waitForSelector("text=Draw the desk plan");

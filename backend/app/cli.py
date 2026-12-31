@@ -12,7 +12,7 @@
 create-admin asks for the password twice without echo, or reads TASKFLOW_ADMIN_PASSWORD for
 scripts. check-llm sends a one-line test request to each configured model; check-mail sends one test
 email at once through the SMTP_* settings and prints the server's reply. seed-demo adds the demo
-people and seed-sample three sample projects with history (on a production server only with
+people and seed-sample four sample projects with history (on a production server only with
 --allow-production and a TASKFLOW_DEMO_PASSWORD of your own). export-api writes the generated API
 reference into docs/. try-plan drafts a plan for a made-up project with this server's team, from
 a scope or a meeting transcript, and prints its token counts and time per call; it saves nothing
@@ -51,6 +51,7 @@ from app.models import User
 from app.schemas.common import PASSWORD_MIN_LENGTH
 from app.schemas.users import AdminCreate
 from app.seed import (
+    ARCHIVED_PROJECT,
     DEFAULT_DEMO_PASSWORD,
     DEMO_PEOPLE,
     SAMPLE_PLAN_PROJECT,
@@ -62,6 +63,7 @@ from app.seed import (
     seed_plan,
     seed_projects,
 )
+from app.seed_history import archive_sample, seed_history
 from app.services.plans import TRANSCRIPT_TIDY_CHARS
 from app.services.users import UserService
 
@@ -180,6 +182,10 @@ def seed_sample(
     people = seed_people(session, os.environ.get("TASKFLOW_DEMO_PASSWORD", DEFAULT_DEMO_PASSWORD))
     added = seed_projects(session, clock.today(), clock.timezone)
     print(f"Added {', '.join(added)}." if added else "The sample projects already exist.")
+    if archive_sample(session, clock, added):
+        print(f"Archived {ARCHIVED_PROJECT}.")
+    if seed_history(session, clock, settings, added):
+        print("Added comments, issues and notifications.")
     rang, emailed = queue_sample_alerts(session, clock, settings, added)
     if rang:
         print(f"Notified the manager of {rang} blocked task(s).")
