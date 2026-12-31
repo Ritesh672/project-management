@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
 
@@ -35,6 +36,11 @@ def migrate(connection: Connection) -> Migrate:
     config = alembic_config()
     config.attributes["connection"] = connection
     return lambda direction, revision: getattr(command, direction)(config, revision)
+
+
+def test_the_migrations_load_outside_a_run_and_have_one_head() -> None:
+    """As `alembic heads`, `history` and `merge` load them: `op` works only inside a migration."""
+    assert len(ScriptDirectory.from_config(alembic_config()).get_heads()) == 1
 
 
 def add_project(connection: Connection, name: str) -> int:

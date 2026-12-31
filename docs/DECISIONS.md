@@ -153,7 +153,9 @@ commits, each complete with its own schema, and a committed migration is never e
 `b61f0c7a2e94` adds the status and `e4a8d25c9b13` the position. Notifications (M11) started from the
 same parent, so when the two met Alembic had two heads and `upgrade head` was ambiguous: the merge
 revision `c5d92e7a1f46` joins them. It changes nothing itself, and a database that had either branch
-first gets the other one's migrations. *Cost:* more files to read.
+first gets the other one's migrations. *Cost:* more files to read. *One exception to the rule:*
+`b61f0c7a2e94` was edited after its commit, because it made `alembic heads`, `history` and `merge`
+crash. It had never been pushed, had only run on throwaway test databases, and its SQL didn't change.
 
 ## Slow work: the worker and the queue
 
