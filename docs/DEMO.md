@@ -2,13 +2,14 @@
 
 One script through the whole app, phase 2 included: what to show, in order, and what to say at each
 step. It doubles as the script for a screen recording, at 1280 px wide with the sidebar open. For a
-short version, show steps 1, 4, 6, 8, 10 and 11.
+short version, show steps 1, 4, 6, 8, 10, 11 and 12.
 
 **Before you start**: the app with fresh demo data (`python -m app.cli seed-demo` and
 `python -m app.cli seed-sample` on an empty database, or the Docker lines in the README), the
 worker running if you will show email or a plan being drafted, and two browser windows, both visible:
 one signed in as `meera@example.com` (admin), one private window for `asha@example.com` (employee).
-The sample dates are relative to the day it was added, so add it on the day of the demo.
+The sample dates are relative to the day it was added, so add it on the day of the demo. For step 11,
+have a small PDF ready, and a copy of it renamed so that it ends in .png.
 
 ## As the admin
 
@@ -53,8 +54,8 @@ banner; press *Resume*.
 30 seconds that includes the task from step 5. Open the bell and press that notification: the task
 opens with its comments beside it. Type `@`, pick Meera and add a comment. "Mentions reach only the
 project's members, and the server decides who. Meera's bell now shows it, with no email: email is for
-what can't wait, by one fixed rule." Press *See all notifications* in the bell: "The history stays, read
-and unread, and only she can see it."
+what can't wait, by one fixed rule." Close the task and press *See all notifications* in the bell:
+"The history stays, read and unread, and only she can see it."
 
 **9. My work, and blocked.** Open *My work*. "An employee lands on their own work across projects:
 overdue, today, the next 7 days, later. Their lists hold only their own tasks; they can open a
@@ -66,24 +67,31 @@ they get an email too (in the demo inbox)."
 **10. An issue.** Open *Website relaunch*, then *Issues*. "Problems are kept apart from tasks: anyone in
 the project can report one, about a task or not." Open *Old blog links lead to a page not found* (it is
 closed) and read the activity from the bottom up: raised, given to Ravi, resolved, reopened after a
-comment, resolved again, closed. "Who
-did what, and when; it is never edited." Now open one of Asha's tasks in this project, press *Raise
-issue*, give it a title and choose *Critical*. "Whoever raises it says how bad it is; an admin decides
-who takes it." Press *Open the issue*. In Meera's window, open the notification, press *Edit* and assign
-it to Ravi. Back in Asha's, reload and press *Resolve*. "Only the moves that make sense are offered, and
-only to its reporter, its assignee and admins."
+comment, resolved again, closed. "Who did what, and when; it is never edited." Now open one of Asha's
+tasks in this project, press *Raise issue*, give it a title and choose *Critical*. "Whoever raises it
+says how bad it is; an admin decides who takes it." Press *Open the issue*. In Meera's window, open the
+notification, press *Edit* and assign it to Ravi. Back in Asha's, reload and press *Resolve*. "Only the
+moves that make sense are offered, and only to its reporter, its assignee and admins."
+
+**11. Files.** In Asha's window, open *Website relaunch*, then *Overview*, and scroll to *Attachments*.
+Press *launch-checklist.pdf*: it downloads. Press *Choose file* and pick the PDF renamed to .png: it is
+refused, and the page says why. "The server reads the type from the file's bytes, and the name has to
+agree." Pick the PDF under its real name: it joins the list, with *Delete* beside it, which Meera's file
+doesn't have. "People delete the files they added; admins can delete any." In Meera's window, open the
+task *Design the landing page* and press *landing-page-sketch.png* under *Attachments*: it opens in a
+preview. "Everyone in the project can open a task's files; only its assignee and admins add them."
 
 ## Back as the admin
 
-**11. Archive.** In Meera's window, open *Projects*, then *Archived*. "A finished project is put away, not
+**12. Archive.** In Meera's window, open *Projects*, then *Archived*. "A finished project is put away, not
 deleted." Open *Intranet refresh*: the banner says who archived it and when, and its tasks are
 read-only. Press *Restore*: "It comes back exactly as it was: completed, with the same dates and
-tasks." Press *Archive* and confirm to put it back. "While it's archived it is out of the active lists, the
-counts and every email, and an employee who opens its link gets 'not found'."
+tasks." Press *Archive* and confirm to put it back. "While it's archived it is out of the active lists,
+the counts and every email, and an employee who opens its link gets 'not found'."
 
 ## The code, if asked
 
-**12.** Open the repository. "Routes, services, repositories, models: each rule is in one service
+**13.** Open the repository. "Routes, services, repositories, models: each rule is in one service
 method, each query in one repository method. The database enforces the rules too, as constraints.
 There are about a thousand backend tests on PostgreSQL and two hundred browser checks; the API
 reference in `docs/API.md` is generated from the app and a test keeps it current. The reasons

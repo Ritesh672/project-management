@@ -68,8 +68,8 @@ JSON shape, and an employee's lists hold only their own tasks and the projects t
 - **Issues**: members raise problems in a project (its Issues tab, or Raise issue on a task) with a
   severity and optionally the task they are about, admins assign them, and each goes from open to in
   progress, resolved and closed, or back, with comments and a full history on its own page.
-- **Files**: PNG, JPEG, GIF and WebP images and PDFs on a task or a project, up to 10 MB each and 20
-  to a task or project. The server decides the type from the bytes, not the name. Everyone in the
+- **Files**: PNG, JPEG, GIF and WebP images and PDFs on a task or a project (on its Overview), up to
+  10 MB each and 20 to a task or project. Images open in a preview, PDFs download. The server decides the type from the bytes, not the name. Everyone in the
   project can open them; employees add them to the project and to their own tasks, and delete the
   ones they added.
 - **Follow-up**: in-app notifications (a bell on every screen, with the history on its own page) when
@@ -237,7 +237,7 @@ backend/app/
   repositories/ every query, one class per table on a small generic base
   models/       tables, constraints and indexes (SQLAlchemy 2, typed)
   schemas/      Pydantic models at the API boundary: what comes in, what goes out
-  core/         settings, the clock, errors and the error format, security, working days
+  core/         settings, the clock, errors and the error format, security, working days, stored files
   ai/  mail/  worker/   the model client and planner, the mailer, the background worker
 backend/alembic/   migrations, run up, down and up again by the tests
 backend/tests/     pytest on PostgreSQL: API, services, models, AI, mail, worker
@@ -322,11 +322,11 @@ that is too large, 415 a file of a type not accepted, 422 invalid input with the
 |---|---|---|
 | Unit and API | 1,000+ pytest tests on PostgreSQL, in transactions that are rolled back except where two sessions must meet: every endpoint, role and rule, the database constraints, the migration up, down and up again, locking between requests, the AI planner with a scripted model, email with a fake mail server | `cd backend && python -m pytest -q` |
 | The gate | lint, format, all tests, the colour-contrast check, frontend typecheck and build | `python scripts/verify.py` |
-| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, archive, notifications and comments, dragging cards, issues, phone widths | `python scripts/tester.py` |
+| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, archive, notifications and comments, dragging cards, issues, files, phone widths | `python scripts/tester.py` |
 
 The edge cases the brief names are tests, for example: a project with no tasks lists an empty page
 and counts 0% progress; tasks of a missing project are a 404, not an empty list; invalid task
-details (a blank title, an estimate out of range or not in half hours, an unknown status or
+details (a title that is blank or has nothing visible in it, an estimate out of range or not in half hours, an unknown status or
 priority, a malformed date) are a 422, with the failing field named in `details`; a
 search for `%` or `_` matches those characters literally; sorting by priority sorts by meaning
 (high first), ties newest first.
@@ -356,7 +356,9 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 - The bell asks for news every 30 seconds, so it can be half a minute late. What people are told is
   one fixed rule, with no settings, and old notifications are never cleaned up.
 - Comments can't be edited, only deleted. Commenting on a task at the moment it is deleted can answer
-  "Something went wrong"; nothing wrong is saved.
+  "Something went wrong"; nothing wrong is saved. Closing a task asks before losing a half-typed
+  comment; leaving an issue's page by a link doesn't. Only the project's manager and people with a task
+  in it can be mentioned, not other admins.
 - Issues are listed per project, not on Home or in My work, and take no files. Someone whose last
   task in a project goes keeps an issue they had there but can no longer open it, until an admin
   reassigns it.

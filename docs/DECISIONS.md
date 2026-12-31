@@ -142,7 +142,10 @@ rare deadlock, described there: at worst that day's reminders are lost.
 An issue is also locked itself before its state is read (`IssueRepository.get_for_change`), because
 its history must say what really happened: of two people moving it at once, the second is judged on
 the first one's result and gets a 409 if the move no longer makes sense, rather than a second event
-from a status it had already left. `backend/tests/services/test_issue_locking.py` shows it.
+from a status it had already left. Any change, an edit too, also gets a 409 ("This issue changed a
+moment ago") when the issue was handed to someone else while it waited: people are locked before
+issues, so the assignee was checked first and is no longer the right person.
+`backend/tests/services/test_issue_locking.py` shows it.
 
 ## Archive
 
@@ -155,8 +158,9 @@ all of them. *Where:* `ProjectService.archive` and `.restore`, `backend/tests/ap
 
 **Nothing moves on restore.** Resuming a paused project moves its dates, because a pause is planned
 time. An archive isn't, so a due date that passed meanwhile shows as late. *Cost:* restoring an old
-project can bring back a list of late tasks. Their assignees are reminded at the next 9:00, but the
-manager is told that nobody is moving them only after two working days, as after a pause.
+project can bring back a list of late tasks. The next 9:00 run reminds their assignees, and the manager
+hears that nobody is moving them after two working days, as after a pause; but nobody is told again
+about a due date they were already told about.
 
 ## Card order on the board
 
@@ -256,7 +260,8 @@ offer the right moves without a copy that could drift.
 **Every change is a row** (`issue_events`), written with the change and never edited, holding the
 values as they read at the time. The question "who closed this, and when" has an answer even after
 someone is renamed or a task deleted. *Cost:* the old text of a reworded title or description isn't
-kept, only that it was edited.
+kept, only that it was edited; and once the task an issue was raised about is deleted, the history doesn't
+say which it was.
 
 **The reporter rates it once, admins after that.** Whoever finds a problem knows how bad it looks,
 so they choose the severity when raising it, and a Critical one emails the manager at once. Changing
