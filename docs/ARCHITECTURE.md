@@ -236,9 +236,14 @@ first), then tasks in id order.
   its columns, so moves in opposite directions can't deadlock.
 - The task is read again once the project is locked, and the permission checked again, so a request
   that waited acts on the task as it is now.
-- A move renumbers its column and a deactivation unassigns someone's tasks, without the project; both
-  lock those rows in id order first. The lock is `FOR NO KEY UPDATE`, so an email queued about a
-  card (which references it) doesn't wait for a move, or a move for it.
+- Whatever writes several tasks locks them all, in id order, before it writes the first: a move (its
+  card and the column it renumbers), resume, reopen and restore, deleting a project, and
+  deactivating someone or making them an admin. The last is why the project's lock isn't enough: it
+  unassigns their tasks in every project without locking one. A move checks its card's person before
+  it locks any card, because people come before tasks.
+- Those locks are `FOR NO KEY UPDATE`, so an email being queued about a card (which refers to it)
+  doesn't wait for the change, or the change for it. Deleting a project takes `FOR UPDATE`, what a
+  `DELETE` itself needs.
 
 Tested in `tests/services/test_board_locking.py`.
 

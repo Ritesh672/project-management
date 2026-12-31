@@ -127,7 +127,8 @@ class TaskService:
         placed = _placed(column, task.id, data.after_id)
         if placed == column:
             return self._read(task)  # it is already there
-        self._apply(actor, task, {"status": data.status})
+        self._apply(actor, task, {"status": data.status})  # locks people, so before the cards
+        self.tasks.lock(placed)  # every card this writes, the moved one too, before the first write
         self.session.flush()  # in its new column before the column is renumbered
         self.tasks.renumber(placed)
         self.session.commit()
@@ -135,7 +136,8 @@ class TaskService:
 
     def _apply(self, actor: User, task: Task, changes: dict[str, Any]) -> None:
         """Change a task the actor may change, with everything that follows from it. The one path
-        for edits and moves; the caller holds the project and commits."""
+        for edits and moves; the caller holds the project and commits. Nothing is written to the
+        task itself until the caller flushes or commits, so a move can lock its cards first."""
         # Only a new assignee is checked: a finished task keeps the person who did it, even
         # after they leave, so re-saving it unchanged must still work.
         reassigned = "assignee_id" in changes and changes["assignee_id"] != task.assignee_id

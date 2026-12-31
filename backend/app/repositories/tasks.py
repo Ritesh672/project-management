@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy import ARRAY, Integer, and_, case, func, literal, or_, select, update
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -139,23 +139,37 @@ class TaskRepository(Repository[Task]):
         return self.session.scalar(query) or 0
 
     def renumber(self, task_ids: list[int]) -> None:
-        """Give a column's cards the places 1, 2, 3… in this order.
-
-        The rows are locked in id order first, as unassigning someone's tasks does, so the two
-        wait for each other instead of deadlocking. NO KEY UPDATE, so an email being queued about
-        one of the cards doesn't wait. `updated_at` stays: a card that only shifts wasn't edited.
-        """
-        cards = Task.id.in_(task_ids)
-        self.session.execute(
-            select(Task.id).where(cards).order_by(Task.id).with_for_update(key_share=True)
+        """Give a column's cards, already locked (`lock`), the places 1, 2, 3… in this order.
+        `updated_at` stays: a card that only shifts wasn't edited."""
+        placed = (
+            func.unnest(literal(task_ids, ARRAY(Integer)))
+            .table_valued("id", with_ordinality="place", name="placed")
+            .render_derived()
         )
-        place = case({task_id: n for n, task_id in enumerate(task_ids, start=1)}, value=Task.id)
         self.session.execute(
             update(Task)
-            .where(cards, Task.position != place)
-            .values(position=place, updated_at=Task.updated_at)
+            .where(Task.id == placed.c.id, Task.position != placed.c.place)
+            .values(position=placed.c.place, updated_at=Task.updated_at)
             .execution_options(synchronize_session=False)
         )
+
+    # writing several tasks at once: whoever does locks them all first, in id order, so that two
+    # such changes wait for each other instead of deadlocking (docs/ARCHITECTURE.md, *Lock order*)
+
+    def lock(self, task_ids: list[int]) -> None:
+        """Lock these tasks for a change."""
+        self._lock_in_id_order(Task.id.in_(task_ids))
+
+    def lock_for_delete(self, project_id: int) -> None:
+        """Lock a project's tasks before they are deleted with it."""
+        self._lock_in_id_order(Task.project_id == project_id, deleting=True)
+
+    def _lock_in_id_order(self, *which: ColumnElement[bool], deleting: bool = False) -> list[int]:
+        """Lock the matching tasks; their ids. A change takes FOR NO KEY UPDATE, which lets an
+        email that refers to a task be queued meanwhile; a delete needs FOR UPDATE, as DELETE
+        itself does, and taking less first would mean waiting again halfway."""
+        query = select(Task.id).where(*which).order_by(Task.id)
+        return list(self.session.scalars(query.with_for_update(key_share=not deleting)))
 
     @staticmethod
     def _ordering(query: ProjectTaskQuery) -> list[ColumnElement]:
@@ -217,23 +231,19 @@ class TaskRepository(Repository[Task]):
 
     def restart_grace(self, project_id: int, now: datetime) -> None:
         """Count the project's open, assigned tasks as touched now: after a freeze, an
-        escalation waits two working days again (resume, reopen)."""
-        self.session.execute(
-            update(Task)
-            .where(Task.project_id == project_id, OPEN, Task.assignee_id.is_not(None))
-            .values(last_activity_at=now)
+        escalation waits two working days again (resume, reopen, restore)."""
+        task_ids = self._lock_in_id_order(
+            Task.project_id == project_id, OPEN, Task.assignee_id.is_not(None)
         )
+        self.session.execute(update(Task).where(Task.id.in_(task_ids)).values(last_activity_at=now))
 
     def open_dated_for_update(self, project_id: int) -> list[Task]:
-        """A project's open tasks that have a due date, row-locked: resume moves their dates."""
-        return list(
-            self.session.scalars(
-                select(Task)
-                .where(Task.project_id == project_id, OPEN, Task.due_date.is_not(None))
-                .order_by(Task.id)
-                .with_for_update()
-            )
-        )
+        """A project's open tasks that have a due date: resume moves their dates. All its open
+        tasks are locked, not only these: resume goes on to write the others (`restart_grace`),
+        and locking them later would break the id order."""
+        task_ids = self._lock_in_id_order(Task.project_id == project_id, OPEN)
+        dated = select(Task).where(Task.id.in_(task_ids), Task.due_date.is_not(None))
+        return list(self.session.scalars(dated.order_by(Task.id)))
 
     def get_many_loaded(self, task_ids: list[int]) -> dict[int, Task]:
         """Tasks by id with their project and assignee, in one query each."""

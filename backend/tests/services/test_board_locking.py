@@ -6,26 +6,27 @@ committed rows, removed afterwards.
 """
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, delete, select, update
+from sqlalchemy import Engine, delete, func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.errors import ConflictError, DomainError, PermissionDeniedError
+from app.core.errors import ConflictError, DomainError
 from app.models import Notification, Project, Task, User
-from app.models.enums import NotificationKind, TaskStatus
+from app.models.enums import NotificationKind, ProjectStatus, TaskStatus
 from app.repositories.notifications import NotificationRepository
 from app.repositories.projects import ProjectRepository
-from app.repositories.tasks import TaskRepository
-from app.repositories.users import UserRepository
 from app.schemas.tasks import TaskCreate, TaskMove, TaskUpdate
+from app.schemas.users import UserUpdate
 from app.services.projects import ProjectService
 from app.services.tasks import TaskService
-from tests.factories import make_admin, make_project, make_task, make_user
+from app.services.users import UserService
+from tests.factories import PAUSED_AT, make_admin, make_project, make_task, make_user
 from tests.fakes import FrozenClock
 from tests.services.test_locking import (
     impatient,
@@ -33,7 +34,8 @@ from tests.services.test_locking import (
     wait_until_a_session_waits_for_a_lock,
 )
 
-TODO, DOING, REVIEW = TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.REVIEW
+TODO, DOING = TaskStatus.TODO, TaskStatus.IN_PROGRESS
+REVIEW, DONE = TaskStatus.REVIEW, TaskStatus.COMPLETED
 ROUNDS = 15  # enough for two opposite moves to cross many times
 
 Change = Callable[[TaskService, User], object]
@@ -41,13 +43,15 @@ Change = Callable[[TaskService, User], object]
 
 @pytest.fixture()
 def board(engine: Engine) -> Iterator[dict[str, int]]:
-    """Todo: A, B, C. In progress: D, E, F. All the employee's."""
+    """Todo: A, B, C. In progress: D, E, F. All the employee's. And another project, empty."""
     tag = uuid4().hex[:8]
     with Session(engine) as session:
         admin = make_admin(session, email=f"board-admin-{tag}@example.com")
         employee = make_user(session, email=f"board-employee-{tag}@example.com")
         project = make_project(session, manager=admin, name=f"Board {tag}")
+        other = make_project(session, manager=admin, name=f"Other {tag}")
         ids = {"admin": admin.id, "employee": employee.id, "project": project.id}
+        ids["other"] = other.id
         for title in "ABCDEF":
             status = TODO if title in "ABC" else DOING
             task = make_task(
@@ -56,11 +60,11 @@ def board(engine: Engine) -> Iterator[dict[str, int]]:
             ids[title] = task.id
         session.commit()
     yield ids
-    people = [ids["admin"], ids["employee"]]
+    people, projects = [ids["admin"], ids["employee"]], [ids["project"], ids["other"]]
     with engine.begin() as connection:
         connection.execute(delete(Notification).where(Notification.recipient_id.in_(people)))
-        connection.execute(delete(Task).where(Task.project_id == ids["project"]))
-        connection.execute(delete(Project).where(Project.id == ids["project"]))
+        connection.execute(delete(Task).where(Task.project_id.in_(projects)))
+        connection.execute(delete(Project).where(Project.id.in_(projects)))
         connection.execute(delete(User).where(User.id.in_(people)))
 
 
@@ -191,6 +195,33 @@ def test_new_tasks_edits_and_moves_into_one_column_at_once_get_different_places(
     assert after.startswith("DEF") and sorted(after) == list("ABDEFN")
 
 
+def test_two_new_tasks_in_one_column_get_different_places(
+    engine: Engine, board: dict[str, int], clock: FrozenClock
+) -> None:
+    def add(title: str) -> Change:
+        data = TaskCreate(title=title, status=REVIEW)
+        return lambda service, admin: service.create(board["project"], data)
+
+    for _ in range(ROUNDS):
+        assert at_once(engine, clock, board["admin"], add("N"), add("M")) == ["ok", "ok"]
+    after = columns(engine, board)[REVIEW]  # fails if two share a place
+    assert sorted(after) == ["M"] * ROUNDS + ["N"] * ROUNDS
+
+
+def test_two_edits_into_one_column_get_different_places(
+    engine: Engine, board: dict[str, int], clock: FrozenClock
+) -> None:
+    def edit(card: str, status: TaskStatus) -> Change:
+        data = TaskUpdate(status=status)
+        return lambda service, admin: service.update(admin, board[card], data)
+
+    for n in range(ROUNDS):
+        status = REVIEW if n % 2 == 0 else DONE
+        outcomes = at_once(engine, clock, board["admin"], edit("A", status), edit("D", status))
+        assert outcomes == ["ok", "ok"], f"round {n}"
+        assert columns(engine, board)[status] in ("AD", "DA")
+
+
 def test_a_move_after_a_card_that_just_left_is_a_conflict(
     engine: Engine, board: dict[str, int], clock: FrozenClock
 ) -> None:
@@ -224,20 +255,23 @@ def test_a_move_after_a_card_that_just_left_is_a_conflict(
 # a move and the rest of the app
 
 
-def test_a_move_that_waited_checks_again_whose_card_it_is(
-    engine: Engine, board: dict[str, int], clock: FrozenClock
+@pytest.mark.parametrize(("how", "refusal"), [("move", "forbidden"), ("update", "not_found")])
+def test_a_change_that_waited_checks_again_whose_card_it_is(
+    engine: Engine, board: dict[str, int], clock: FrozenClock, how: str, refusal: str
 ) -> None:
-    """The card is reassigned while its old assignee's move waits: the move is refused."""
+    """The card is reassigned while its old assignee's change waits: the change is refused."""
     outcome: list[str] = []
 
     def mine() -> None:
         with production_session(engine) as session:
+            service = TaskService(session, clock, get_settings())
+            employee = session.get_one(User, board["employee"])
             try:
-                to(board["A"], REVIEW)(
-                    TaskService(session, clock, get_settings()),
-                    session.get_one(User, board["employee"]),
-                )
-            except PermissionDeniedError as exc:
+                if how == "move":
+                    to(board["A"], REVIEW)(service, employee)
+                else:
+                    service.update(employee, board["A"], TaskUpdate(status=REVIEW))
+            except DomainError as exc:
                 outcome.append(exc.code)
 
     with production_session(engine) as admins:
@@ -249,7 +283,7 @@ def test_a_move_that_waited_checks_again_whose_card_it_is(
         admins.commit()
     waiting.join(timeout=10)
 
-    assert outcome == ["forbidden"]
+    assert outcome == [refusal]
     assert columns(engine, board)[TODO] == "ABC"
 
 
@@ -269,91 +303,256 @@ def test_a_move_waits_for_a_pause_and_a_pause_for_a_move(
             ProjectService(second, clock).pause(admin, board["project"])
 
 
-def scramble(engine: Engine, board: dict[str, int]) -> None:
-    """Rewrite the first cards last, so the table's own order is no longer the id order."""
+# whoever writes several cards locks them in id order
+
+
+Action = Callable[[Session, dict[str, int], FrozenClock], object]
+
+
+def deactivate(session: Session, board: dict[str, int], clock: FrozenClock) -> object:
+    admin = session.get_one(User, board["admin"])
+    service = UserService(session, clock, get_settings())
+    return service.update(admin, board["employee"], UserUpdate(is_active=False))
+
+
+def move_to_top(card: str, status: TaskStatus) -> Action:
+    return lambda session, board, clock: to(board[card], status)(
+        TaskService(session, clock, get_settings()), session.get_one(User, board["admin"])
+    )
+
+
+def on_project(name: str) -> Action:
+    return lambda session, board, clock: getattr(ProjectService(session, clock), name)(
+        session.get_one(User, board["admin"]), board["project"]
+    )
+
+
+def delete_project(session: Session, board: dict[str, int], clock: FrozenClock) -> object:
+    return ProjectService(session, clock).delete(board["project"])
+
+
+# each action, and what its project must be for it
+WHOLE_PROJECT: dict[str, tuple[Action, dict[str, object]]] = {
+    "resume": (
+        on_project("resume"),
+        {"status": ProjectStatus.PAUSED, "paused_at": PAUSED_AT},  # a working day ago
+    ),
+    "reopen": (on_project("reopen"), {"status": ProjectStatus.COMPLETED}),
+    "restore": (on_project("restore"), {"archived_at": PAUSED_AT}),
+    "delete": (delete_project, {}),
+}
+SEVERAL_CARDS: dict[str, tuple[Action, dict[str, object]]] = WHOLE_PROJECT | {
+    "move": (move_to_top("F", TODO), {}),
+    "deactivate": (deactivate, {}),
+}
+
+
+def scramble(engine: Engine, board: dict[str, int], project: dict[str, object]) -> None:
+    """Put the project in the state given, and its cards in anything but id order: rewritten last
+    to first, placed last to first, and only the later ones with a due date."""
+    if "archived_at" in project:
+        project = project | {"archived_by_id": board["admin"]}
     with engine.begin() as connection:
-        for title in "FEDCBA":
+        if project:
+            where = Project.id == board["project"]
+            connection.execute(update(Project).where(where).values(**project))
+        for place, title in enumerate("FEDCBA", start=1):
+            due = None if title == "A" else PAUSED_AT.date()
             connection.execute(
-                update(Task).where(Task.id == board[title]).values(description="Rewritten")
+                update(Task).where(Task.id == board[title]).values(position=place, due_date=due)
             )
 
 
-@pytest.mark.parametrize("who", ["renumbering", "unassigning"])
-def test_cards_are_locked_in_id_order_by_a_move_and_by_a_deactivation(
-    engine: Engine, board: dict[str, int], who: str
-) -> None:
-    """Both write several cards at once, and a deactivation doesn't lock the project. While either
-    waits for the first card it holds none of the later ones, so they can't deadlock."""
-    scramble(engine, board)
+def in_background(
+    engine: Engine, board: dict[str, int], clock: FrozenClock, actions: dict[str, Action]
+) -> tuple[dict[str, threading.Thread], dict[str, str]]:
+    """Each action in its own thread and session, started once the one before it waits for a lock;
+    and what came of each, filled in as they end."""
+    outcomes: dict[str, str] = {}
 
-    def write() -> None:
+    def run(name: str, action: Action) -> None:
         with production_session(engine) as session:
-            if who == "renumbering":
-                TaskRepository(session).renumber([board[t] for t in "CBA"])
-            else:
-                UserRepository(session).unassign_open_tasks(board["employee"])
-            session.commit()
+            try:
+                action(session, board, clock)
+                outcomes[name] = "ok"
+            except OperationalError as exc:  # DeadlockDetected arrives as OperationalError
+                outcomes[name] = f"error: {type(exc.orig).__name__}"
 
+    threads = {}
+    for name, action in actions.items():
+        threads[name] = threading.Thread(target=run, args=(name, action))
+        threads[name].start()
+        wait_until_blocked(engine, len(threads))
+    return threads, outcomes
+
+
+def wait_until_blocked(engine: Engine, sessions: int) -> None:
+    """Return once this many sessions of this database wait for another one (up to 5 s)."""
+    blocked = select(func.count()).select_from(text("pg_stat_activity"))
+    blocked = blocked.where(
+        text("datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0")
+    )
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        with engine.connect() as connection:
+            if connection.scalar(blocked) == sessions:
+                return
+        time.sleep(0.02)
+    raise AssertionError(f"never {sessions} sessions waiting")
+
+
+def assert_free(engine: Engine, board: dict[str, int], titles: str) -> None:
+    """Nobody holds these cards."""
+    cards = select(Task.id).where(Task.id.in_([board[title] for title in titles]))
+    with production_session(engine) as probe:
+        assert len(probe.scalars(cards.with_for_update(nowait=True)).all()) == len(titles)
+        probe.rollback()
+
+
+@pytest.mark.parametrize("name", SEVERAL_CARDS)
+def test_cards_are_locked_in_id_order(
+    engine: Engine, board: dict[str, int], clock: FrozenClock, name: str
+) -> None:
+    """While it waits for the first card, it holds none of the later ones: so whoever has the
+    first can always go on to them."""
+    action, project = SEVERAL_CARDS[name]
+    scramble(engine, board, project)
     with production_session(engine) as holding:
-        holding.execute(select(Task.id).where(Task.id == board["A"]).with_for_update())
-        writer = threading.Thread(target=write)
-        writer.start()
-        wait_until_a_session_waits_for_a_lock(engine)
-        with production_session(engine) as probe:
-            later = [board[title] for title in "BCDEF"]
-            query = select(Task.id).where(Task.id.in_(later)).with_for_update(nowait=True)
-            assert len(probe.scalars(query).all()) == len(later)
-            probe.rollback()
+        first = select(Task.id).where(Task.id == board["A"])
+        holding.execute(first.with_for_update(key_share=True))
+        threads, outcomes = in_background(engine, board, clock, {name: action})
+        try:
+            assert_free(engine, board, "BCDEF")
+        finally:
+            holding.rollback()
+            threads[name].join(timeout=10)
+    assert outcomes == {name: "ok"}
+
+
+@pytest.mark.parametrize("name", WHOLE_PROJECT)
+def test_a_deactivation_and_a_change_to_the_whole_project_never_deadlock(
+    engine: Engine, board: dict[str, int], clock: FrozenClock, name: str
+) -> None:
+    """The deactivation has A and B and waits for C when the other starts."""
+    action, project = WHOLE_PROJECT[name]
+    scramble(engine, board, project)
+    with production_session(engine) as holding:
+        third = select(Task.id).where(Task.id == board["C"])
+        holding.execute(third.with_for_update(key_share=True))
+        threads, outcomes = in_background(
+            engine, board, clock, {"deactivate": deactivate, name: action}
+        )
         holding.rollback()
-    writer.join(timeout=10)
-    assert not writer.is_alive()
+        for thread in threads.values():
+            thread.join(timeout=10)
+    assert outcomes == {"deactivate": "ok", name: "ok"}
+
+
+def test_a_deactivation_and_a_move_to_completed_never_deadlock(
+    engine: Engine, board: dict[str, int], clock: FrozenClock
+) -> None:
+    """The deactivation gets A, just completed, and waits for B, being edited in another project.
+    C then moves to Completed, beside A. Completing doesn't check the person, so the two meet only
+    at the cards: were C written before waiting for A, the deactivation would go on to C and both
+    would wait for ever."""
+    with engine.begin() as connection:
+        in_other = update(Task).where(Task.id == board["B"]).values(project_id=board["other"])
+        connection.execute(in_other)
+    with production_session(engine) as completing, production_session(engine) as editing:
+        ProjectRepository(completing).get_for_update(board["project"])
+        done = {"status": DONE, "completed_at": clock.now(), "position": 1}
+        completing.execute(update(Task).where(Task.id == board["A"]).values(**done))
+        editing.execute(update(Task).where(Task.id == board["B"]).values(title="Edited"))
+        actions = {"deactivate": deactivate, "move": move_to_top("C", DONE)}
+        threads, outcomes = in_background(engine, board, clock, actions)
+        completing.commit()
+        wait_until_blocked(engine, 2)  # the deactivation for B, the move for A
+        editing.rollback()
+        for thread in threads.values():
+            thread.join(timeout=10)
+
+    assert outcomes == {"deactivate": "ok", "move": "ok"}
+    assert columns(engine, board)[DONE] == "CA"
+
+
+def test_a_move_waiting_for_its_cards_person_holds_no_card(
+    engine: Engine, board: dict[str, int], clock: FrozenClock
+) -> None:
+    """People come before tasks: a deactivation that has the person goes on to their cards."""
+    with production_session(engine) as deactivating:
+        person = select(User.id).where(User.id == board["employee"])
+        deactivating.execute(person.with_for_update())
+        actions = {"move": move_to_top("A", DOING)}
+        threads, outcomes = in_background(engine, board, clock, actions)
+        try:
+            assert_free(engine, board, "ABCDEF")
+        finally:
+            deactivating.rollback()
+            threads["move"].join(timeout=10)
+    assert outcomes == {"move": "ok"}
 
 
 def test_moves_and_a_deactivation_at_once_never_deadlock(
     engine: Engine, board: dict[str, int], clock: FrozenClock
 ) -> None:
-    """A move holds its card's person before any card, as the deactivation does."""
+    """A move to an open column holds its card's person before any card, as a deactivation does."""
+    everyone = update(Task).where(Task.project_id == board["project"])
     for n in range(ROUNDS):
-        scramble(engine, board)
-
-        def deactivate(service: TaskService, admin: User) -> None:
-            users = UserRepository(service.session)
-            users.get_for_update(board["employee"])
-            users.unassign_open_tasks(board["employee"])
-            service.session.commit()
-
+        scramble(engine, board, {})
         there = DOING if n % 2 == 0 else TODO
-        assert at_once(engine, clock, board["admin"], to(board["A"], there, None), deactivate) == [
-            "ok",
-            "ok",
-        ], f"round {n}"
+
+        def leave(service: TaskService, admin: User) -> object:
+            return deactivate(service.session, board, clock)
+
+        outcomes = at_once(engine, clock, board["admin"], to(board["A"], there), leave)
+        assert outcomes == ["ok", "ok"], f"round {n}"
         with engine.begin() as connection:
-            connection.execute(
-                update(Task)
-                .where(Task.project_id == board["project"])
-                .values(assignee_id=board["employee"])
-            )
+            person = update(User).where(User.id == board["employee"])
+            connection.execute(person.values(is_active=True))
+            connection.execute(everyone.values(assignee_id=board["employee"]))
 
 
-def test_a_move_doesnt_wait_for_an_email_queued_about_its_cards(
-    engine: Engine, board: dict[str, int], clock: FrozenClock
-) -> None:
-    """The 9:00 job queues rows that reference many cards, in its own order, in one transaction.
-    A move that waited for those cards while holding others could deadlock with it."""
-    with production_session(engine) as job, production_session(engine) as moving:
-        for title in "FDE":
-            NotificationRepository(job).queue(
-                NotificationKind.REMINDER,
-                board["employee"],
-                f"reminder:board-test:{board[title]}",
-                clock.now(),
-                board[title],
-            )
+# cards that an email being queued refers to
 
-        impatient(moving)
-        to(board["A"], DOING)(
-            TaskService(moving, clock, get_settings()), moving.get_one(User, board["admin"])
+
+def queue_emails(session: Session, board: dict[str, int], clock: FrozenClock, cards: str) -> None:
+    """As the 9:00 job does: many rows in one transaction, in its own order. Each holds its card
+    against a delete, and only that, until the job commits."""
+    for title in cards:
+        NotificationRepository(session).queue(
+            NotificationKind.REMINDER,
+            board["employee"],
+            f"reminder:board-test:{board[title]}",
+            clock.now(),
+            board[title],
         )
+
+
+@pytest.mark.parametrize("name", ["move", "resume", "reopen", "restore"])
+def test_a_change_doesnt_wait_for_an_email_queued_about_its_cards(
+    engine: Engine, board: dict[str, int], clock: FrozenClock, name: str
+) -> None:
+    """If it did, it would hold some cards while the job, in another order, goes on to them."""
+    action, project = SEVERAL_CARDS[name]
+    scramble(engine, board, project)
+    with production_session(engine) as job, production_session(engine) as changing:
+        queue_emails(job, board, clock, "FDBA")
+
+        action(impatient(changing), board, clock)
         job.rollback()
 
-    assert columns(engine, board)[DOING] == "ADEF"
+
+def test_a_project_delete_waits_for_such_an_email_before_it_holds_later_cards(
+    engine: Engine, board: dict[str, int], clock: FrozenClock
+) -> None:
+    """A delete does have to wait. It takes the lock a DELETE needs from the start: a weaker one
+    would pass here and wait in the middle of the cascade, holding every card."""
+    with production_session(engine) as job:
+        queue_emails(job, board, clock, "A")
+        threads, outcomes = in_background(engine, board, clock, {"delete": delete_project})
+        try:
+            assert_free(engine, board, "BCDEF")
+        finally:
+            job.rollback()
+            threads["delete"].join(timeout=10)
+    assert outcomes == {"delete": "ok"}

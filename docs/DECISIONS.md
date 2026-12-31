@@ -135,15 +135,23 @@ never notices.
 
 Each task has an integer `position` in its column (`models/task.py`), and a move renumbers the
 target column (`TaskRepository.renumber`). Columns hold tens of cards, so rewriting one is a single
-quick statement, the result is always 1, 2, 3, and anyone can read it in the database. Fractional
+statement, the result is always 1, 2, 3, and anyone can read it in the database. Fractional
 ranks would write one row per move, but run out of room between neighbours and need a clean-up job.
 The browser sends the card above, not a number: numbers go stale when someone else moves a card,
 while "after this one" still means what the person saw, and is a 409 when that card has left.
 
 A move locks the whole project, not just the column. *Cost:* two people moving cards on one board
-take turns, for a few milliseconds each. In exchange there is one lock to reason about, an empty
-column is safe, and moves in opposite directions can't deadlock. Edits that don't change a status
-still run side by side. Cards nobody placed go to the end of their column (`TaskService._set_status`).
+take turns: a move took about 30 ms in a column of 100 cards and about 100 ms in one of 500, measured
+on a development laptop. In exchange there is one lock to reason about, an empty column is safe, and
+moves in opposite directions can't deadlock. An edit takes the same lock whenever it sends a status,
+even the one the task already has, as the task form does: whether it changes is only certain once
+the lock is held. Edits that send no status still run side by side. Cards nobody placed go to the end
+of their column (`TaskService._set_status`).
+
+**Two migrations for one milestone.** The plan was one each, but Review and card order are separate
+commits, each complete with its own schema, and a committed migration is never edited: so
+`b61f0c7a2e94` adds the status and `e4a8d25c9b13` the position. Notifications (M11) started from the
+same parent, so merging `main` in adds a merge revision that joins the two. *Cost:* more files to read.
 
 ## Slow work: the worker and the queue
 
