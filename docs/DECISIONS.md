@@ -131,10 +131,32 @@ Two-session tests prove each pair waits: `backend/tests/services/test_locking.py
 `backend/tests/services/test_board_locking.py`. *Cost:* a little waiting under contention, which a team
 never notices.
 
+**One order for everyone**: the project, then people, then tasks, and an issue last; several rows of
+one kind in id order. Two requests that need the same rows then ask for them in the same order, so one
+waits and neither holds what the other needs. Phase 2 made this worth writing down, because a move, an
+issue and a new notification each touch several kinds of row. The full list, with the reasons, is under
+*Lock order* in `docs/ARCHITECTURE.md`. *Cost:* every new feature that locks has to follow it, and only
+review and the two-session tests check that. The 9:00 job, which works across projects, leaves one
+rare deadlock, described there: at worst that day's reminders are lost.
+
 An issue is also locked itself before its state is read (`IssueRepository.get_for_change`), because
 its history must say what really happened: of two people moving it at once, the second is judged on
 the first one's result and gets a 409 if the move no longer makes sense, rather than a second event
 from a status it had already left. `backend/tests/services/test_issue_locking.py` shows it.
+
+## Archive
+
+**Archived is a flag beside the status, not a fifth status** (`archived_at` and `archived_by_id` in
+`models/project.py`, both set or both empty by a CHECK). Restoring clears the flag and the project is
+what it was: paused with its pause date, or completed. As a status it would have overwritten that, and
+restoring would need a copy of the old one. *Cost:* every query about active work has to leave archived
+projects out as well as look at the status; `Project.ongoing` and `Project.archived` hold that rule for
+all of them. *Where:* `ProjectService.archive` and `.restore`, `backend/tests/api/test_archive.py`.
+
+**Nothing moves on restore.** Resuming a paused project moves its dates, because a pause is planned
+time. An archive isn't, so a due date that passed meanwhile shows as late. *Cost:* restoring an old
+project can bring back a list of late tasks. Their assignees are reminded at the next 9:00, but the
+manager is told that nobody is moving them only after two working days, as after a pause.
 
 ## Card order on the board
 
@@ -220,6 +242,13 @@ the mention, delete and read-only rules. *Cost:* two nullable links instead of o
 
 ## Issues
 
+**Separate from tasks** (`models/issue.py`), not a kind of task. A task is planned work that only admins
+create, with an estimate, a due date and a place on the board, and it counts towards progress and
+workload. An issue is a problem anyone in the project may report, with a severity, a reporter, its own
+statuses and a history. One table would have needed exceptions in every count and rule. An issue may
+point to the task it is about, and outlives it. *Cost:* fixing an issue doesn't fill anyone's week or
+move the progress bar; if it is real work, an admin adds a task for it.
+
 **One table of moves** (`NEXT_STATUSES` in `services/issues.py`). It is the only place that says what
 can follow what, and the API sends each issue its own row of it (`next_statuses`), so the screens
 offer the right moves without a copy that could drift.
@@ -237,6 +266,30 @@ alarm; an admin lowers it, and an email still waiting is dropped.
 **The assignee must have a task in the project.** Access comes from tasks alone, as everywhere else,
 so an issue given to anyone else would be a notification leading to "not found". *Cost:* to bring in
 someone new, an admin gives them a task there first.
+
+## Files
+
+**Bytes on disk, rows in the database.** A file is stored in one folder under a random name
+(`core/storage.py`), and its row holds the name people see, the type, the size and who added it
+(`models/attachment.py`). In the database, files would make every dump and restore bigger; a storage
+service would be one more thing to run. The name a person gave is never used as a path, so it can't lead
+out of the folder. *Cost:* a row and a file can't be saved in one transaction. The row is the truth: the
+file is written first and removed if the row isn't saved, so what a crash leaves is a file nobody can
+reach, not a row without one (`services/attachments.py`; the one rare exception is under
+*Attachments* in `docs/ARCHITECTURE.md`).
+
+**The type is read from the bytes** (`services/file_checks.py`). A name and a browser's word can say
+anything, so the first 12 bytes decide between PNG, JPEG, GIF, WebP and PDF, everything else is refused,
+and the name must have the ending that goes with it. SVG and HTML are left out because they can hold
+scripts, and a file is always sent with the type found and `nosniff`, so a browser never runs one as a
+page. *Cost:* this shows
+what a file claims to be, not that it is harmless: there is no virus scan.
+
+**Sign-in is checked after the upload is read.** FastAPI reads a form before it runs a route's access
+check, so someone not signed in is refused only once their file has arrived. Checking first would mean
+reading the form by hand, and describing it by hand in the API reference. Nothing of theirs is kept:
+it is stored only after every check. *Cost:* the 10 MB limit applies only after that point, so
+the size of the whole request is nginx's to limit.
 
 ## In-app notifications
 
@@ -266,7 +319,7 @@ empty in every row.
 
 PostgreSQL in every test, never SQLite, because the constraints, locks and SQL counting are the
 thing being tested; each test runs in a transaction that is rolled back, so tests are independent
-and fast. Tests are written before the code they test. The clock, the model and the mail server are
+and fast; only those that need two sessions at once commit, and clean up after themselves. Tests are written before the code they test. The clock, the model and the mail server are
 faked; the browser checks drive the real app. One gate (`scripts/verify.py`) runs for people, the
 factory and CI alike. More in `docs/ARCHITECTURE.md#testing-strategy`.
 
