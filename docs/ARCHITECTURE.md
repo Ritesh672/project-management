@@ -966,7 +966,9 @@ file is deleted after its row is, and if that fails it is only logged. So:
 **Sending one.** `GET /api/attachments/{id}/file` checks access again each time, and sends the stored type
 with `X-Content-Type-Options: nosniff`, so a file never runs as a web page; images `inline`, PDFs as a
 download; the name percent-encoded when it needs to be; and `Cache-Control: private, no-store`, so
-nothing stays on a shared computer. Bytes that are missing are a 404.
+nothing stays on a shared computer. Bytes that are missing are a 404. Two rare answers are accepted: a
+file deleted in the instant between that check and its opening is a 500 (a retry gets the 404), and an
+invalid `Range` header gets Starlette's plain-text 400 or 416, not the usual error body.
 
 **Deleting a task or a project** deletes its files too, a project's tasks' files included. The keys are
 read once the project is locked, so a file whose upload came first is among them and one that comes

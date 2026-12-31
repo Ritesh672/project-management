@@ -47,14 +47,47 @@ def test_the_backup_dumps_the_database_before_it_archives_the_files() -> None:
 
 
 def test_the_backup_only_names_an_archive_once_it_is_whole() -> None:
+    """A dump cut short is still valid gzip, so under its final name it would replace that day's
+    good one and nobody would know."""
     script = _read("deploy/backup.sh")
 
-    assert re.search(r'> "\$archive\.part"\nmv "\$archive\.part" "\$archive"', script)
+    for backup in ("dump", "archive"):
+        assert re.search(rf'> "\${backup}\.part"\nmv "\${backup}\.part" "\${backup}"', script), (
+            backup
+        )
+    assert script.count("mv ") == 2
 
 
 def test_both_kinds_of_backup_go_after_fourteen_days() -> None:
     [clean_up] = [line for line in _read("deploy/backup.sh").splitlines() if "-delete" in line]
 
     assert "-mtime +14" in clean_up
-    assert "taskflow-*.sql.gz" in clean_up
-    assert "taskflow-uploads-*.tar.gz*" in clean_up  # with what a failed run left
+    assert "-maxdepth 1" in clean_up  # not copies someone put in a folder of their own
+    assert "taskflow-*.sql.gz*" in clean_up  # with what a failed run left
+    assert "taskflow-uploads-*.tar.gz*" in clean_up
+
+
+def test_no_script_runs_the_env_file_as_shell_code() -> None:
+    """Docker Compose reads it as plain text, where `SMTP_FROM=TaskFlow <a@b.c>` is fine; to a shell
+    that is a syntax error, and under cron nobody would see the backup stop."""
+    scripts = sorted((REPO / "deploy").glob("*.sh"))
+
+    assert len(scripts) >= 2
+    for script in scripts:
+        text = script.read_text(encoding="utf-8")
+        assert not re.search(r"(?:^|[;&|])\s*(?:\.|source)\s+\S*\.env\b", text, re.M), script.name
+
+
+def test_the_frontends_health_check_asks_where_nginx_listens() -> None:
+    """In the container `localhost` is first ::1, where nginx doesn't listen; and on a server with
+    HTTPS the answer is a redirect to a certificate that isn't for this address."""
+    check = _read("frontend/Dockerfile").split("\nHEALTHCHECK ")[1]  # the last instruction
+
+    assert "http://127.0.0.1/" in check
+    assert "--no-check-certificate" in check
+
+
+def test_the_workers_health_check_has_time_to_start_python() -> None:
+    worker = yaml.safe_load(_read("docker-compose.yml"))["services"]["worker"]
+
+    assert worker["healthcheck"]["timeout"] == "10s"  # it takes 2 to 4 seconds
