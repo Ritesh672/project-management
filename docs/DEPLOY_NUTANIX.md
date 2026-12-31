@@ -216,25 +216,48 @@ either: it starts the release that is installed, which brings the old database u
 
 ## 9. Restore a backup
 
-A backup is two files of the same date: the database, and the files people attached. Restore both, in
-this order. **This replaces everything in the app with what was there that night.** Take a backup of
-the present state first (`./deploy/backup.sh`; copy its two files elsewhere if one of today's date is
-what you are about to restore, because it is written over).
+A backup is two files of the same date: the database, and the files people attached. Restore both.
+**This replaces everything in the app with what was there when the backup was made**, so back up the
+present state first with `./deploy/backup.sh`. That run writes over a backup made earlier today, so if
+today's is the one you want to restore:
+1. copy today's two files out of `backups/`;
+2. run `./deploy/backup.sh`;
+3. move the two files it made to another folder: they are the present state, not what you restore;
+4. copy the first two back into `backups/`.
+
+Set the date in the third line and paste the whole block, brackets included: they make it stop at the
+first failure instead of carrying on.
 
 ```bash
-cd /opt/taskflow
-day=2027-01-11                                          # the date in the two file names
-docker compose stop api worker                          # nobody writes meanwhile
-docker compose exec -T db dropdb -U taskflow --force taskflow
-docker compose exec -T db createdb -U taskflow taskflow  # the dump needs an empty database
-gunzip -c "backups/taskflow-$day.sql.gz" \
-  | docker compose exec -T db psql -q -v ON_ERROR_STOP=1 -U taskflow taskflow
+(
+set -euo pipefail; cd /opt/taskflow
+day=2027-01-11                                   # the date in the two file names
+
+# Is the backup there and whole? Nothing has been touched yet.
+gunzip -c "backups/taskflow-$day.sql.gz" | tail -n 8 | grep 'dump complete'
+gzip -t "backups/taskflow-uploads-$day.tar.gz"
+echo OK
+
+docker compose stop api worker                   # nobody writes meanwhile
+# the dump needs an empty database
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists --force "$POSTGRES_DB"'
+docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+gunzip -c "backups/taskflow-$day.sql.gz" |
+  docker compose exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"'
 docker compose run --rm --no-deps -T api tar -C /app -xzf - < "backups/taskflow-uploads-$day.tar.gz"
-docker compose start api worker                         # the API brings an older schema up to date
-docker compose restart frontend                         # nginx looks up the API's address once
-curl -k https://localhost/api/health
+
+docker compose start api worker                  # the API brings an older schema up to date
+docker compose restart frontend                  # nginx looks up the API's address only once
+echo RESTORED
+)
 ```
-Use your own names if `.env` sets `POSTGRES_USER` or `POSTGRES_DB`. Then open a project's file in the app.
+- **No `OK`:** it stopped before touching anything. That backup is missing or cut short: use another.
+- **`OK` but no `RESTORED`:** the app is still stopped. Put right what the last message says and paste the
+  block again; it starts from the beginning.
+- One `set_config` table and several `setval` tables from psql are normal.
+
+Then check `curl -k https://localhost/api/health` (`curl http://localhost/api/health` on a server without
+HTTPS), and open a project's file in the app.
 
 - The database is dumped before the files are archived. A file deleted between the two is listed but
   answers "not found": delete its line.
