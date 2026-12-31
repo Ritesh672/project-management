@@ -341,7 +341,9 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 | | |
 |---|---|
 | ![Projects with progress, health and deadlines](docs/screenshots/projects.png) Projects | ![A project's tasks with the filter bar and status menus](docs/screenshots/project-tasks.png) A project's tasks |
-| ![A project's board](docs/screenshots/project-board.png) The board | ![A project's overview: burnup, people, due soon](docs/screenshots/project-overview.png) A project's overview |
+| ![A project's board: four columns of cards with drag handles and Move buttons](docs/screenshots/project-board.png) The board: drag a card or use Move | ![A project's overview: burnup, people, due soon, attachments](docs/screenshots/project-overview.png) A project's overview, with its files |
+| ![An issue with its severity, linked task, comments and activity](docs/screenshots/issue.png) An issue and its history | ![The bell open over My work, two notifications unread](docs/screenshots/bell.png) The bell |
+| ![An image attached to a task, previewed over the task](docs/screenshots/file-preview.png) A task's file, previewed | ![The Archived list: who archived a project and when](docs/screenshots/projects-archived.png) Archived projects |
 | ![Overdue tasks across projects](docs/screenshots/all-tasks-overdue.png) All tasks, overdue only | ![People with their open work](docs/screenshots/people.png) People |
 | ![Plan with AI from a meeting transcript](docs/screenshots/plan-from-a-meeting.png) Plan with AI from a meeting | ![Reviewing an AI plan before creating tasks](docs/screenshots/plan-review.png) Reviewing the plan |
 | ![An employee's My work](docs/screenshots/my-work.png) My work (employee) | ![My work on a phone](docs/screenshots/my-work-phone.png) ![Home on a phone](docs/screenshots/home-phone.png) My work and Home on a phone |
