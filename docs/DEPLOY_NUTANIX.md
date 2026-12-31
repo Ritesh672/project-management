@@ -172,14 +172,47 @@ start https://<vm-ip>/docs      # Swagger UI
 
 | Task | Command (on the VM, in `/opt/taskflow`) |
 |---|---|
-| Update to latest `main` | snapshot the VM in Prism, then `./deploy/deploy.sh` |
+| Update | snapshot the VM in Prism, `./deploy/backup.sh`, then `./deploy/deploy.sh v2.0` (a release, by its tag) or `./deploy/deploy.sh` (the newest `main`) |
 | Logs | `docker compose logs -f api worker` |
 | Test email | `docker compose exec worker python -m app.cli check-mail you@example.com` |
 | Restart | `docker compose restart` |
 | Backup now | `./deploy/backup.sh` → `backups/taskflow-<date>.sql.gz` (the database) and `backups/taskflow-uploads-<date>.tar.gz` (the attached files) |
 | Nightly backup | `crontab -e` → `0 2 * * * /opt/taskflow/deploy/backup.sh` |
 | Restore | see section 9 |
-| Roll back | `git checkout <previous-tag> && ./deploy/deploy.sh`; after a bad migration, restore the snapshot |
+| Roll back | `./deploy/deploy.sh <older-tag>` if the database didn't change in between, else restore the snapshot: see below |
+
+### Update and roll back
+
+**Before every update**, take a snapshot of the VM in Prism and a backup (`./deploy/backup.sh`). The
+snapshot is what a roll back may need; the backup is a second copy of the data. Then deploy the release:
+a tag that doesn't exist is refused before anything is stopped or built.
+
+**The first update, from v1.0,** takes a few lines more. v1.0's own `deploy.sh` knows no tags, so get the
+new one first; and git won't replace scripts that `chmod` has changed, so undo that before. After the
+snapshot and the backup:
+```bash
+cd /opt/taskflow
+chmod -x deploy/*.sh
+git checkout main && git pull --ff-only
+chmod +x deploy/*.sh
+./deploy/deploy.sh v2.0
+```
+v1.0's `backup.sh` stops with a syntax error if `.env` has a sender such as
+`SMTP_FROM=TaskFlow <taskflow@example.com>`. The snapshot is then the only copy, so make sure it is there.
+
+**Rolling back** depends on whether the database changed between the two releases. This lists the
+migrations that did it, if any:
+```bash
+git diff --stat v2.0 v2.1 -- backend/alembic/versions     # the older tag, then the newer
+```
+- **It prints nothing:** `./deploy/deploy.sh v2.0`. No data is lost.
+- **It prints files** (v1.0 to v2.0 does): restore the snapshot in Prism. That brings back the code, the
+  database and the uploaded files together; what people did since the update is lost.
+
+An older release can't start on a newer database: its API stops at "Can't locate revision", and the
+deploy reports that the health check failed. Nothing in the database has changed by then, so deploying
+the newer tag again puts it right. Restoring the backup (section 9) isn't a way back to an older release
+either: it starts the release that is installed, which brings the old database up to date again.
 
 ## 9. Restore a backup
 

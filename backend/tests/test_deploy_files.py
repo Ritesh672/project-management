@@ -1,7 +1,8 @@
-"""Uploaded files survive a rebuild and are in the backup (CI starts no containers, so this reads
-the files that say so)."""
+"""Uploaded files survive a rebuild and are in the backup, and a deploy takes the version asked for
+(CI starts no containers, so this reads the files that say so)."""
 
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -11,6 +12,55 @@ REPO = Path(__file__).resolve().parents[2]
 
 def _read(path: str) -> str:
     return (REPO / path).read_text(encoding="utf-8")
+
+
+# deploying a version
+
+
+def test_a_deploy_knows_its_version_before_it_builds_anything() -> None:
+    """An unknown tag must leave the running app, and the code beside it, as they are."""
+    script = _read("deploy/deploy.sh")
+
+    steps = [
+        script.index(step)
+        for step in (
+            "git fetch --tags",
+            'git rev-parse --quiet --verify "refs/tags/$tag',
+            "exit 1; }\n    git checkout",
+            "up -d --build",
+        )
+    ]
+    assert steps == sorted(steps)
+    # without a tag: main, also when a tag was checked out before (a pull needs a branch)
+    assert re.search(r"git checkout --quiet main\n\s+git pull --ff-only", script)
+
+
+def test_a_deploy_is_read_whole_before_it_checks_out_another_version() -> None:
+    """Bash reads a script as it runs, and the checkout may replace this one."""
+    lines = [
+        line
+        for line in _read("deploy/deploy.sh").splitlines()
+        if line and not line.startswith(("#", " "))
+    ]
+
+    assert lines == ["set -euo pipefail", "deploy() {", "}", 'deploy "$@"']
+
+
+def test_the_deploy_script_is_stored_executable() -> None:
+    """Else `chmod +x` on the server counts as a change of its own there, and git won't put another
+    version of the script in its place."""
+    listed = subprocess.run(
+        ["git", "ls-files", "--stage", "deploy/deploy.sh"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert listed.startswith("100755 ")
+
+
+# uploaded files
 
 
 def test_only_the_api_mounts_the_uploads_volume() -> None:
