@@ -89,7 +89,13 @@ function IssueView({ issue, project }: { issue: Issue; project: Project }) {
         back={{ to: `/projects/${project.id}?view=issues`, label: `Issues in ${project.name}` }}
         actions={
           canEdit && (
-            <button className="button" onClick={() => setEditing(true)}>
+            <button
+              className="button"
+              onClick={() => {
+                setAnnouncement(""); // so a second "Issue saved." is a change, and is read out too
+                setEditing(true);
+              }}
+            >
               Edit
             </button>
           )
@@ -189,6 +195,7 @@ function IssueView({ issue, project }: { issue: Issue; project: Project }) {
           onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false);
+            move.reset(); // an earlier refusal no longer says what just happened
             setAnnouncement("Issue saved.");
           }}
         />

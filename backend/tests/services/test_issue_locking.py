@@ -1,8 +1,8 @@
 """Two people changing one issue, or an issue and its people, at the same moment.
 
-The lock order is in docs/ARCHITECTURE.md (*Rules that depend on a person's current state*): the
-project, then the person, then the linked task, then the issue. As in test_locking.py, these tests
-use real sessions with committed rows; `impatient` gives up instead of waiting.
+The lock order is in docs/ARCHITECTURE.md (*Lock order*): the project, then the people, then the
+tasks by id, then the issues by id. As in test_locking.py, these tests use real sessions with
+committed rows; `impatient` gives up instead of waiting.
 """
 
 import threading
@@ -11,14 +11,14 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import DomainError
 from app.models import Issue, IssueEvent, Notification, Project, Task, User, UserNotification
-from app.models.enums import IssueEventKind, IssueStatus
+from app.models.enums import IssueEventKind, IssueStatus, Role, TaskStatus
 from app.repositories.issues import IssueRepository
 from app.repositories.projects import ProjectRepository
 from app.schemas.comments import CommentCreate
@@ -26,9 +26,12 @@ from app.schemas.issues import IssueCreate, IssueUpdate
 from app.schemas.users import UserUpdate
 from app.services.comments import CommentService
 from app.services.issues import IssueService
+from app.services.projects import ProjectService
+from app.services.tasks import TaskService
 from app.services.users import UserService
 from tests.factories import make_admin, make_issue, make_project, make_task, make_user
 from tests.fakes import FrozenClock
+from tests.services.test_board_locking import NO_FILES, in_background
 from tests.services.test_locking import (
     impatient,
     production_session,
@@ -318,24 +321,28 @@ def test_reopening_waits_for_a_deactivation_and_leaves_the_issue_with_nobody(
     assert stored(engine, ids["issue"]) == (OPEN, None)
 
 
-def test_reopening_an_issue_handed_to_someone_else_meanwhile_asks_to_reload(
-    engine: Engine, ids: Ids, clock: FrozenClock
+@pytest.mark.parametrize("how", ["reopen", "edit"])
+def test_changing_an_issue_handed_to_someone_else_meanwhile_asks_to_reload(
+    engine: Engine, ids: Ids, clock: FrozenClock, how: str
 ) -> None:
-    """The person checked must be the person it stays with."""
+    """The person checked, and held, must be the person it stays with."""
     set_status(engine, ids["issue"], RESOLVED)
+
+    def change(session: Session) -> None:
+        admin, issues = session.get_one(User, ids["admin"]), service(session, clock)
+        if how == "reopen":
+            issues.change_status(admin, ids["issue"], OPEN)
+        else:
+            issues.update(admin, ids["issue"], IssueUpdate(title="Reworded"))
+
     with production_session(engine) as handing_over:
         held = IssueRepository(handing_over).get_for_change(ids["issue"])
-        reopening = Waiting(
-            engine,
-            lambda s: service(s, clock).change_status(
-                s.get_one(User, ids["admin"]), ids["issue"], OPEN
-            ),
-        )
+        changing = Waiting(engine, change)
         assert held is not None
         held.assignee_id = ids["ravi"]
         handing_over.commit()
 
-    assert reopening.finish() == "409: This issue changed a moment ago. Reload and try again."
+    assert changing.finish() == "409: This issue changed a moment ago. Reload and try again."
     assert stored(engine, ids["issue"]) == (RESOLVED, ids["ravi"])
 
 
@@ -391,3 +398,136 @@ def test_linking_a_task_that_is_being_deleted_is_refused_not_a_500(
         deleting.commit()
 
     assert linking.finish() == f"422: Task {ids['task']} isn't in this project."
+
+
+# deleting what issues belong to, or are about
+
+
+@pytest.fixture()
+def about_one_task(engine: Engine, ids: Ids) -> list[int]:
+    """Three issues of Asha's about a task of Ravi's. All of hers are stored last to first. She has
+    no open task, so her deactivation and a deletion meet only at the issues."""
+    with Session(engine) as session:
+        task = session.get_one(Task, ids["task"])
+        task.assignee_id = ids["ravi"]
+        asha, project = session.get_one(User, ids["asha"]), session.get_one(Project, ids["project"])
+        made = [
+            make_issue(session, project=project, reporter=asha, assignee=asha, task=task).id
+            for _ in range(3)
+        ]
+        session.commit()
+    for issue_id in [*reversed(made), ids["issue"]]:
+        for person in ("ravi", "asha"):
+            with engine.begin() as connection:
+                row = update(Issue).where(Issue.id == issue_id)
+                connection.execute(row.values(assignee_id=ids[person]))
+    return made
+
+
+def deactivate_asha(session: Session, ids: Ids, clock: FrozenClock) -> object:
+    admin = session.get_one(User, ids["admin"])
+    return people_service(session, clock).update(admin, ids["asha"], UserUpdate(is_active=False))
+
+
+@pytest.mark.parametrize("what", ["task", "project"])
+def test_a_deletion_and_a_deactivation_never_deadlock_over_issues(
+    engine: Engine, ids: Ids, clock: FrozenClock, about_one_task: list[int], what: str
+) -> None:
+    """The deactivation has the first issue and waits for the second when the deletion starts. The
+    database would unlink (or delete) them as it finds them, here the third first, and the two
+    would wait for each other: so the deletion locks them in id order too."""
+
+    def remove(session: Session, ids: Ids, clock: FrozenClock) -> object:
+        if what == "task":
+            return TaskService(session, clock, get_settings()).delete(ids["task"], NO_FILES)
+        return ProjectService(session, clock).delete(ids["project"], NO_FILES)
+
+    with production_session(engine) as editing:
+        IssueRepository(editing).get_for_change(about_one_task[1])
+        actions = {"deactivate": deactivate_asha, "delete": remove}
+        threads, outcomes = in_background(engine, ids, clock, actions)
+        editing.rollback()
+        for thread in threads.values():
+            thread.join(timeout=10)
+
+    assert outcomes == {"deactivate": "ok", "delete": "ok"}
+    with Session(engine) as check:
+        left = check.execute(
+            select(Issue.task_id, Issue.assignee_id).where(Issue.id.in_(about_one_task))
+        ).all()
+    assert left == ([(None, None)] * 3 if what == "task" else [])
+
+
+def test_deleting_a_task_that_someone_else_just_deleted_is_a_404(
+    engine: Engine, ids: Ids, clock: FrozenClock
+) -> None:
+    def remove(session: Session) -> None:
+        TaskService(session, clock, get_settings()).delete(ids["task"], NO_FILES)
+
+    with production_session(engine) as first:
+        first.execute(delete(Task).where(Task.id == ids["task"]))
+        second = Waiting(engine, remove)
+        first.commit()
+
+    assert second.finish() == f"404: Task {ids['task']} not found."
+
+
+# a new email address and the end of someone's work, in one edit
+
+
+LEAVING = {"deactivated": {"is_active": False}, "made an admin": {"role": Role.ADMIN}}
+
+
+def leave(ids: Ids, how: str) -> Callable[[Session, Ids, FrozenClock], object]:
+    """Asha gets another address and, in the same edit, stops holding work."""
+    change = UserUpdate(email=f"new-{uuid4().hex[:8]}@example.com", **LEAVING[how])
+    return lambda session, ids, clock: people_service(session, clock).update(
+        session.get_one(User, ids["admin"]), ids["asha"], change
+    )
+
+
+@pytest.mark.parametrize("how", LEAVING)
+def test_a_new_address_and_leaving_never_deadlock_with_a_change_to_their_task(
+    engine: Engine, ids: Ids, clock: FrozenClock, how: str
+) -> None:
+    """Completing the task has told Asha, a row that refers to her, and has yet to save the task.
+    A changed email waits for such rows: were her tasks locked by then, neither could go on."""
+    with production_session(engine) as completing:
+        tasks = TaskService(completing, clock, get_settings())
+        admin = completing.get_one(User, ids["admin"])
+        tasks.project_for_change(ids["project"], places=True)
+        task = tasks.get_visible(admin, ids["task"])
+        tasks._apply(admin, task, {"status": TaskStatus.COMPLETED})
+        threads, outcomes = in_background(engine, ids, clock, {"leave": leave(ids, how)})
+        completing.commit()
+        threads["leave"].join(timeout=10)
+
+    assert outcomes == {"leave": "ok"}
+    assert stored(engine, ids["issue"]) == (OPEN, None)
+
+
+@pytest.mark.parametrize("change", ["their own move", "an admin's move", "their own edit"])
+@pytest.mark.parametrize("how", LEAVING)
+def test_a_new_address_and_leaving_never_deadlock_with_a_change_to_their_issue(
+    engine: Engine, ids: Ids, clock: FrozenClock, how: str, change: str
+) -> None:
+    """The change is waiting for the issue when Asha's edit starts. It will write rows that refer
+    to her, so it holds her before the issue: her edit then waits, holding none of her issues."""
+
+    def alter(session: Session, ids: Ids, clock: FrozenClock) -> object:
+        issues = service(session, clock)
+        actor = session.get_one(User, ids["admin" if change == "an admin's move" else "asha"])
+        if change == "their own edit":
+            return issues.update(actor, ids["issue"], IssueUpdate(title="Reworded"))
+        return issues.change_status(actor, ids["issue"], IN_PROGRESS)
+
+    with production_session(engine) as editing:
+        IssueRepository(editing).get_for_change(ids["issue"])
+        actions = {"change": alter, "leave": leave(ids, how)}
+        threads, outcomes = in_background(engine, ids, clock, actions)
+        editing.rollback()
+        for thread in threads.values():
+            thread.join(timeout=10)
+
+    assert outcomes == {"change": "ok", "leave": "ok"}
+    assert stored(engine, ids["issue"])[1] is None

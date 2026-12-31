@@ -14,6 +14,7 @@ from app.models import Project, User
 from app.models.enums import ProjectStatus
 from app.repositories.ai_plans import AIPlanRepository
 from app.repositories.attachments import AttachmentRepository
+from app.repositories.issues import IssueRepository
 from app.repositories.projects import ProjectCounts, ProjectRepository
 from app.repositories.tasks import TaskRepository
 from app.repositories.users import UserRepository
@@ -248,11 +249,12 @@ class ProjectService:
         return project.paused_at.astimezone(self.clock.timezone).date()
 
     def delete(self, project_id: int, storage: FileStorage) -> None:
-        """Delete the project; the database removes its tasks and plans (CASCADE), in no
-        particular order, so the tasks are locked in id order first. Its files, and its tasks',
-        go once that is saved."""
+        """Delete the project; the database removes its tasks, issues and plans (CASCADE), in no
+        particular order, so the tasks and then the issues are locked in id order first. Its files,
+        and its tasks', go once that is saved."""
         project = self._locked(project_id)
         TaskRepository(self.session).lock_for_delete(project.id)
+        IssueRepository(self.session).lock_for_delete(project.id)
         keys = AttachmentRepository(self.session).keys_of_project(project.id)
         self.projects.delete(project)
         self.session.commit()

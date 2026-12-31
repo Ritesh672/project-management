@@ -6,16 +6,16 @@ import { STATUS_LABEL, STATUSES } from "./format";
 export type Column = { tasks: Task[]; total: number };
 /** The board's columns: only those on screen that have loaded. */
 export type Columns = Partial<Record<TaskStatus, Column>>;
-/** A place on the board: a column, and the card right above (null: the top). */
+/** A place on the board: a column, and the card right above (null: the top; "end": the last one). */
 export type Place = Pick<CardMove, "status" | "afterId">;
 
 /**
  * The columns with the card in its new place. The one rule for a card being dragged, one carried
  * with the keyboard and one being saved. The card needn't be in any column: they reload one by
- * one after a save, and the one it left can answer before the one it joined.
+ * one after a save, and the one it left can answer before the one it joined. A column that isn't
+ * on screen, or whose end isn't, takes the card out of sight.
  */
 export function applyMove(columns: Columns, { task, status, afterId }: CardMove): Columns {
-  if (!columns[status]) return columns;
   const next: Columns = {};
   for (const s of STATUSES) {
     const column = columns[s];
@@ -23,8 +23,9 @@ export function applyMove(columns: Columns, { task, status, afterId }: CardMove)
     const tasks = column.tasks.filter((t) => t.id !== task.id);
     const total = column.total - (column.tasks.length - tasks.length);
     if (s === status) {
-      const index = tasks.findIndex((t) => t.id === afterId) + 1;
-      tasks.splice(index, 0, withStatus(task, status));
+      const index = afterId === "end" ? tasks.length : tasks.findIndex((t) => t.id === afterId) + 1;
+      const outOfSight = afterId === "end" && total > tasks.length;
+      if (!outOfSight) tasks.splice(index, 0, withStatus(task, status));
       next[s] = { tasks, total: total + 1 };
     } else {
       next[s] = { tasks, total };

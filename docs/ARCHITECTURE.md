@@ -323,14 +323,16 @@ requests, so they are serialised with row locks rather than trusted to timing:
   active flag may change, then the person, then the tasks and the issues it unassigns, each in id
   order. All the people are locked `FOR NO KEY UPDATE`, which still excludes every check above but
   not a row that merely refers to a person: a task change holds its assignee while it writes the
-  manager's notification, and an issue change holds the issue while it writes an event or a
-  notification naming the assignee, so waiting there would deadlock with that assignee's
-  deactivation.
+  manager's notification, so waiting there would deadlock with that assignee's deactivation;
+- a new email address is the exception. It is a unique value, so PostgreSQL makes saving it wait for
+  such rows too. One edit can change the address and deactivate the person, so the person is saved
+  before their tasks and issues are locked, and waits holding none of them.
 
 **Lock order.** Every request takes what it needs of this list, in this order, so two requests wait
 for each other instead of deadlocking (the 9:00 job has one rare exception, below):
 1. the project, then its AI plan;
-2. people: the active admins in id order, then the person assigned, reopened to or changed;
+2. people: the active admins in id order, then the person assigned, reopened to or changed, then
+   those a new row will only refer to;
 3. tasks, in id order;
 4. issues, in id order.
 
@@ -346,23 +348,28 @@ What each step means:
   project's own files have no other row to lock, and a task delete share-locks the project, so this one
   lock keeps the limit of 20, and a delete, an archive or a pause, from interleaving with an upload.
   It is taken only once the bytes are on disk, for a count and an insert. The row refers to the
-  uploader and the task (`FOR KEY SHARE`), which neither a deactivation nor an edit makes it wait for.
+  uploader and the task (`FOR KEY SHARE`). Neither a deactivation nor an edit makes it wait for those,
+  except a change of the uploader's email, which takes no project or task the upload could hold up.
 - *Read again.* The task is read again once the project is locked, and the permission checked again, so
   a request that waited acts on the task as it is now. An issue is locked itself before its state is
   read (`IssueRepository.get_for_change`), because its project is only share-locked: of two
-  simultaneous changes the second is judged on what the first did. Reopening an issue needs to know
-  the assignee, a person, before it may lock the issue: it checks the one it saw, and if the issue
-  has been handed to someone else by the time it is locked, answers 409 "This issue changed a moment
+  simultaneous changes the second is judged on what the first did. A change needs to know the
+  assignee, a person, before it may lock the issue: it holds the one it saw, and if the issue has
+  been handed to someone else by the time it is locked, answers 409 "This issue changed a moment
   ago".
 - *Several tasks at once.* Whatever writes several tasks locks them all, in id order, before it writes
   the first: a move (its card and the column it renumbers), resume, reopen and restore, deleting a
-  project, and deactivating someone or making them an admin. The last is why the project's lock isn't
+  project, and deactivating someone or making them an admin. Deleting a project then locks its
+  issues, and deleting a task the issues about it, which the database would otherwise delete or
+  unlink in whatever order it finds them. The deactivation is why the project's lock isn't
   enough: it unassigns their tasks, and then their issues, in every project without locking one. A
   move checks its card's person before it locks any card, because people come before tasks.
 - *Rows that refer to others.* A new inbox or email row counts too: it holds the project, people, task
   and issue it refers to (lightly, `FOR KEY SHARE`: against being deleted, not against being
-  changed). So a move tells the manager and the assignee before it locks its cards. An issue being
-  linked to a task holds that task the same way, before the issue is locked.
+  changed). So a move tells the manager and the assignee before it locks its cards. An issue's events
+  say what was really changed, so they can only be written once it is locked: a change to one first
+  holds, the same way, the people it may name (who does it, the manager, the reporter and the
+  assignee), and the task it is being linked to.
 - *The 9:00 job* writes about many projects' tasks in one transaction, so it first holds what its rows
   will refer to, `FOR KEY SHARE` and in id order: every ongoing project, then, of those projects, the
   tasks to write about. It doesn't touch issues.
@@ -381,8 +388,9 @@ What each step means:
     retry; at worst the job, which loses that day's run. (Were the task still due, or the bell new, the
     job would already hold the task or the person, and the other two would simply wait.)
 - *How strong.* The locks on tasks and issues are `FOR NO KEY UPDATE`, so a bell, an email or a comment
-  being written about one doesn't wait for the change, or the change for it. Deleting a project takes
-  its tasks `FOR UPDATE`, what a `DELETE` itself needs.
+  being written about one doesn't wait for the change, or the change for it. What is deleted is locked
+  `FOR UPDATE`, as a `DELETE` itself does: a task, or a project's tasks and issues. The issues that a
+  deleted task only leaves behind are changed, so theirs is `FOR NO KEY UPDATE`.
 
 Tested with two real sessions in `tests/services/test_locking.py`, `test_board_locking.py`,
 `test_issue_locking.py` and `test_attachment_locking.py`.
@@ -918,8 +926,10 @@ with them until an admin gives it to someone else, and they are told nothing mor
 notification must not lead to "not found".
 
 **Deletions.** An issue outlives the task it is linked to: the problem may still be there, so only the
-link is cleared (its `linked` event still names the task). Deleting the project deletes its issues,
-their history and their comments. Issues themselves are closed, never deleted.
+link is cleared. Its history still names the task if the link was made in an edit (the `linked`
+event), but not if the issue was raised about it: `created` says only that it was raised. Deleting the
+project deletes its issues, their history and their comments. Issues themselves are closed, never
+deleted.
 
 ## Attachments (M14)
 

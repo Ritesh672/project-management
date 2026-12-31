@@ -15,17 +15,23 @@ from pydantic import (
 )
 
 from app.models.enums import ProjectStatus, TaskPriority, TaskSource, TaskStatus
-from app.schemas.common import MAX_ID, Id, JobRole, SafeText, clean_search, reject_null
+from app.schemas.common import MAX_ID, Id, JobRole, SafeText, VisibleText, clean_search, reject_null
 from app.schemas.projects import PersonRef
 
 Title = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), SafeText
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    SafeText,
+    VisibleText,
 ]
 TaskDescription = Annotated[
     str, StringConstraints(strip_whitespace=True, max_length=5000), SafeText
 ]
 BlockedReason = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), SafeText
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    SafeText,
+    VisibleText,
 ]
 # Half-hour steps from 0.5 to 80, which the column (one decimal place) stores exactly.
 Estimate = Annotated[

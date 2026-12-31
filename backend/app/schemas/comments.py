@@ -6,13 +6,14 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.models.comment import BODY_CHARS
-from app.schemas.common import SafeText
+from app.schemas.common import SafeText, VisibleText
 from app.schemas.projects import PersonRef
 
 Body = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=BODY_CHARS),
     SafeText,
+    VisibleText,
     Field(description="Plain text; `@Full Name` mentions a project member"),
 ]
 

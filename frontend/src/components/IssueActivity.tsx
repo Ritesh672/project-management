@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { isMissing } from "../api/client";
 import { useIssueActivity } from "../api/issues";
 import type { IssueEventKind } from "../api/types";
 import { useOlder } from "../hooks/useOlder";
@@ -49,7 +50,11 @@ export function IssueActivity({ issueId }: { issueId: number }) {
       )}
       <ErrorBanner
         error={unavailable(query.error, "issue")}
-        onRetry={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}
+        onRetry={
+          isMissing(query.error)
+            ? undefined
+            : () => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
+        }
       />
       <ol className="timeline" ref={list}>
         {events.map((event) => {

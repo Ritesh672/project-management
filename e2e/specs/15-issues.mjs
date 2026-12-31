@@ -17,9 +17,9 @@ import {
 
 const RAVI = "ravi@example.com";
 const fitsWidth = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-const appears = (locator, timeout = 5000) =>
+const appears = (locator, timeout = 5000, state = "visible") =>
   locator
-    .waitFor({ timeout })
+    .waitFor({ timeout, state })
     .then(() => true)
     .catch(() => false);
 const goes = (locator, timeout = 5000) =>
@@ -30,6 +30,8 @@ const goes = (locator, timeout = 5000) =>
 const field = (scope, label) => scope.locator(`label:has-text('${label}') :is(input, select, textarea)`).first();
 const optionsOf = (select) =>
   select.locator("option").evaluateAll((options) => options.map((option) => option.textContent.trim()));
+// the form over a task is inside the task's dialog, so its own title is what tells that it closed
+const raisingTitle = (page) => page.locator("dialog[open] h2:text-is('Raise an issue')");
 const moves = (page) => page.locator("[aria-label='Change status'] button").allInnerTexts();
 const pill = (page, words) => page.locator(`.issue-status .status-pill:has-text('${words}')`);
 const lines = (page) =>
@@ -239,6 +241,18 @@ export default async function (browser, check) {
       (await appears(reporter.locator(`.timeline li:has-text('${ravi.name} commented')`))),
     "a comment with a picked name is added, and the timeline notes it",
   );
+  await box.fill("Never mind");
+  await reporter.click("button:has-text('Add comment')");
+  await reporter.locator(".comment-list li:has-text('Never mind')").waitFor();
+  reporter.once("dialog", (d) => d.accept());
+  await reporter.locator(".comment-list li:has-text('Never mind') .comment-delete").click();
+  check.ok(
+    (await goes(reporter.locator(".comment-list li:has-text('Never mind')"))) &&
+      (await appears(reporter.locator(".comments [role=status]:text-is('Comment deleted.')"), 5000, "attached")) &&
+      (await reporter.locator(".comment-list li").count()) === 1 &&
+      (await focused(reporter)).text.startsWith("Comments"),
+    "deleting your own comment asks, says so, leaves the other one and moves focus to the heading",
+  );
   await assignee.goto(`${BASE}/notifications`);
   await assignee.locator(`.notice:has-text('mentioned you on the issue "${title}"')`).click();
   await assignee.waitForSelector(".comment-list li");
@@ -292,6 +306,22 @@ export default async function (browser, check) {
       (await raising.locator("label:has-text('Linked task')").count()) === 0,
     "Raise issue on a colleague's task names that task, already linked",
   );
+  const reached = new Set();
+  for (let i = 0; i < 24; i += 1) {
+    await assignee.keyboard.press(i < 16 ? "Tab" : "Shift+Tab");
+    reached.add(
+      await assignee.evaluate(() => {
+        const el = document.activeElement;
+        if (el === document.body) return "the browser's own controls";
+        const upper = [...document.querySelectorAll("dialog[open]")].pop();
+        return upper.contains(el) ? el.textContent.trim() || el.tagName : "OUTSIDE";
+      }),
+    );
+  }
+  check.ok(
+    !reached.has("OUTSIDE") && reached.has("Cancel") && reached.has("Raise issue") && reached.has("TEXTAREA"),
+    "Tab and Shift+Tab go round that form and never reach the task under it",
+  );
   let asked = false;
   const onQuestion = (question) => {
     asked = true;
@@ -299,10 +329,10 @@ export default async function (browser, check) {
   };
   assignee.on("dialog", onQuestion);
   await assignee.keyboard.press("Escape");
-  await assignee.waitForTimeout(200);
-  assignee.off("dialog", onQuestion);
+  const closed = await goes(raisingTitle(assignee));
   check.ok(
-    !asked &&
+    closed &&
+      !asked &&
       (await assignee.locator("dialog[open]").count()) === 1 &&
       (await focused(assignee)).text === "Raise issue" &&
       (await panel.locator(".comments textarea").inputValue()) === "Half a thought",
@@ -312,6 +342,16 @@ export default async function (browser, check) {
   await field(raising, "Title").fill(`Wrong sender name ${s}`);
   await raising.locator("form button:has-text('Raise issue')").click();
   await panel.locator(".banner-done:has-text('Issue raised.')").waitFor();
+  const [newTab] = await Promise.all([
+    assignee.context().waitForEvent("page"),
+    panel.locator("a:has-text('Open the issue')").click({ modifiers: ["ControlOrMeta"] }),
+  ]).catch(() => []);
+  assignee.off("dialog", onQuestion);
+  check.ok(
+    !asked && !!newTab && (await panel.locator(".comments textarea").inputValue()) === "Half a thought",
+    "Ctrl+click opens the issue in a new tab without asking about the comment, which stays",
+  );
+  await newTab?.close();
   assignee.once("dialog", (d) => d.accept()); // leave the half-typed comment
   await panel.locator("a:has-text('Open the issue')").click();
   await assignee.waitForSelector(`h1:has-text('Wrong sender name ${s}')`);
@@ -329,9 +369,10 @@ export default async function (browser, check) {
   const adminRaising = admin.locator("dialog[open]:has(h2:text-is('Raise an issue'))").last();
   await adminRaising.locator("label:has-text('Assignee')").waitFor();
   await admin.keyboard.press("Escape");
-  await admin.waitForTimeout(200);
   check.ok(
-    (await field(editing, "Title").inputValue()) === `Login form, renamed ${s}`,
+    (await goes(raisingTitle(admin))) &&
+      (await admin.locator("dialog[open]").count()) === 1 &&
+      (await field(editing, "Title").inputValue()) === `Login form, renamed ${s}`,
     "an admin gets an assignee field there, and unsaved edits to the task survive",
   );
   await admin.keyboard.press("Escape");
@@ -421,6 +462,61 @@ export default async function (browser, check) {
   });
   check.ok(sideways <= 0, "at 390 px a task's panel with Raise issue doesn't scroll sideways");
   await assignee.setViewportSize({ width: 1280, height: 900 });
+
+  // the tasks' last page is emptied, then the issues are paged: `?page=` is theirs on their tab
+  const paged = await newProject(api, `Paged ${s}`);
+  for (let i = 1; i <= 51; i += 1) await api.post(`/projects/${paged.id}/tasks`, { title: `Task ${i} ${s}` });
+  for (let i = 1; i <= 27; i += 1) await api.post(`/projects/${paged.id}/issues`, { title: `Paged ${i} ${s}` });
+  await admin.goto(`${BASE}/projects/${paged.id}?page=2`);
+  await admin.waitForSelector("text=Showing 51–51 of 51");
+  await admin.click("tbody .row-title");
+  admin.once("dialog", (d) => d.accept());
+  await editing.locator("button:has-text('Delete')").click();
+  await admin.waitForSelector("text=Showing 1–50 of 50");
+  await admin.click("[role=tab]:has-text('Issues')");
+  await admin.waitForSelector("text=Showing 1–25 of 27");
+  await admin.click(".pager button:has-text('Next')");
+  check.ok(
+    (await appears(admin.locator("text=Showing 26–27 of 27"))) &&
+      admin.url() === `${BASE}/projects/${paged.id}?view=issues&page=2`,
+    "the issues' next page opens even after the tasks' last page was emptied",
+  );
+
+  const late = (await api.get(`/projects/${paged.id}/issues`)).items[0];
+  await admin.goto(`${BASE}/issues/${late.id}`);
+  await pill(admin, "Open").waitFor();
+  await api.post(`/issues/${late.id}/status`, { status: "closed" });
+  await admin.click("[aria-label='Change status'] button:has-text('Close issue')");
+  await admin.locator(".banner-hold").waitFor();
+  const announced = [];
+  for (const severity of ["high", "low"]) {
+    await admin.click(".head-actions button:has-text('Edit')");
+    await editing.waitFor();
+    announced.push(await admin.locator("#content > section > [role=status].sr-only").textContent());
+    await field(editing, "Severity").selectOption(severity);
+    await editing.locator("button:has-text('Save')").click();
+    await goes(editing);
+    announced.push(await admin.locator("#content > section > [role=status].sr-only").textContent());
+  }
+  check.ok(
+    (await admin.locator(".banner-hold").count()) === 0,
+    "once an edit is saved, the note that an earlier change wasn't made is gone",
+  );
+  check.ok(
+    announced.join("|") === "|Issue saved.||Issue saved.",
+    `each save is announced, the second as well (${announced.join("|")})`,
+  );
+  await admin.route(`**/api/issues/${late.id}/activity?*`, (route) =>
+    route.fulfill({ status: 404, json: { error: { code: "not_found", message: "Issue not found", details: null } } }),
+  );
+  await admin.reload();
+  check.ok(
+    (await appears(admin.locator(".activity:has-text(\"This issue isn't available any more.\")"))) &&
+      (await admin.locator(".activity button:has-text('Try again')").count()) === 0,
+    "an activity list that's gone says so and offers no Try again",
+  );
+  await admin.unroute(`**/api/issues/${late.id}/activity?*`);
+  await api.delete(`/projects/${paged.id}`);
 
   // many changes: the history comes a page at a time
   for (let i = 0; i < 22; i += 1)

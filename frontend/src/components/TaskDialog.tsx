@@ -60,7 +60,13 @@ export function TaskDialog({
           {raised && (
             <div className="banner banner-done" role="status">
               Issue raised.{" "}
-              <Link to={`/issues/${raised.id}`} onClick={(event) => !mayLeave() && event.preventDefault()}>
+              <Link
+                to={`/issues/${raised.id}`}
+                onClick={(event) => {
+                  if (event.ctrlKey || event.metaKey || event.shiftKey) return; // a new tab: the task stays open
+                  if (!mayLeave()) event.preventDefault();
+                }}
+              >
                 Open the issue
               </Link>
             </div>

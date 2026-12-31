@@ -1,9 +1,10 @@
 """Issues: raising them, changing them, and the one table of allowed status moves.
 
 Every change locks in the same order: the project (so it can't be paused or archived meanwhile),
-the person who will hold the issue, the task it links to, and last the issue itself. Its state is
-read after that lock, so of two simultaneous changes the second is judged on what the first did,
-and each event says what really changed (docs/ARCHITECTURE.md, *Issues*).
+the people (who will hold the issue, and whom its events and notifications name), the task it links
+to, and last the issue itself. Its state is read after that lock, so of two simultaneous changes the
+second is judged on what the first did, and each event says what really changed
+(docs/ARCHITECTURE.md, *Lock order* and *Issues*).
 """
 
 from sqlalchemy.orm import Session
@@ -134,8 +135,9 @@ class IssueService:
         # issue re-saved unchanged keeps a person who has left since it was finished.
         person_id, task_id = changes.get("assignee_id"), changes.get("task_id")
         can_hold = self._can_hold(project.id, person_id)
+        self._hold_people(actor, issue, project)
         task = self.issues.task_to_link(project.id, task_id) if task_id else None
-        issue = self._locked(issue_id)
+        issue = self._locked(issue_id, issue.assignee_id)
         relinked = "task_id" in changes and task_id != issue.task_id
         reassigned = "assignee_id" in changes and person_id != issue.assignee_id
         if relinked and task_id and task is None:
@@ -160,14 +162,12 @@ class IssueService:
             issue.severity = severity
         if reassigned:
             self._assign(actor, issue, self.users.get(person_id) if person_id else None)
-        # A new assignee hears of it. Becoming crucial rings nobody again, but is worth an email.
-        emailed: set[int] = set()
-        if reassigned and person_id:
-            self.inbox.issue_assigned(actor, issue, person_id)
-            emailed.add(person_id)
-        if is_crucial(issue) and not was_crucial:
-            emailed |= self._manager_and_assignee(issue)
-        self.notifications.alert_issue(actor, issue, emailed)
+        self._tell_of_edit(
+            actor,
+            issue,
+            new_assignee_id=person_id if reassigned else None,
+            became_crucial=is_crucial(issue) and not was_crucial,
+        )
         self.session.commit()
         return self._reread(issue.id)
 
@@ -175,9 +175,9 @@ class IssueService:
         """Move the issue, if the table allows it: its reporter, its assignee or an admin."""
         issue = self.get_visible(actor, issue_id)
         project = self.tasks.project_for_change(issue.project_id)
-        holder_id = issue.assignee_id
-        can_hold = status != IssueStatus.OPEN or self._can_hold(project.id, holder_id)
-        issue = self._locked(issue_id)
+        can_hold = status != IssueStatus.OPEN or self._can_hold(project.id, issue.assignee_id)
+        self._hold_people(actor, issue, project)
+        issue = self._locked(issue_id, issue.assignee_id)
         if not actor.is_admin and actor.id not in (issue.reporter_id, issue.assignee_id):
             raise PermissionDeniedError(
                 "Only this issue's reporter, its assignee or an admin can change its status."
@@ -187,9 +187,6 @@ class IssueService:
         if status not in NEXT_STATUSES[before]:
             raise self._not_allowed(before, status)
         reopened = status == IssueStatus.OPEN and before not in UNFINISHED_ISSUE_STATUSES
-        if reopened and issue.assignee_id not in (None, holder_id):
-            raise ConflictError("This issue changed a moment ago. Reload and try again.")
-
         self._set_status(issue, status)
         kind = IssueEventKind.REOPENED if reopened else IssueEventKind.STATUS_CHANGED
         self._record(actor, issue, kind, before, status)
@@ -207,6 +204,18 @@ class IssueService:
         self._record(actor, issue, IssueEventKind.COMMENTED)
 
     # rules and helpers
+
+    def _tell_of_edit(
+        self, actor: User, issue: Issue, *, new_assignee_id: int | None, became_crucial: bool
+    ) -> None:
+        """A new assignee hears of it. Becoming crucial rings nobody, but is worth an email."""
+        emailed: set[int] = set()
+        if new_assignee_id is not None:
+            self.inbox.issue_assigned(actor, issue, new_assignee_id)
+            emailed.add(new_assignee_id)
+        if became_crucial:
+            emailed |= self._manager_and_assignee(issue)
+        self.notifications.alert_issue(actor, issue, emailed)
 
     @staticmethod
     def _manager_and_assignee(issue: Issue) -> set[int]:
@@ -238,8 +247,10 @@ class IssueService:
         self.issues.record(issue, actor, kind, self.clock.now(), old=old, new=new)
 
     def _can_hold(self, project_id: int, user_id: int | None) -> bool:
-        """Only active employees hold unfinished issues, as with tasks, and only members of the
-        project, because nobody else could open them (nobody, None, is fine)."""
+        """Whether they can be given an unfinished issue, or get one back on reopening: an active
+        employee, as with tasks, and a member of the project, because nobody else could open it
+        (nobody, None, is fine). Membership is only checked then: someone who loses their last
+        task in the project keeps the issue, until an admin gives it to someone else."""
         if user_id is None:
             return True
         user = self.users.get_for_share(user_id)  # stays true until this transaction commits
@@ -264,10 +275,21 @@ class IssueService:
                 f"This project is {project.status.value}, so only admins can change its issues."
             )
 
-    def _locked(self, issue_id: int) -> Issue:
+    def _hold_people(self, actor: User, issue: Issue, project: Project) -> None:
+        """Hold everyone the change may write a row about, before the issue is locked: people come
+        first. Otherwise someone getting a new email address while they are deactivated would wait
+        for the issue, and this change for them."""
+        people = {actor.id, project.manager_id, issue.reporter_id, issue.assignee_id}
+        self.users.hold(people - {None})
+
+    def _locked(self, issue_id: int, assignee_id: int | None) -> Issue:
+        """The issue as it is now, locked. 409 if it went from `assignee_id`, the person checked and
+        held, to someone else while this waited; being left with nobody is fine."""
         issue = self.issues.get_for_change(issue_id)
         if issue is None:
             raise self._not_found(issue_id)
+        if issue.assignee_id not in (None, assignee_id):
+            raise ConflictError("This issue changed a moment ago. Reload and try again.")
         return issue
 
     def _reread(self, issue_id: int) -> IssueRead:
