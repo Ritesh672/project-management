@@ -62,10 +62,11 @@ email too (in the demo inbox)."
 
 **10. An issue.** Open one of Asha's tasks in *Website relaunch*, press *Raise issue*, give it a
 title and choose *Critical*. "Anyone in the project can report a problem, about a task or not.
-Whoever raises it says how bad it is; an admin decides who takes it." Press *Open the issue*. In Meera's window, open the notification,
-press *Edit* and assign it to Ravi. Back in Asha's, reload and press *Resolve*. "Only the moves that
-make sense are offered, and only to its reporter, its assignee and admins. The activity says who did
-what and when." The project's *Issues* tab lists them all, with filters in the URL.
+Whoever raises it says how bad it is; an admin decides who takes it." Press *Open the issue*. In
+Meera's window, open the notification, press *Edit* and assign it to Ravi. Back in Asha's, reload
+and press *Resolve*. "Only the moves that make sense are offered, and only to its reporter, its
+assignee and admins. The activity says who did what and when." The project's *Issues* tab lists them
+all, with filters in the URL.
 
 ## The code, if asked
 

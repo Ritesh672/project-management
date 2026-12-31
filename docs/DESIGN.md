@@ -187,6 +187,9 @@ Rules:
 - Where the server would refuse, one sentence replaces the controls: archived (everyone), paused or
   completed (employees). A change that came too late gets a neutral note and the issue as it now
   stands; an issue that can't be opened says so with a way back. Neither is an error.
+- Known difference: the task panel asks before a comment that wasn't added is lost, the issue page
+  doesn't. It is a page, left by any link or by Back, and the app's router (`BrowserRouter`) can't
+  hold a navigation; asking there would mean changing the router.
 
 ### Plan with AI (built in T18 and T19)
 
