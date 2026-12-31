@@ -28,7 +28,7 @@ export function isFiltered(filters: TaskFilters): boolean {
 }
 
 /** Tasks (the table) is the default and stays out of the URL, so filter links keep working. */
-export type ProjectView = "overview" | "table" | "board";
+export type ProjectView = "overview" | "table" | "board" | "issues";
 
 /**
  * Task filters live in the URL query string, so a filtered view can be bookmarked or sent as a
@@ -77,13 +77,14 @@ export function useTaskFilters(): [TaskFilters, (next: Partial<TaskFilters>, vie
   return [filters, update];
 }
 
-/** Overview, table or board, in the URL (`?view=board`) next to the filters the last two share. */
+/** Overview, table, board or issues, in the URL (`?view=board`) next to the filters of the task views.
+ *  Issues have filters of their own (useIssueFilters), so going there or back starts without any. */
 export function useProjectView(): [ProjectView, (view: ProjectView) => void] {
   const [params, setParams] = useSearchParams();
   const raw = params.get("view");
-  const view: ProjectView = raw === "board" || raw === "overview" ? raw : "table";
+  const view: ProjectView = raw === "board" || raw === "overview" || raw === "issues" ? raw : "table";
   const setView = (next: ProjectView) => {
-    const out = new URLSearchParams(params);
+    const out = new URLSearchParams(next === "issues" || view === "issues" ? undefined : params);
     out.delete("page"); // the board has no pages, and the table starts again at the top
     if (next === "table") out.delete("view");
     else out.set("view", next);

@@ -1,7 +1,7 @@
 // Screenshots of the main screens, as an admin and as an employee, at laptop and phone widths:
 // Home, projects, a project's overview, table and board, Plan with AI (form and review), all
 // tasks, the task form, people, archiving a project, the bell, the Notifications page, a task with its
-// comments, and the employee's My work. The tester runs `seed-sample` first, so the charts have history.
+// comments, a project's issues, an issue and its form, and the employee's My work. The tester runs `seed-sample` first, so the charts have history.
 // The frontend agent, the reviewer and the tester look at these against the UI checklist
 // (.claude/skills/taskflow-ui/review-checklist.md). scripts/tester.py runs this after the checks.
 //
@@ -171,6 +171,49 @@ async function discuss(browser, api, project) {
   return task;
 }
 
+/**
+ * Issues in every status and severity on the project, one of them (returned) with a history and a
+ * discussion, and one with a title as long as they get.
+ */
+async function troubles(browser, api, project) {
+  const title = "Sign-up form loses what was typed when the session expires";
+  const existing = (await api.get(`/projects/${project.id}/issues`)).items.find((issue) => issue.title === title);
+  if (existing) return existing;
+  const people = (await api.get("/users")).items;
+  const asha = people.find((p) => p.email === EMPLOYEE);
+  const ravi = people.find((p) => p.email === "ravi@example.com");
+  const tasks = (await api.get(`/projects/${project.id}/tasks`)).items;
+  const raise = (who, body) => who.post(`/projects/${project.id}/issues`, body);
+  const move = (who, issue, status) => who.post(`/issues/${issue.id}/status`, { status });
+
+  const old = await raise(api, { title: "Logo is blurred on high-density screens", severity: "low" });
+  await move(api, old, "closed");
+  const fixed = await raise(api, { title: "Contact page returns an error", severity: "critical", assignee_id: ravi.id });
+  await move(api, fixed, "resolved");
+  await raise(api, {
+    title:
+      "The analytics script slows the first page down so much on older phones that visitors leave before the " +
+      "hero image has loaded, which support has now heard from four different customers",
+    severity: "high",
+  });
+  const page = await session(browser, "ravi@example.com", "desktop");
+  const raviApi = apiOf(page);
+  const issue = await raise(raviApi, {
+    title,
+    description:
+      "Leave the form open for half an hour, then press Create account. The page goes back to sign-in and " +
+      "everything typed is gone.\n\nSeen on Chrome and Safari. Two customers reported it this week.",
+    severity: "high",
+    task_id: tasks.find((task) => task.title === "Build the login API").id,
+  });
+  await api.patch(`/issues/${issue.id}`, { severity: "critical", assignee_id: asha.id });
+  await move(raviApi, issue, "in_progress");
+  await raviApi.post(`/issues/${issue.id}/comments`, { body: "@Asha Rao the logs from Tuesday show it too." });
+  await api.post(`/issues/${issue.id}/comments`, { body: "Let's fix this before the campaign goes out." });
+  await page.context().close();
+  return issue;
+}
+
 /** Reduced motion turns transitions off, so a drawer is never caught halfway open. */
 const contextFor = (browser, size) => browser.newContext({ viewport: SIZES[size], reducedMotion: "reduce" });
 
@@ -222,6 +265,7 @@ try {
   const setup = await session(browser, ADMIN, "desktop");
   const project = await showcase(apiOf(setup));
   const discussed = await discuss(browser, apiOf(setup), project);
+  const issue = await troubles(browser, apiOf(setup), project);
   await setup.context().close();
 
   // the narrow laptop: one shot of the collapsed sidebar
@@ -311,6 +355,17 @@ try {
     await admin.waitForSelector("dialog[open] .comment-list");
     await shootDialog(admin, `admin-task-comments-${size}`);
     await admin.keyboard.press("Escape");
+    // the Issues tab, one issue, and the form to edit it
+    await admin.goto(`${BASE}/projects/${project.id}?view=issues`);
+    await admin.waitForSelector("tbody .row-title");
+    await shoot(admin, `admin-issues-${size}`);
+    await admin.goto(`${BASE}/issues/${issue.id}`);
+    await admin.waitForSelector(".timeline li");
+    await shoot(admin, `admin-issue-${size}`);
+    await admin.click(".head-actions button:has-text('Edit')");
+    await admin.waitForSelector("dialog[open] option:has-text('Ravi Kumar')", { state: "attached" });
+    await shootDialog(admin, `admin-issue-form-${size}`);
+    await admin.keyboard.press("Escape");
     if (size === "phone") {
       await admin.click("button[aria-label='Open navigation']");
       await shoot(admin, "admin-navigation-phone");
@@ -328,6 +383,15 @@ try {
     await employee.goto(`${BASE}/notifications`);
     await employee.waitForSelector(".notice");
     await shoot(employee, `employee-notifications-${size}`);
+    // an issue they have (moves, no Edit), and raising one from a task
+    await employee.goto(`${BASE}/issues/${issue.id}`);
+    await employee.waitForSelector(".timeline li");
+    await shoot(employee, `employee-issue-${size}`);
+    await employee.goto(`${BASE}/projects/${project.id}?task=${discussed.id}`);
+    await employee.click("dialog[open] button:has-text('Raise issue')");
+    await employee.waitForSelector(".issue-about");
+    await shoot(employee, `employee-raise-issue-${size}`);
+    await employee.keyboard.press("Escape");
     // a colleague's task, read-only, with the mention list open
     await employee.goto(`${BASE}/projects/${project.id}?task=${discussed.id}`);
     await employee.waitForSelector("dialog[open] .comment-list");

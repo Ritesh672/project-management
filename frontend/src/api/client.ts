@@ -25,6 +25,12 @@ export class ApiError extends Error {
   }
 }
 
+export const isMissing = (error: Error | null): boolean => error instanceof ApiError && error.status === 404;
+
+/** Refused for how things stand now (someone changed them meanwhile), not for what was sent. */
+export const isOvertaken = (error: Error | null): boolean =>
+  error instanceof ApiError && (error.status === 403 || error.status === 409);
+
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 export type Query = Record<string, string | number | boolean | string[] | null | undefined>;

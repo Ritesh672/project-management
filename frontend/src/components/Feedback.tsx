@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { ApiError, type FieldError } from "../api/client";
+import { ApiError, isMissing, type FieldError } from "../api/client";
 
 export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
@@ -56,6 +56,11 @@ export function ErrorBanner({
       )}
     </div>
   );
+}
+
+/** A 404 on something that was open, in plain words: it was deleted, or left this person's reach. */
+export function unavailable(error: Error | null, what: "task" | "issue" | "project"): Error | null {
+  return isMissing(error) ? new Error(`This ${what} isn't available any more.`) : error;
 }
 
 /** Placeholder rows in the shape of the table that's loading, so nothing jumps when data arrives. */

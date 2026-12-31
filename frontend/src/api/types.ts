@@ -215,10 +215,84 @@ export type ProjectOverview = {
   due_soon_total: number;
 };
 
+// ---------- issues ----------
+
+export type IssueSeverity = "critical" | "high" | "medium" | "low";
+export type IssueStatus = "open" | "in_progress" | "resolved" | "closed";
+/** Just enough of a task to show and link it. */
+export type TaskRef = { id: number; title: string };
+
+export type Issue = {
+  id: number;
+  project: ProjectRef;
+  task: TaskRef | null;
+  title: string;
+  description: string | null;
+  reporter: PersonRef;
+  assignee: PersonRef | null;
+  severity: IssueSeverity;
+  status: IssueStatus;
+  /** Where it can go from here, for whoever may move it: it says nothing about who that is. */
+  next_statuses: IssueStatus[];
+  /** Kept once closed; cleared by reopening. */
+  resolved_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type IssueInput = {
+  title: string;
+  description: string | null;
+  severity: IssueSeverity;
+  task_id: number | null;
+  /** Admins only. */
+  assignee_id: number | null;
+};
+
+export type IssueFilters = {
+  status: IssueStatus[];
+  severity: IssueSeverity[];
+  assignee_id?: number;
+  unassigned?: boolean;
+  /** 1-based page in the UI; turned into offset/limit for the API. */
+  page?: number;
+};
+
+export type IssueEventKind =
+  | "created"
+  | "edited"
+  | "linked"
+  | "severity_changed"
+  | "assigned"
+  | "status_changed"
+  | "reopened"
+  | "commented";
+
+/** One line of an issue's history. The values are as they read then: a status or severity, a
+ *  person's name or a task's title. */
+export type IssueEvent = {
+  id: number;
+  kind: IssueEventKind;
+  actor: PersonRef;
+  from_value: string | null;
+  to_value: string | null;
+  created_at: string;
+};
+
 // ---------- notifications and comments ----------
 
 export type NotificationKind =
-  "task_assigned" | "status_changed" | "task_blocked" | "due_soon" | "overdue" | "late_untouched" | "mentioned";
+  | "task_assigned"
+  | "status_changed"
+  | "task_blocked"
+  | "due_soon"
+  | "overdue"
+  | "late_untouched"
+  | "mentioned"
+  | "issue_raised"
+  | "issue_assigned"
+  | "issue_status_changed";
 
 /** One thing the person was told. `text` is a whole sentence, saved when it happened. */
 export type Notification = {
@@ -230,6 +304,8 @@ export type Notification = {
   /** Null once the project or task has been deleted (or, for a whole AI plan, no single task). */
   project_id: number | null;
   task_id: number | null;
+  /** Set when it's about an issue, a mention in one's comments included. */
+  issue_id: number | null;
   read_at: string | null;
   created_at: string;
 };

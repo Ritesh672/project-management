@@ -58,9 +58,16 @@ Move a task to *In progress*.
 admin's Home, and the manager is notified. Because it is High priority, with email on they get an
 email too (in the demo inbox)."
 
+**10. An issue.** Open one of Asha's tasks in *Website relaunch*, press *Raise issue*, give it a
+title and choose *Critical*. "Anyone in the project can report a problem, about a task or not.
+Whoever raises it says how bad it is; an admin decides who takes it." Press *Open the issue*. In Meera's window, open the notification,
+press *Edit* and assign it to Ravi. Back in Asha's, reload and press *Resolve*. "Only the moves that
+make sense are offered, and only to its reporter, its assignee and admins. The activity says who did
+what and when." The project's *Issues* tab lists them all, with filters in the URL.
+
 ## The code, if asked
 
-**10.** Open the repository. "Routes, services, repositories, models: each rule is in one service
+**11.** Open the repository. "Routes, services, repositories, models: each rule is in one service
 method, each query in one repository method. The database enforces the rules too, as constraints.
 There are about a thousand backend tests on PostgreSQL and two hundred browser checks; the API
 reference in `docs/API.md` is generated from the app and a test keeps it current. The reasons

@@ -8,7 +8,8 @@ Status: specified in December 2026. T09 (M3) implemented the tokens, components,
 screenshot script and moved the existing screens onto them; T10 added Tabs and the Board, T11 the
 AttentionStrip, DueDate and the Blocked pill with My work. M4 added HealthBadge, StatusBar, the
 burnup chart, ChartPanel ("Show as table"), the admin's Home and a project's Overview tab. M11 (T34)
-added the bell, the Notifications page and comments on the task panel.
+added the bell, the Notifications page and comments on the task panel. M13 (T40) added the Issues tab
+and the issue page.
 
 ## Direction: quiet canvas, loud status
 
@@ -66,14 +67,16 @@ soft fill with darker text (inline badges), and a chart mark.
 
 | Meaning | Used for | Solid (white text) | Soft / text | Chart |
 |---|---|---|---|---|
-| Not started | Todo | `#5b6678` | `#edf0f4` / `#475467` | `#8a94a6` |
-| Moving | In progress | `#2e62e8` | `#e7eefe` / `#1f4bc4` | `#2e62e8` |
-| Done | Completed, On track | `#13854a` | `#e3f5ea` / `#0e6b38` | `#1f9d57` |
-| Needs you now | Overdue, Blocked, Off track, over capacity, errors, Delete buttons, a plan's flags ("N need a look") | `#d4373d` | `#fdebec` / `#b4232a` | `#e5484d` |
+| Not started | Todo, an Open issue | `#5b6678` | `#edf0f4` / `#475467` | `#8a94a6` |
+| Moving | In progress (tasks and issues) | `#2e62e8` | `#e7eefe` / `#1f4bc4` | `#2e62e8` |
+| Done | Completed, On track, a Resolved issue | `#13854a` | `#e3f5ea` / `#0e6b38` | `#1f9d57` |
+| Needs you now | Overdue, Blocked, a Critical issue until it is resolved or closed, Off track, over capacity, errors, Delete buttons, a plan's flags ("N need a look") | `#d4373d` | `#fdebec` / `#b4232a` | `#e5484d` |
 | Coming up | Due today or within 3 days, At risk | `#f0a20f` (dark text `#3d2a00`) | `#fdf2dc` / `#875400` | `#c98a00` (`--soon-chart`: `#f0a20f` is 1.9:1 on a sunken track) |
 
 Rules:
 - A status colour never appears without its label or icon (colour-blind readers, printouts).
+- A Closed issue has no status colour: `--ink-2` on `--surface` with a `--line-strong` edge. It is put
+  away, which isn't always a success (it may never have been resolved).
 - Chart palettes are checked for colour-blind separation: Done/In progress/Todo and On track/At
   risk/Off track both pass (worst adjacent ΔE 10.1, OKLab×100; target ≥ 8). Amber sits below 3:1 on
   white, so amber marks always carry a visible label.
@@ -125,7 +128,7 @@ Rules:
 - **Content** is left-aligned on a 12-column grid, max width 1280 px. Page title row: title on the
   left, the page's single primary action on the right.
 - **Phones (390 px)** are a supported layout: tables keep their key columns and scroll inside their
-  box; the board becomes one column per status, swiped.
+  box; the board becomes one column per status, swiped. Tabs drop their icons, so a project's four fit.
 
 ## Screens
 
@@ -139,7 +142,47 @@ Rules:
 | Project · Tasks / Board | everyone | overdue first by default | table or board by status, the same filters |
 | People | admin | people over capacity this week | workload bar against capacity, status split, overdue |
 | Notifications | everyone | what they were told, newest first, with unread ones marked | All / Unread (`?unread=true`), 25 to a page, Mark all read |
+| Project · Issues | everyone (every issue of the project) | the newest first, with severity and status | filters for status, severity and assignee; Raise issue |
+| Issue (`/issues/12`) | everyone in the project | its status and the moves this person may make | severity, assignee, linked task and dates; the description; comments beside the activity |
 | Project · Plan with AI | admin | the two ways in, as tabs: From a scope, From a meeting | progress while it runs; then the draft by step, each task with person, reason, due date and flags; Create N tasks |
+
+### Issues (T40)
+
+```
+ Overview  Tasks  Board  Issues                                        [ Raise issue ]
+ [Open|In progress|Resolved|Closed]  [Critical|High|Medium|Low]  [Anyone v]
+ Issue                                     Severity       Assignee         Status
+ Sign-up form loses what was typed         (!) Critical   AR Asha Rao      (In progress)
+ Raised by Ravi Kumar, Dec 30, 2026 at 14:46   About "Build the login API"
+
+ Issues in Website relaunch
+ Sign-up form loses what was typed                                             [ Edit ]
+ Raised by Ravi Kumar on Dec 30, 2026 at 14:46
+ +-----------------------------------------------------------------------------------+
+ | (In progress)   [ Back to open ] [ Resolve ] [ Close issue ]                       |
+ | Severity (!) Critical   Assignee AR Asha Rao   Linked task Build the login API     |
+ | Leave the form open for half an hour, then ...                                     |
+ +-----------------------------------------------------------------------------------+
+ +- Comments ----------------------------------+ +- Activity -------------------------+
+ | the box, then the comments                  | | o Ravi Kumar moved it from ...      |
+ +---------------------------------------------+ +------------------------------------+
+```
+
+- The tab is `?view=issues`, with its filters beside it in the URL (`status` and `severity` repeat;
+  `assignee_id` or `unassigned=true`; `page`). Tasks and issues don't share filters, so going between
+  them starts without any.
+- Buttons say what they do and come from the issue's `next_statuses`: Start work, Resolve, Close
+  issue, Reopen, Back to open. Only its reporter, its assignee and admins get them; others read
+  who can change it. After a move focus goes to the status, since the buttons change with it.
+- Edit is a dialog, so a severity or an assignee is never saved by an arrow key (see StatusPill): the
+  reporter changes the title, description and linked task, admins also the severity and assignee.
+  Only what the person changed is sent, so a colleague's change made meanwhile isn't undone.
+- Raising asks for the severity; only admins see an assignee, chosen from the people with a task in
+  the project. From a task (beside Delete or Flag blocked) the form opens over it with the task
+  linked, and the task then says "Issue raised." with a link.
+- Where the server would refuse, one sentence replaces the controls: archived (everyone), paused or
+  completed (employees). A change that came too late gets a neutral note and the issue as it now
+  stands; an issue that can't be opened says so with a way back. Neither is an error.
 
 ### Plan with AI (built in T18 and T19)
 
@@ -273,18 +316,25 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
   latest ten in a floating panel, with Mark all read and See all notifications; Escape, tabbing out
   or a click elsewhere closes it.
 - **NotificationList** (T34), in the bell and on the Notifications page: a neutral icon by kind, the
-  sentence and when; an unread one is in medium weight with a brand dot, and "Unread" for screen
-  readers. The row is a link that marks itself read and opens the task over its project (`?task=12`,
-  dropped from the URL once open), or the project. With both deleted there is no link, only Mark
-  read. A task that no longer opens gets a neutral note and a way back, not an error.
+  sentence and when (a kind the page doesn't know gets a bell); an unread one is in medium weight with a
+  brand dot, and "Unread" for screen readers. The row is a link that marks itself read and opens the
+  issue, the task over its project (`?task=12`, dropped from the URL once open), or the project. With
+  both deleted there is no link, only Mark read. A task that no longer opens gets a neutral note and a
+  way back, not an error.
 - **Task panel** (T34): a 920 px dialog with the task on the left (the admin's form, or read-only
   details) and its comments on the right; stacked on phones. An employee opening a colleague's task
   sees who has it and "Only Ravi Kumar or an admin can change this task.", with no Flag blocked.
   Opening it never focuses the comment box, and closing it with a comment typed but not added asks first.
-- **Comments** (T34): the box, then comments newest first, ten at a time with Show older comments.
-  Text is shown as written, never as HTML, and mentions aren't highlighted: only the server knows
-  whom a comment told. Delete is on your own (admins: on any) and asks first. Where the server would
-  refuse, a sentence replaces the box and Delete: archived (everyone), paused or completed (employees).
+- **Comments** (T34; on issues too since T40): the box, then comments newest first, ten at a time with
+  Show older comments. Text is shown as written, never as HTML, and mentions aren't highlighted: only
+  the server knows whom a comment told. Delete is on your own (admins: on any) and asks first. Where the
+  server would refuse, a sentence replaces the box and Delete: archived (everyone), paused or completed
+  (employees).
+- **IssueStatusPill** and **SeverityBadge** (T40): the status as a solid pill in the colours above;
+  the severity as bars and a word, like priority. Critical has its own icon, and is red only while
+  the issue is open or in progress.
+- **Activity** (T40): an issue's history, newest first, one sentence a line ("Meera Rao assigned it to
+  Asha Rao") with a neutral icon and the time, twenty at a time with Show older activity.
 - **Mention list** (T34): typing `@`, or Mention, lists the project's other members under the box.
   Focus stays in the box; Up and Down move, Enter or a click writes `@Full Name`, Escape closes only
   the list, and a live region says how many match. People who share a name are one entry, since the

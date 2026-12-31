@@ -60,9 +60,9 @@ JSON shape, and an employee's lists hold only their own tasks and the projects t
   due dates on working days; you review and approve. The model never sees names or emails.
 - **Comments**: a project's members can open its tasks, discuss them and call each other in with
   `@Full Name`, which notifies them in the app. Comments sit beside the task when it's opened.
-- **Issues** (API; the screens follow): members raise problems in a project with a severity and
-  optionally the task they are about, admins assign them, and each goes from open to in progress,
-  resolved and closed, or back, with comments and a full history.
+- **Issues**: members raise problems in a project (its Issues tab, or Raise issue on a task) with a
+  severity and optionally the task they are about, admins assign them, and each goes from open to in
+  progress, resolved and closed, or back, with comments and a full history on its own page.
 - **Follow-up**: in-app notifications (a bell on every screen, with the history on its own page) when you are given a task or its status changes; at 9:00 on
   working days, to the assignee two working days before a task is due and once it is overdue, and to
   the manager when it's late and nobody is moving it; and to the manager when something is blocked.

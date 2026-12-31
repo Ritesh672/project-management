@@ -1,4 +1,4 @@
-import { Columns3, LayoutDashboard, List, Sparkles } from "lucide-react";
+import { CircleDot, Columns3, LayoutDashboard, List, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -12,9 +12,12 @@ import { useUsers } from "../api/users";
 import { EmptyState, ErrorBanner, SkeletonRows } from "../components/Feedback";
 import { daysLeftLabel, formatDate } from "../components/format";
 import { ArchiveDialog, ArchivedBanner, ManagerDialog } from "../components/ProjectArchive";
+import { IssueForm } from "../components/IssueForm";
+import { issuesReadOnly } from "../components/issues";
 import { HoldActions, HoldBanner } from "../components/ProjectHold";
 import { holdLabel, onHold } from "../components/projectState";
 import { ProjectForm } from "../components/ProjectForm";
+import { ProjectIssues } from "../components/ProjectIssues";
 import { ProjectOverview } from "../components/ProjectOverview";
 import { TaskBoard } from "../components/TaskBoard";
 import { TaskDetails } from "../components/TaskDetails";
@@ -113,6 +116,7 @@ export function ProjectPage() {
   }, [notice, projectId]);
   const [editingProject, setEditingProject] = useState(false);
   const [taskForm, setTaskForm] = useState<Task | "new" | null>(null);
+  const [raising, setRaising] = useState(false);
   const linked = useLinkedTask(projectId, setTaskForm);
   const archive = useArchiveProject();
   const [confirmingArchive, setConfirmingArchive] = useState(false);
@@ -299,16 +303,20 @@ export function ProjectPage() {
             value={p.stats.overdue}
             tone={p.stats.overdue ? "attention" : undefined}
             pressed={!!filters.overdue}
-            onClick={() => setFilters({ overdue: filters.overdue ? undefined : true })}
+            onClick={() =>
+              view === "issues" // whose filters aren't the tasks': go to the tasks with only this one
+                ? setFilters({ ...NO_FILTERS, overdue: true }, "table")
+                : setFilters({ overdue: filters.overdue ? undefined : true })
+            }
             title={filters.overdue ? "Show all tasks" : "Show only overdue tasks"}
           />
         </div>
       </div>
 
       <div className="section-head">
-        <h2 className="sr-only">Tasks</h2>
+        <h2 className="sr-only">{view === "issues" ? "Issues" : "Tasks"}</h2>
         <Tabs<ProjectView>
-          label="Task views"
+          label="Project views"
           panelId="task-view"
           value={view}
           onChange={setView}
@@ -316,22 +324,30 @@ export function ProjectPage() {
             { value: "overview", label: "Overview", icon: <LayoutDashboard size={16} aria-hidden="true" /> },
             { value: "table", label: "Tasks", icon: <List size={16} aria-hidden="true" /> },
             { value: "board", label: "Board", icon: <Columns3 size={16} aria-hidden="true" /> },
+            { value: "issues", label: "Issues", icon: <CircleDot size={16} aria-hidden="true" /> },
           ]}
         />
-        {canEdit && (
+        {canEdit && view !== "issues" && (
           <button className="button primary" onClick={() => setTaskForm("new")}>
             Add task
           </button>
         )}
+        {view === "issues" && !issuesReadOnly(isAdmin, archived, p.status) && (
+          <button className="button primary" onClick={() => setRaising(true)}>
+            Raise issue
+          </button>
+        )}
       </div>
-      {view !== "overview" && (
-        // the overview covers the whole project; filters belong to the task views
+      {(view === "table" || view === "board") && (
+        // the overview covers the whole project, and issues bring their own filters
         <TaskFilterBar filters={filters} onChange={setFilters} people={isAdmin ? people : undefined} />
       )}
       <ErrorBanner error={remove.error} />
       <div role="tabpanel" id="task-view" aria-labelledby={`task-view-tab-${view}`}>
         {view === "overview" ? (
           <ProjectOverview project={p} onOpen={(task) => setTaskForm(task)} />
+        ) : view === "issues" ? (
+          <ProjectIssues project={p} />
         ) : view === "board" ? (
           <TaskBoard
             projectId={p.id}
@@ -377,6 +393,13 @@ export function ProjectPage() {
       )}
       {taskForm && taskForm !== "new" && !canEdit && (
         <TaskDetails task={taskForm} archived={archived} onClose={() => setTaskForm(null)} />
+      )}
+      {raising && (
+        <IssueForm
+          projectId={p.id}
+          onClose={() => setRaising(false)}
+          onSaved={(issue) => navigate(`/issues/${issue.id}`)}
+        />
       )}
       {changingManager && archived && <ManagerDialog project={p} onClose={() => setChangingManager(false)} />}
       {confirmingArchive && !archived && (

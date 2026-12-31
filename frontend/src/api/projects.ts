@@ -37,7 +37,8 @@ export function useProjectOverview(id: number, enabled = true) {
   });
 }
 
-/** Who can be mentioned on the project's tasks: its manager and everyone with a task in it. */
+/** Who can be mentioned in the project, and be given its issues (but for the manager, an admin): its
+ *  manager and everyone with a task in it. */
 export function useProjectMembers(id: number, enabled = true) {
   return useQuery({
     enabled,

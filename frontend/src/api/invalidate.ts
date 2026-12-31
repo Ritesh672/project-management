@@ -5,16 +5,17 @@ import { meKey } from "./auth";
 /**
  * One place that knows what a change can affect. Tasks move project counts, My work, the
  * dashboards and workload;
- * people's names appear on tasks and projects; your own record is the header; a deleted task takes
- * the link off its notifications. Refreshing all of them is cheap for a team-sized app and never
- * leaves a stale number on screen. A task's comments aren't here: only their own mutations change them.
+ * people's names appear on tasks, projects and issues; your own record is the header; a deleted task
+ * takes the link off its notifications and issues. Refreshing all of them is cheap for a team-sized
+ * app and never leaves a stale number on screen. Comments aren't here: only their own mutations
+ * change them.
  */
 export function useInvalidateWork() {
   const queryClient = useQueryClient();
   return () =>
     Promise.all(
-      [["tasks"], ["my-work"], ["projects"], ["dashboard"], ["users"], ["notifications"], meKey].map((queryKey) =>
-        queryClient.invalidateQueries({ queryKey }),
+      [["tasks"], ["my-work"], ["projects"], ["dashboard"], ["users"], ["issues"], ["notifications"], meKey].map(
+        (queryKey) => queryClient.invalidateQueries({ queryKey }),
       ),
     );
 }

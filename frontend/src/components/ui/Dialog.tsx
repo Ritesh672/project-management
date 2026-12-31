@@ -45,11 +45,14 @@ export function Dialog({
       className={wide ? "modal modal-wide" : "modal"}
       aria-labelledby={titleId}
       onCancel={(event) => {
+        // React hands on a dialog's events to the one it opened over: each answers only its own
+        if (event.target !== event.currentTarget) return;
         if (!event.cancelable) return; // the browser closes it whatever we say: onClose answers that
         event.preventDefault(); // React state decides when it closes, so it unmounts cleanly
         close.current();
       }}
-      onClose={() => {
+      onClose={(event) => {
+        if (event.target !== event.currentTarget) return;
         // A second Escape with nothing typed in between can't be refused in Chrome, even if the first
         // was answered with "stay": show it again and ask again, so state and screen agree.
         if (!ref.current || ref.current.open) return;
