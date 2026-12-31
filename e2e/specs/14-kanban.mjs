@@ -96,8 +96,19 @@ export default async function (browser, check) {
     await said(admin, 'Moved "Echo" to Review, 1 of 3.');
     check.ok((await saved("review")).join() === "Echo,Delta,Alpha", "a card dragged within its column changes place");
     await card(admin, "Bravo").locator(".card-title").click();
-    check.ok(await admin.locator("dialog[open]").isVisible(), "a click on a card's title still opens the task");
+    const task = admin.locator("dialog[open]");
+    await task.locator(".comments textarea").waitFor();
+    check.ok(await task.isVisible(), "a click on a card's title still opens the task, with its comments");
     await admin.keyboard.press("Escape");
+    await task.waitFor({ state: "detached" });
+    await admin.goto(`${BASE}/projects/${project.id}?view=board&task=${delta.id}`);
+    await task.locator(".comments textarea").waitFor();
+    await admin.keyboard.press("Escape");
+    await task.waitFor({ state: "detached" });
+    check.ok(
+      new URL(admin.url()).search === "?view=board" && (await shows(admin, "todo", ["Bravo", "Charlie"])),
+      "a link to a task opens it over the board, and closing it leaves the board",
+    );
 
     // the keyboard: pick up, carry, drop; focus stays on the card and every step is said
     await handle(admin, "Charlie").focus();
@@ -212,6 +223,23 @@ export default async function (browser, check) {
         (await api.get(`/tasks/${alpha.id}`)).status === "review",
       `a card that became a colleague's meanwhile can't be dragged: refused, with the reason (${notTheirs})`,
     );
+
+    // a card moved to another column rings the manager's bell, and not the mover's
+    await api.post("/notifications/read-all");
+    await apiOf(employee).post("/notifications/read-all");
+    await drag(employee, "Foxtrot", "in_progress");
+    await said(employee, 'Moved "Foxtrot" to In progress');
+    await admin.evaluate(() => window.dispatchEvent(new Event("visibilitychange"))); // as on coming back to the tab
+    await admin.locator(".bell-count:has-text('1')").waitFor();
+    await admin.click(".bell > button");
+    const news = admin.locator(".bell-panel li").first();
+    await news.waitFor();
+    check.ok(
+      (await news.innerText()).includes(`moved "Foxtrot" in Kanban ${s} to In progress`) &&
+        (await apiOf(employee).get("/notifications/unread-count")).unread === 0,
+      "moving a card rings the manager's bell, which says where it went, and not the mover's own",
+    );
+    await admin.keyboard.press("Escape");
 
     // filters narrow all four columns, counts included, and carry over to the table
     await add("India", { status: "in_progress", assignee_id: asha.id, priority: "low" });
