@@ -21,12 +21,14 @@ class TaskTotals:
     tasks: int
     todo: int
     in_progress: int
+    review: int
     completed: int
     overdue: int
     blocked: int
     unassigned_open: int
     unassigned_todo: int
     unassigned_in_progress: int
+    unassigned_review: int
     unassigned_completed: int
 
 
@@ -40,6 +42,7 @@ class PersonRow:
     weekly_capacity_hours: int
     todo: int
     in_progress: int
+    review: int
     completed: int
     overdue: int
     week_hours: float
@@ -57,6 +60,7 @@ def _by_status(today: date) -> tuple:
     return (
         func.count().filter(Task.status == TaskStatus.TODO),
         func.count().filter(Task.status == TaskStatus.IN_PROGRESS),
+        func.count().filter(Task.status == TaskStatus.REVIEW),
         func.count().filter(DONE),
         func.count().filter(OPEN, Project.ongoing, Task.due_date < today),
     )
@@ -81,6 +85,7 @@ class DashboardRepository:
                 func.count().filter(OPEN, Project.ongoing, unassigned),
                 func.count().filter(unassigned, Task.status == TaskStatus.TODO),
                 func.count().filter(unassigned, Task.status == TaskStatus.IN_PROGRESS),
+                func.count().filter(unassigned, Task.status == TaskStatus.REVIEW),
                 func.count().filter(unassigned, DONE),
             )
             .select_from(Task)
@@ -111,12 +116,13 @@ class DashboardRepository:
         admin, keeps their completed work), with tasks by status and this week's open hours.
         Archived projects' tasks aren't counted, as on the task list."""
         week_end = today + timedelta(days=WEEK_DAYS)
-        todo, in_progress, completed, overdue = _by_status(today)
+        todo, in_progress, review, completed, overdue = _by_status(today)
         work = (
             select(
                 Task.assignee_id.label("user_id"),
                 todo.label("todo"),
                 in_progress.label("in_progress"),
+                review.label("review"),
                 completed.label("completed"),
                 overdue.label("overdue"),
                 func.sum(Task.estimate_hours)
@@ -138,6 +144,7 @@ class DashboardRepository:
                 User.weekly_capacity_hours,
                 func.coalesce(work.c.todo, 0),
                 func.coalesce(work.c.in_progress, 0),
+                func.coalesce(work.c.review, 0),
                 func.coalesce(work.c.completed, 0),
                 func.coalesce(work.c.overdue, 0),
                 func.coalesce(work.c.week_hours, 0.0),
@@ -156,7 +163,7 @@ class DashboardRepository:
 
     def people_on_project(
         self, project_id: int, today: date, assignee_id: int | None
-    ) -> tuple[list[tuple[int, str, int, int, int, int]], tuple[int, int, int]]:
+    ) -> tuple[list[tuple[int, str, int, int, int, int, int]], tuple[int, int, int, int]]:
         """Each assignee's tasks by status and overdue, by name; and the unassigned tasks."""
         query = (
             select(Task.assignee_id, User.name, *_by_status(today))
@@ -165,12 +172,12 @@ class DashboardRepository:
         )
         query = self._scoped(query.where(Task.project_id == project_id), assignee_id)
         rows = self.session.execute(query.group_by(Task.assignee_id, User.name).order_by(User.name))
-        people, unassigned = [], (0, 0, 0)
-        for user_id, name, todo, in_progress, completed, overdue in rows:
+        people, unassigned = [], (0, 0, 0, 0)
+        for user_id, name, todo, in_progress, review, completed, overdue in rows:
             if user_id is None:
-                unassigned = (todo, in_progress, completed)
+                unassigned = (todo, in_progress, review, completed)
             else:
-                people.append((user_id, name, todo, in_progress, completed, overdue))
+                people.append((user_id, name, todo, in_progress, review, completed, overdue))
         return people, unassigned
 
     def hours_by_day(

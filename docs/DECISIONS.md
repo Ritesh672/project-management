@@ -15,7 +15,7 @@ and `e2e/specs/` for tests.
 | A project's details and tasks | `pages/ProjectPage.tsx` (Overview, Tasks, Board) | `GET /api/projects/{id}`, `GET /api/projects/{id}/tasks` | `ProjectService.get`; `TaskService.search_project`; `ProjectRepository.counts` | `api/test_projects.py`, `api/test_tasks.py`; `07-board.mjs` |
 | Update or delete a project | `components/ProjectForm.tsx`; Delete on the project page | `PATCH`, `DELETE /api/projects/{id}` | `ProjectService.update`, `.delete` (tasks and plans go by CASCADE) | `api/test_projects.py` |
 | Create a task and assign it | `components/TaskForm.tsx` | `POST /api/projects/{id}/tasks` | `TaskService.create`, `._ensure_assignable` (an active employee) | `api/test_tasks.py` |
-| Update a task; Todo, In Progress, Completed | `components/TaskForm.tsx`; the status menu in `components/ui/StatusPill.tsx` | `PATCH /api/tasks/{id}` | `TaskService.update` (employees: status and the blocked flag of their own tasks) | `api/test_tasks.py`; `02-projects-and-tasks.mjs` |
+| Update a task; Todo, In Progress, Completed (and Review) | `components/TaskForm.tsx`; the status menu in `components/ui/StatusPill.tsx` | `PATCH /api/tasks/{id}` | `TaskService.update` (employees: status and the blocked flag of their own tasks) | `api/test_tasks.py`; `02-projects-and-tasks.mjs` |
 | Filter by status or assignee; search; sort | `TaskFilterBar` in `components/TaskTable.tsx`; `hooks/useTaskFilters.ts` keeps them in the URL | the task list's query parameters | `ProjectTaskQuery` and `TaskQuery` in `schemas/tasks.py`; `TaskRepository.search` | `api/test_tasks.py` (`TestTaskQuery`), `api/test_sorting.py`; `03-paging-and-filters.mjs` |
 | Totals, tasks by status, tasks across employees | `pages/HomePage.tsx` | `GET /api/dashboard` | `DashboardService.home`; `DashboardRepository.task_totals`, `.people` | `api/test_dashboard.py`, `api/test_workload.py`; `09-dashboards.mjs` |
 
@@ -79,6 +79,14 @@ stale. Indexes follow those queries: tasks by project and status, by assignee an
 partial index on open tasks' due dates. *Cost:* a few more milliseconds per page, nothing at a team's
 scale.
 
+**Review is open work.** A task waiting for review isn't done: it can come back. So it isn't counted as
+progress, it can still be late or blocked, and it still fills its assignee's week and gets the
+follow-up emails; only Completed ends all that. A late task left in review reaches the manager after
+two working days like any other, which is the point: someone has to review it. *Cost:* the assignee
+is reminded about a task that may be waiting for somebody else. *Where:* `OPEN` in
+`repositories/tasks.py` (not completed), `StatusCounts` in `schemas/dashboards.py`,
+`backend/tests/api/test_review_status.py`.
+
 **Text enums and integer ids.** Enums stored as text with a CHECK are readable in the database and
 cheap to extend with a migration; ids are integers, validated as 1 to the database's limit at the
 API (`schemas/common.py`, `Id`), so an absurd id is a 422 rather than a database error.
@@ -118,9 +126,36 @@ admins manage projects; a paused project's tasks are frozen) are checked in one 
 be broken by another in between. They are serialised with row locks in a fixed order, so requests
 wait for each other instead of interleaving or deadlocking: `TaskService._ensure_assignable` and
 `ProjectService._ensure_manager` share-lock the person; pause and resume lock the project
-(`ProjectRepository.get_for_update`). Two-session tests prove each pair waits:
-`backend/tests/services/test_locking.py`. *Cost:* a little waiting under contention, which a team
+(`ProjectRepository.get_for_update`), and so does any change that places a card on the board.
+Two-session tests prove each pair waits: `backend/tests/services/test_locking.py` and
+`backend/tests/services/test_board_locking.py`. *Cost:* a little waiting under contention, which a team
 never notices.
+
+## Card order on the board
+
+Each task has an integer `position` in its column (`models/task.py`), and a move renumbers the
+target column (`TaskRepository.renumber`). Columns hold tens of cards, so rewriting one is a single
+statement, the result is always 1, 2, 3, and anyone can read it in the database. Fractional
+ranks would write one row per move, but run out of room between neighbours and need a clean-up job.
+The browser sends the card above, not a number: numbers go stale when someone else moves a card,
+while "after this one" still means what the person saw, and is a 409 when that card has left.
+
+A move locks the whole project, not just the column. *Cost:* two people moving cards on one board
+take turns: a move took about 30 ms in a column of 100 cards and about 100 ms in one of 500, measured
+on a development laptop. In exchange there is one lock to reason about, an empty column is safe, and
+moves in opposite directions can't deadlock. An edit takes the same lock whenever it sends a status,
+even the one the task already has: whether it changes is only certain once the lock is held. That is
+the status menu and the Move button; the task form sends no status, so its edits run side by side.
+Cards nobody placed go to the end of their column (`TaskService._set_status`).
+
+**Two migrations for one milestone.** The plan was one each, but Review and card order are separate
+commits, each complete with its own schema, and a committed migration is never edited: so
+`b61f0c7a2e94` adds the status and `e4a8d25c9b13` the position. Notifications (M11) started from the
+same parent, so when the two met Alembic had two heads and `upgrade head` was ambiguous: the merge
+revision `c5d92e7a1f46` joins them. It changes nothing itself, and a database that had either branch
+first gets the other one's migrations. *Cost:* more files to read. *One exception to the rule:*
+`b61f0c7a2e94` was edited after its commit, because it made `alembic heads`, `history` and `merge`
+crash. It had never been pushed, had only run on throwaway test databases, and its SQL didn't change.
 
 ## Slow work: the worker and the queue
 
@@ -221,8 +256,8 @@ Each recipe starts with the failing test.
 6. App: the type in `frontend/src/api/types.ts`, the input in `frontend/src/components/TaskForm.tsx`.
 7. `python -m app.cli export-api`, then `python scripts/verify.py`.
 
-**A new task filter** (say, by priority):
-1. Test: in `TestTaskQuery` in `backend/tests/api/test_tasks.py`, `?priority=high` returns only those.
+**A new task filter** (say, by who created it, AI or a person):
+1. Test: in `TestTaskQuery` in `backend/tests/api/test_tasks.py`, `?source=ai` returns only those.
 2. Query: the field in `ProjectTaskQuery` (`backend/app/schemas/tasks.py`) and the route's
    parameter in `backend/app/api/routes/tasks.py`.
 3. Repository: the `where` in `TaskRepository.search` (`backend/app/repositories/tasks.py`).

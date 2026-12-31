@@ -7,6 +7,7 @@ Both refuse to run when ENVIRONMENT=production, unless given --allow-production 
 TASKFLOW_DEMO_PASSWORD of the operator's own (app/cli.py). Running either twice changes nothing.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -94,7 +95,8 @@ class SampleTask:
 
 ASHA, RAVI = "asha@example.com", "ravi@example.com"
 H, M, L = TaskPriority.HIGH, TaskPriority.MEDIUM, TaskPriority.LOW
-TODO, DOING, DONE = TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.COMPLETED
+TODO, DOING = TaskStatus.TODO, TaskStatus.IN_PROGRESS
+REVIEW, DONE = TaskStatus.REVIEW, TaskStatus.COMPLETED
 
 
 def people_on_the_published_password(session: Session) -> list[str]:
@@ -129,7 +131,7 @@ SAMPLE_TASKS = (
         -30,
         blocked="Waiting for the email provider's API keys",
     ),
-    SampleTask("Website relaunch", "Design the landing page", RAVI, H, DOING, 3, 12, -38),
+    SampleTask("Website relaunch", "Design the landing page", RAVI, H, REVIEW, 3, 12, -38),
     SampleTask("Website relaunch", "Write sign-up copy", RAVI, L, DONE, -10, 4, -38, completed=-12),
     SampleTask("Website relaunch", "Set up analytics events", None, M, TODO, 9, 5, -20),
     SampleTask(
@@ -188,7 +190,9 @@ def seed_projects(session: Session, today: date, timezone: ZoneInfo) -> list[str
         )
         session.add(project)
         session.flush()
+        placed: Counter[TaskStatus] = Counter()  # cards so far in each column of the board
         for t in (t for t in SAMPLE_TASKS if t.project == name):
+            placed[t.status] += 1
             person = users.get_by_email(t.person) if t.person else None
             session.add(
                 Task(
@@ -197,6 +201,7 @@ def seed_projects(session: Session, today: date, timezone: ZoneInfo) -> list[str
                     title=t.title,
                     priority=t.priority,
                     status=t.status,
+                    position=placed[t.status],
                     estimate_hours=t.hours,
                     due_date=today + timedelta(days=t.due),
                     created_at=moment(t.created),

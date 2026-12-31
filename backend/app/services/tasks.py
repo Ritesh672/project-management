@@ -1,6 +1,7 @@
 """Tasks: finding them, creating them, and the rules for changing them."""
 
 from datetime import date
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,7 @@ from app.schemas.tasks import (
     ProjectRef,
     ProjectTaskQuery,
     TaskCreate,
+    TaskMove,
     TaskQuery,
     TaskRead,
     TaskUpdate,
@@ -101,7 +103,7 @@ class TaskService:
 
     def create(self, actor: User, project_id: int, data: TaskCreate) -> TaskRead:
         """Add a task to a project (admins only, enforced by the route); not to an archived one."""
-        project = self.project_for_change(project_id)
+        project = self.project_for_change(project_id, places=True)
         self._ensure_assignable(data.assignee_id)
         task = Task(**data.model_dump(exclude={"status"}), project_id=project_id)
         self._set_status(task, data.status)
@@ -112,17 +114,46 @@ class TaskService:
 
     def update(self, actor: User, task_id: int, data: TaskUpdate) -> TaskRead:
         """Apply changes. Employees may move their own tasks and flag them as blocked."""
-        task = self.get_visible(actor, task_id)
-        if not actor.is_admin and task.assignee_id != actor.id:
-            raise PermissionDeniedError("Only this task's assignee or an admin can change it.")
+        task = self._get_changeable(actor, task_id)
         changes = data.model_dump(exclude_unset=True)
         if not actor.is_admin and changes.keys() - EMPLOYEE_EDITABLE:
             raise PermissionDeniedError(
                 "Employees can only change a task's status or its blocked flag."
             )
-        project = self.project_for_change(task.project_id)
-        if not actor.is_admin and changes and not project.ongoing:
-            raise ConflictError(FROZEN[project.status])
+        project = self.project_for_change(task.project_id, places="status" in changes)
+        if changes:
+            self._ensure_not_frozen(actor, project)
+        task = self._get_changeable(actor, task_id)  # as it is now that its project is locked
+        self._apply(actor, task, changes)
+        self.session.commit()
+        return self._read(self._reload(task.id))
+
+    def move(self, actor: User, task_id: int, data: TaskMove) -> TaskRead:
+        """Put a card in a column of its project's board, right after `after_id` or at the top.
+
+        A change of column is a change of status, with everything that `update` does for one.
+        Whether the actor may move it, then the place, are checked before anything is written.
+        """
+        task = self._get_changeable(actor, task_id)
+        project = self.project_for_change(task.project_id, places=True)
+        self._ensure_not_frozen(actor, project)
+        task = self._get_changeable(actor, task_id)  # as it is now that its project is locked
+        column = self.tasks.column(project.id, data.status)
+        placed = _placed(column, task.id, data.after_id)
+        if placed == column:
+            return self._read(task)  # it is already there
+        self._apply(actor, task, {"status": data.status})  # locks people, so before the cards
+        self.tasks.lock(placed)  # every card this writes, the moved one too, before the first write
+        self.session.flush()  # in its new column before the column is renumbered
+        self.tasks.renumber(placed)
+        self.session.commit()
+        return self._read(self._reload(task.id))
+
+    def _apply(self, actor: User, task: Task, changes: dict[str, Any]) -> None:
+        """Change a task the actor may change, with everything that follows from it, telling whoever
+        should hear of it included. The one path for edits and moves; the caller holds the project
+        and commits. It may insert notification rows, but doesn't update the task: that waits for
+        the caller to flush or commit, so a move can lock its cards first."""
         # Only a new assignee is checked: a finished task keeps the person who did it, even
         # after they leave, so re-saving it unchanged must still work.
         reassigned = "assignee_id" in changes and changes["assignee_id"] != task.assignee_id
@@ -154,17 +185,16 @@ class TaskService:
             # Reopened work of someone who has since left or become an admin goes back to the
             # pool, as their open tasks did when that happened.
             task.assignee_id = None
-        # Who hears of it, in this same transaction and once the assignee is settled.
+        # Who hears of it, once the assignee is settled. These rows refer to people and to this
+        # task, so they too come before a move locks its cards.
         if reassigned:
-            self.inbox.tasks_assigned(actor, project, [task])
+            self.inbox.tasks_assigned(actor, task.project, [task])
         if moved:
             self.inbox.status_changed(actor, task, newly_assigned=reassigned)
         if newly_blocked and task.status != TaskStatus.COMPLETED:
             self.notifications.alert_blocked(task, actor)
         elif task.blocked_reason and not was_crucial and is_crucial(task):
             self.notifications.blocked_task_raised(task, actor)
-        self.session.commit()
-        return self._read(self._reload(task.id))
 
     def delete(self, task_id: int) -> None:
         """Delete a task (admins only, enforced by the route); not in an archived project."""
@@ -178,10 +208,12 @@ class TaskService:
     # rules and helpers
 
     def _set_status(self, task: Task, status: TaskStatus) -> None:
-        """Completing records when and clears the blocked flag; reopening clears the time.
+        """Completing records when and clears the blocked flag; reopening clears the time. The card
+        goes to the end of its new column (a move then places it).
 
         The database CHECK enforces that `completed_at` is set exactly when completed.
         """
+        task.position = self.tasks.last_position(task.project_id, status) + 1
         task.status = status
         task.completed_at = self.clock.now() if status == TaskStatus.COMPLETED else None
         if status == TaskStatus.COMPLETED:
@@ -201,14 +233,31 @@ class TaskService:
                 field="assignee_id",
             )
 
-    def project_for_change(self, project_id: int) -> Project:
-        """The project, share-locked so an archive or pause can't land between this
-        check and the change; 409 if it is archived."""
-        project = self.projects.get_for_share(project_id)
+    def project_for_change(self, project_id: int, *, places: bool = False) -> Project:
+        """The project, locked so an archive or pause can't land between this check and the
+        change; 409 if it is archived. Share-locked, so edits run side by side, unless the change
+        `places` a card on the board: then exclusively, so columns are ordered one change at a
+        time (an empty column has no row of its own to lock)."""
+        lock = self.projects.get_for_update if places else self.projects.get_for_share
+        project = lock(project_id)
         if project is None:
             raise NotFoundError(f"Project {project_id} not found.")
         ensure_not_archived(project)
         return project
+
+    @staticmethod
+    def _ensure_not_frozen(actor: User, project: Project) -> None:
+        """Employees can't change the tasks of a paused or completed project (409)."""
+        if not actor.is_admin and not project.ongoing:
+            raise ConflictError(FROZEN[project.status])
+
+    def _get_changeable(self, actor: User, task_id: int) -> Task:
+        """The task, if the actor may change or move it: admins any, employees their own. One they
+        may only open is 403, one they can't is 404."""
+        task = self.get_visible(actor, task_id)
+        if not actor.is_admin and task.assignee_id != actor.id:
+            raise PermissionDeniedError("Only this task's assignee or an admin can change it.")
+        return task
 
     def _reload(self, task_id: int) -> Task:
         self.session.expire_all()
@@ -218,6 +267,20 @@ class TaskService:
 
     def _read(self, task: Task) -> TaskRead:
         return to_task_read(task, self.clock.today())
+
+
+def _placed(column: list[int], task_id: int, after_id: int | None) -> list[int]:
+    """The column with the card right after `after_id`, or on top."""
+    if after_id == task_id:
+        raise BusinessRuleError("A card can't follow itself.", field="after_id")
+    others = [card for card in column if card != task_id]
+    if after_id is not None and after_id not in others:
+        raise ConflictError(
+            "The card to follow is no longer in that column. Reload the board and try again.",
+            field="after_id",
+        )
+    place = others.index(after_id) + 1 if after_id is not None else 0
+    return [*others[:place], task_id, *others[place:]]
 
 
 def to_task_read(task: Task, today: date) -> TaskRead:
@@ -230,6 +293,7 @@ def to_task_read(task: Task, today: date) -> TaskRead:
         description=task.description,
         job_role=task.job_role,
         status=task.status,
+        position=task.position,
         priority=task.priority,
         estimate_hours=task.estimate_hours,
         due_date=task.due_date,

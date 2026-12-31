@@ -232,7 +232,9 @@ def test_copying_a_link_waits_for_an_invite_being_sent(
 def held_task(engine: Engine, people: dict[str, int]) -> Iterator[int]:
     """A committed task of the employee's in the shared project; removed with the project."""
     with Session(engine) as session:
-        task = Task(project_id=people["project"], assignee_id=people["employee"], title="Held")
+        task = Task(
+            project_id=people["project"], assignee_id=people["employee"], title="Held", position=1
+        )
         session.add(task)
         session.commit()
         yield task.id
@@ -383,12 +385,12 @@ def test_a_task_change_never_waits_for_an_access_change_that_waits_for_it(
         assert list(check.scalars(told)) == [people["admin"]]
 
 
-def test_the_daily_job_waiting_for_a_resume_holds_none_of_its_tasks(
+def test_the_daily_job_waiting_for_a_project_delete_holds_none_of_its_tasks(
     engine: Engine, people: dict[str, int], held_task: int, clock: FrozenClock
 ) -> None:
-    """Resume locks the project, then its dated tasks. The job's bells take each task's project
-    before the task, so while it waits for the project it holds no task. An email row references
-    only the task: queued first, it would hold what the resume locks next, a deadlock."""
+    """A delete locks the project, then its tasks, against even a row that only refers to one. The
+    job takes the projects before it writes about any task: had it written first, it would hold
+    what the delete locks next, a deadlock."""
     with Session(engine) as session:
         task = session.get_one(Task, held_task)
         task.due_date, task.priority = clock.today(), TaskPriority.HIGH  # rings and emails
@@ -402,19 +404,17 @@ def test_the_daily_job_waiting_for_a_resume_holds_none_of_its_tasks(
             except OperationalError as exc:  # DeadlockDetected arrives as OperationalError
                 outcome.append(f"error: {type(exc.orig).__name__}")
 
-    with production_session(engine) as resuming:
-        ProjectRepository(resuming).get_for_update(people["project"])  # a resume under way
+    with production_session(engine) as deleting:
+        ProjectRepository(deleting).get_for_update(people["project"])  # a delete under way
         worker = threading.Thread(target=job)
         worker.start()
         wait_until_a_session_waits_for_a_lock(engine)
-        impatient(resuming)
+        impatient(deleting)
         try:
-            tasks = TaskRepository(resuming).open_dated_for_update(people["project"])
-            locked = [task.id for task in tasks]
+            TaskRepository(deleting).lock_for_delete(people["project"])  # fails if it must wait
         finally:
-            resuming.rollback()
+            deleting.rollback()
             worker.join(timeout=10)
 
-    assert locked == [held_task]
     [run] = outcome
     assert (run.bells, run.reminders) == (1, 1)  # type: ignore[attr-defined]

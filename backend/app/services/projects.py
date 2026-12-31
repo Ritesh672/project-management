@@ -33,7 +33,7 @@ ON_HOLD_BEFORE = {  # what each state says to an action that it doesn't allow
     ProjectStatus.COMPLETED: "This project is completed. Reopen it first.",
 }
 ARCHIVED = "This project is archived. Restore it first."
-_NO_TASKS = ProjectCounts(0, 0, 0, 0, 0, 0, 0.0, 0.0)
+_NO_TASKS = ProjectCounts(0, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
 
 
 def ensure_not_archived(project: Project) -> None:
@@ -51,6 +51,7 @@ def _stats(counts: ProjectCounts) -> ProjectStats:
         total_tasks=counts.total,
         todo=counts.todo,
         in_progress=counts.in_progress,
+        review=counts.review,
         completed=counts.completed,
         overdue=counts.overdue,
         progress_percent=int(percent),
@@ -245,20 +246,17 @@ class ProjectService:
         return project.paused_at.astimezone(self.clock.timezone).date()
 
     def delete(self, project_id: int) -> None:
-        """Delete the project; the database removes its tasks and plans (CASCADE)."""
-        self.projects.delete(self._get_or_404(project_id))
+        """Delete the project; the database removes its tasks and plans (CASCADE), in no
+        particular order, so the tasks are locked in id order first."""
+        project = self._locked(project_id)
+        TaskRepository(self.session).lock_for_delete(project.id)
+        self.projects.delete(project)
         self.session.commit()
 
     # helpers
 
     def _locked(self, project_id: int) -> Project:
         project = self.projects.get_for_update(project_id)
-        if project is None:
-            raise NotFoundError(f"Project {project_id} not found.")
-        return project
-
-    def _get_or_404(self, project_id: int) -> Project:
-        project = self.projects.get(project_id)
         if project is None:
             raise NotFoundError(f"Project {project_id} not found.")
         return project

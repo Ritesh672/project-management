@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime
 from itertools import count
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import AIPlan, Project, Task, User
@@ -96,7 +97,11 @@ def make_task(
     due_date: date | None = None,
     created_at: datetime | None = None,
 ) -> Task:
-    """A task in `project`; completed tasks get a completion time so the CHECK holds."""
+    """A task in `project`, at the end of its board column; completed tasks get a completion time
+    so the CHECK holds."""
+    column = select(func.max(Task.position)).where(
+        Task.project_id == project.id, Task.status == status
+    )
     task = Task(
         project_id=project.id,
         assignee_id=assignee.id if assignee else None,
@@ -107,6 +112,7 @@ def make_task(
         estimate_hours=estimate_hours,
         due_date=due_date,
         completed_at=datetime(2027, 1, 10, tzinfo=UTC) if status == TaskStatus.COMPLETED else None,
+        position=(session.scalar(column) or 0) + 1,
     )
     if created_at is not None:
         task.created_at = created_at

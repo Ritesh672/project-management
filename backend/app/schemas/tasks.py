@@ -56,6 +56,9 @@ class TaskRead(BaseModel):
     description: str | None
     job_role: str | None
     status: TaskStatus
+    position: int = Field(
+        description="Place in its board column from the top; only the order counts, gaps are normal"
+    )
     priority: TaskPriority
     estimate_hours: float
     due_date: date | None
@@ -108,6 +111,15 @@ class TaskUpdate(BaseModel):
     _blank_description = field_validator("description")(_blank_to_none)
 
 
+class TaskMove(BaseModel):
+    """Where a card goes on its project's board: a column, and the card right above it there."""
+
+    status: TaskStatus
+    after_id: Id | None = Field(
+        description="The task it follows in that column; null for the top of the column"
+    )
+
+
 class TaskSort(StrEnum):
     """What a task list can be sorted by."""
 
@@ -115,6 +127,10 @@ class TaskSort(StrEnum):
     PRIORITY = "priority"
     DUE_DATE = "due_date"
     ATTENTION = "attention"  # open work first, soonest due first: what needs doing next
+    POSITION = "position"  # the board: column by column, each from top to bottom
+
+
+FIXED_ORDER = {TaskSort.ATTENTION, TaskSort.POSITION}  # sorts with no direction to choose
 
 
 class SortOrder(StrEnum):
@@ -131,10 +147,12 @@ class ProjectTaskQuery(BaseModel):
     description. Without `order`, each sort uses its natural direction: newest first, highest
     priority first, soonest due date first. `attention` has one fixed order: open tasks of ongoing
     projects, then open tasks of paused or completed ones, then completed tasks; within each,
-    soonest due (overdue first, no date last), then highest priority.
+    soonest due (overdue first, no date last), then highest priority. So does `position`, the board:
+    Todo, In progress, Review, Completed, each from top to bottom.
     """
 
     status: list[TaskStatus] = Field(default_factory=list, description="Repeat for several")
+    priority: list[TaskPriority] = Field(default_factory=list, description="Repeat for several")
     assignee_id: Id | None = None
     unassigned: bool = False
     q: Annotated[
@@ -159,11 +177,12 @@ class ProjectTaskQuery(BaseModel):
 
     @field_validator("order")
     @classmethod
-    def _attention_has_no_direction(
+    def _fixed_orders_have_no_direction(
         cls, order: SortOrder | None, info: ValidationInfo
     ) -> SortOrder | None:
-        if order is not None and info.data.get("sort") == TaskSort.ATTENTION:
-            raise ValueError("sort=attention has a fixed order; leave out order.")
+        sort = info.data.get("sort")
+        if order is not None and sort in FIXED_ORDER:
+            raise ValueError(f"sort={sort} has a fixed order; leave out order.")
         return order
 
     @model_validator(mode="after")

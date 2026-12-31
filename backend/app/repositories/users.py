@@ -107,13 +107,17 @@ class UserRepository(Repository[User]):
         return list(self.session.scalars(query))
 
     def unassign_open_tasks(self, user_id: int) -> int:
-        """Leave the person's unfinished tasks unassigned; finished ones keep their history."""
-        result = self.session.execute(
-            update(Task)
+        """Leave the person's unfinished tasks unassigned; finished ones keep their history.
+        Locked in id order, as a board column being renumbered is, so the two can't deadlock."""
+        open_tasks = (
+            select(Task.id)
             .where(Task.assignee_id == user_id, Task.status != TaskStatus.COMPLETED)
-            .values(assignee_id=None)
+            .order_by(Task.id)
+            .with_for_update(key_share=True)  # FOR NO KEY UPDATE, what the UPDATE itself takes
         )
-        return result.rowcount
+        task_ids = list(self.session.scalars(open_tasks))
+        self.session.execute(update(Task).where(Task.id.in_(task_ids)).values(assignee_id=None))
+        return len(task_ids)
 
     def _locked(self, user_id: int, *, read: bool) -> User | None:
         query = (

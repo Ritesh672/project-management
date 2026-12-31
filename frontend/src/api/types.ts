@@ -58,6 +58,7 @@ export type ProjectStats = {
   total_tasks: number;
   todo: number;
   in_progress: number;
+  review: number;
   completed: number;
   overdue: number;
   progress_percent: number;
@@ -96,7 +97,8 @@ export type ProjectInput = {
   manager_id?: number | null;
 };
 
-export type TaskStatus = "todo" | "in_progress" | "completed";
+/** Every status but `completed` is open work. */
+export type TaskStatus = "todo" | "in_progress" | "review" | "completed";
 export type TaskPriority = "low" | "medium" | "high";
 
 export type Task = {
@@ -136,6 +138,7 @@ export type TaskSort = "attention" | "created_at" | "priority" | "due_date";
 
 export type TaskFilters = {
   status: TaskStatus[];
+  priority: TaskPriority[];
   assignee_id?: number;
   unassigned?: boolean;
   q?: string;
@@ -150,6 +153,9 @@ export type TaskFilters = {
   /** 1-based page in the UI; turned into offset/limit for the API. */
   page?: number;
 };
+
+/** A card goes to a column: right after another card, on top (null), or to the end of the whole column. */
+export type CardMove = { task: Task; status: TaskStatus; afterId: number | null | "end" };
 
 export type TaskGroup = { items: Task[]; total: number };
 
@@ -168,7 +174,7 @@ export type MyWork = {
   };
 };
 
-export type StatusCounts = { todo: number; in_progress: number; completed: number };
+export type StatusCounts = Record<TaskStatus, number>;
 
 /** GET /api/dashboard (admins): the admin's Home. */
 export type Dashboard = {

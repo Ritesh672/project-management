@@ -9,6 +9,7 @@ def counts(done_hours: float, total_hours: float, open_tasks: int) -> ProjectCou
         total=open_tasks + 1,
         todo=open_tasks,
         in_progress=0,
+        review=0,
         completed=1,
         overdue=0,
         after_deadline=0,
@@ -31,5 +32,5 @@ def test_everything_done_is_100() -> None:
 
 
 def test_a_project_without_tasks_is_0() -> None:
-    empty = ProjectCounts(0, 0, 0, 0, 0, 0, 0.0, 0.0)
+    empty = ProjectCounts(0, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
     assert _stats(empty).progress_percent == 0

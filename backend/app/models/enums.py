@@ -36,10 +36,12 @@ class Health(StrEnum):
 
 
 class TaskStatus(StrEnum):
-    """The three statuses from the brief."""
+    """The brief's three statuses, and Review before Completed. Only Completed is finished work:
+    everything else is open."""
 
     TODO = "todo"
     IN_PROGRESS = "in_progress"
+    REVIEW = "review"
     COMPLETED = "completed"
 
 

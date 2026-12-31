@@ -5,10 +5,11 @@ import { Link } from "react-router-dom";
 import { useMe } from "../api/auth";
 import { useChangeStatus } from "../api/tasks";
 import { useUser } from "../api/users";
-import type { Task, TaskFilters, TaskStatus, UserWithWorkload } from "../api/types";
+import type { Task, TaskFilters, TaskPriority, TaskStatus, UserWithWorkload } from "../api/types";
 import { useDebounced } from "../hooks/useDebounced";
+import type { TaskFilterChange } from "../hooks/useTaskFilters";
 import { ErrorBanner } from "./Feedback";
-import { formatDate, STATUS_LABEL } from "./format";
+import { formatDate, PRIORITIES, STATUS_LABEL, STATUSES } from "./format";
 import { frozenLabel, onHold } from "./projectState";
 import { Avatar } from "./ui/Avatar";
 import { BlockedPill } from "./ui/BlockedPill";
@@ -16,17 +17,18 @@ import { DueDate } from "./ui/DueDate";
 import { PriorityIcon } from "./ui/PriorityIcon";
 import { StatusMenu, StatusPill } from "./ui/StatusPill";
 
-const STATUSES: TaskStatus[] = ["todo", "in_progress", "completed"];
-
-/** The brief's filters, search and sort. Values come from and go to the URL. */
+/** The brief's filters, search and sort, and priority. Values come from and go to the URL. */
 export function TaskFilterBar({
   filters,
   onChange,
   people,
+  sortable = true,
 }: {
   filters: TaskFilters;
-  onChange: (next: Partial<TaskFilters>) => void;
+  onChange: (change: TaskFilterChange) => void;
   people?: UserWithWorkload[];
+  /** The board has an order of its own, so it has no Sort. */
+  sortable?: boolean;
 }) {
   const [search, setSearch] = useState(filters.q ?? "");
   const q = useDebounced(search, 300);
@@ -41,11 +43,16 @@ export function TaskFilterBar({
   }, [q]); // filters and onChange are new on every render; only the text should trigger this
 
   const toggleStatus = (status: TaskStatus) =>
-    onChange({
-      status: filters.status.includes(status)
-        ? filters.status.filter((s) => s !== status)
-        : [...filters.status, status],
-    });
+    onChange((now) => ({
+      status: now.status.includes(status) ? now.status.filter((s) => s !== status) : [...now.status, status],
+    }));
+
+  const togglePriority = (priority: TaskPriority) =>
+    onChange((now) => ({
+      priority: now.priority.includes(priority)
+        ? now.priority.filter((p) => p !== priority)
+        : [...now.priority, priority],
+    }));
 
   const assigneeValue = filters.unassigned ? "none" : filters.assignee_id ? String(filters.assignee_id) : "";
   // A link can filter by someone the picker doesn't list (deactivated, or now an admin): fetch
@@ -73,6 +80,18 @@ export function TaskFilterBar({
             onClick={() => toggleStatus(status)}
           >
             {STATUS_LABEL[status]}
+          </button>
+        ))}
+      </div>
+      <div className="segmented" role="group" aria-label="Priority">
+        {PRIORITIES.map((priority) => (
+          <button
+            key={priority}
+            className={filters.priority.includes(priority) ? "on" : ""}
+            aria-pressed={filters.priority.includes(priority)}
+            onClick={() => togglePriority(priority)}
+          >
+            <PriorityIcon priority={priority} showLabel />
           </button>
         ))}
       </div>
@@ -147,16 +166,18 @@ export function TaskFilterBar({
           </button>
         </span>
       )}
-      <select
-        aria-label="Sort"
-        value={filters.sort}
-        onChange={(e) => onChange({ sort: e.target.value as TaskFilters["sort"] })}
-      >
-        <option value="attention">Needs attention first</option>
-        <option value="created_at">Newest first</option>
-        <option value="priority">Priority</option>
-        <option value="due_date">Due date</option>
-      </select>
+      {sortable && (
+        <select
+          aria-label="Sort"
+          value={filters.sort}
+          onChange={(e) => onChange({ sort: e.target.value as TaskFilters["sort"] })}
+        >
+          <option value="attention">Needs attention first</option>
+          <option value="created_at">Newest first</option>
+          <option value="priority">Priority</option>
+          <option value="due_date">Due date</option>
+        </select>
+      )}
     </div>
   );
 }

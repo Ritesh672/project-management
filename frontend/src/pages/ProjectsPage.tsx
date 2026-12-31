@@ -23,6 +23,7 @@ function TaskCounts({ project }: { project: Project }) {
     <div className="counts">
       <span className="num">{s.todo} todo</span>
       <span className="num">{s.in_progress} in progress</span>
+      <span className="num">{s.review} in review</span>
       <span className="num">{s.completed} done</span>
       {s.overdue > 0 && <span className="badge badge-attention num">{s.overdue} overdue</span>}
     </div>
