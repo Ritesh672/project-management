@@ -9,7 +9,7 @@ screenshot script and moved the existing screens onto them; T10 added Tabs and t
 AttentionStrip, DueDate and the Blocked pill with My work. M4 added HealthBadge, StatusBar, the
 burnup chart, ChartPanel ("Show as table"), the admin's Home and a project's Overview tab. M11 (T34)
 added the bell, the Notifications page and comments on the task panel. M13 (T40) added the Issues tab
-and the issue page.
+and the issue page. M14 (T42) added attachments to the task panel and to a project's Overview.
 
 ## Direction: quiet canvas, loud status
 
@@ -141,7 +141,7 @@ Rules:
 | Home | admin | attention strip across all projects | the brief's totals; projects with health; workload and distribution across people |
 | My work | employee | their overdue, blocked, due today, next 7 days | groups: Overdue, Today, Next 7 days, Later (folded when there's something sooner), Recently done (folded); one-click status; flag blocked with a reason |
 | Projects | everyone | projects at risk first | name, pace bar, health, overdue count, deadline, manager |
-| Project · Overview | everyone (own tasks for employees) | health and pace (the summary above every tab) | completed over time (burnup), people on the project by status, due in the next 7 days |
+| Project · Overview | everyone (own tasks for employees) | health and pace (the summary above every tab) | completed over time (burnup), people on the project by status, due in the next 7 days, the project's own attachments |
 | Tasks | admin | whatever the link asked for | every task across projects, the same filters as a project plus Blocked only; where the dashboard's numbers lead |
 | Project · Tasks / Board | everyone | the table: overdue first by default; the board: the order people gave the cards | table or board by status, the same filters |
 | People | admin | people over capacity this week | workload bar against capacity, status split, overdue |
@@ -334,6 +334,20 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
   the server knows whom a comment told. Delete is on your own (admins: on any) and asks first. Where the
   server would refuse, a sentence replaces the box and Delete: archived (everyone), paused or completed
   (employees).
+- **Attachments** (T42), under a task in its panel and last on a project's Overview: Choose file, what
+  it takes, then the files newest first, each with a neutral icon, name, type, size, who added it and
+  when. An image's name opens a preview (a Dialog; the image comes straight from the server, never
+  larger than it is), a PDF's downloads it.
+  - *Who.* Choose file is for a task's assignee and admins, and for every member on the project;
+    Delete for who added the file and admins, and it asks first. Otherwise a sentence says why there
+    is no button (not theirs, paused, completed, archived, or 20 files already) and the list stays.
+  - *Uploading.* The button and a line say so, and it takes no second file meanwhile. Focus stays on
+    it, or goes to the heading once the 20th file takes it away. Too large and empty are refused in
+    the browser; every other refusal is the server's own sentence, in a red banner above the list.
+    Closing the task meanwhile asks first; the upload carries on, and opening the task again within
+    five minutes shows a refusal.
+  - Choose file is a real file input inside a label that looks like a button, so the keyboard and
+    screen readers get the browser's own control.
 - **IssueStatusPill** and **SeverityBadge** (T40): the status as a solid pill in the colours above;
   the severity as bars and a word, like priority. Critical has its own icon, and is red only while
   the issue is open or in progress.

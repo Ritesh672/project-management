@@ -292,6 +292,26 @@ a.row-title:hover, .link-button.row-title:hover { color: var(--brand); }
 .comment-body { margin-top: var(--space-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 .comment-skeleton { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
 
+/* ---------- attachments: a task's under it, a project's on its Overview (T42) ---------- */
+.attachments { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.task-panel .attachments { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.attachments-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.attachments h3 { margin: 0; font-size: var(--text-md); line-height: var(--lh-md); font-weight: var(--weight-strong); }
+.attachments .banner { margin: 0; overflow-wrap: anywhere; }
+.file-button { position: relative; } /* holds the hidden input in place, so focusing it never scrolls the page */
+.file-button:has(:focus-visible) { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--focus-ring); }
+.file-status, .modal-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.file-list { margin: 0; padding: 0; list-style: none; }
+.file-list li { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.file-list svg { flex: none; margin-top: 2px; color: var(--ink-3); }
+.file-main { flex: 1; min-width: 0; }
+.file-name { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.file-delete { flex: none; font-size: var(--text-sm); line-height: var(--lh-md); }
+.preview { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 120px; padding: var(--space-3); background: var(--sunken); border-radius: var(--radius-control); }
+.preview img { display: block; max-width: 100%; max-height: calc(100dvh - 240px); }
+.preview .banner { margin: 0; }
+.preview + .form-actions { margin-top: var(--space-4); }
+
 /* ---------- notifications: the bell, its panel and the page (T34) ---------- */
 .bell { margin-left: auto; }
 .bell .icon-button { position: relative; }
@@ -693,6 +713,10 @@ input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand); }
   .issue-facts a { display: inline-flex; align-items: center; min-height: var(--touch-target); }
   .form-actions { flex-wrap: wrap; }
   .actions-start:not(:empty) { flex-basis: 100%; } /* a row of their own, above Cancel and Save */
+  .file-list li { padding: var(--space-1) 0 var(--space-3); }
+  .file-name { display: inline-block; padding: calc((var(--touch-target) - var(--lh-md)) / 2) 0; } /* 40 px, and its first line stays level with Delete */
+  .file-delete { min-width: var(--touch-target); min-height: var(--touch-target); }
+  .file-list svg { margin-top: calc((var(--touch-target) - 16px) / 2); } /* level with the name's first line */
   .mention-list li, .comment-delete, .bell-head .link-button, .notice-read, .empty .link-button { min-height: var(--touch-target); }
   .notice-read { margin-top: calc((var(--lh-md) - var(--touch-target)) / 2); } /* its words stay level with the first line */
   .modal-body { padding: var(--space-4); }

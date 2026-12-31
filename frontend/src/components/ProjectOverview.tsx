@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useMe } from "../api/auth";
 import { useProjectOverview } from "../api/projects";
 import type { Project, Task } from "../api/types";
+import { Attachments } from "./Attachments";
 import { EmptyState, ErrorBanner, SkeletonRows } from "./Feedback";
 import { onHold } from "./projectState";
 import { formatDate } from "./format";
@@ -14,7 +15,8 @@ import { StatusPill } from "./ui/StatusPill";
 
 /**
  * A project's own dashboard, filling itself in from its tasks: completed work against scope over
- * time, who's on it, and what's due this week. Employees see the same of their own tasks.
+ * time, who's on it, and what's due this week. Employees see the same of their own tasks. The
+ * project's own files come last, the same for everyone.
  */
 export function ProjectOverview({ project, onOpen }: { project: Project; onOpen: (task: Task) => void }) {
   const { data: me } = useMe();
@@ -155,6 +157,15 @@ export function ProjectOverview({ project, onOpen }: { project: Project; onOpen:
           </p>
         )}
       </section>
+
+      <div className="panel span-12">
+        <Attachments
+          key={project.id}
+          about={{ kind: "project", id: project.id }}
+          status={project.status}
+          archived={!!project.archived_at}
+        />
+      </div>
     </div>
   );
 }
