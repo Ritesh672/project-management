@@ -7,7 +7,8 @@ them, and `scripts/check_contrast.py` checks their contrast in the verify gate.
 Status: specified in December 2026. T09 (M3) implemented the tokens, components, contrast check and
 screenshot script and moved the existing screens onto them; T10 added Tabs and the Board, T11 the
 AttentionStrip, DueDate and the Blocked pill with My work. M4 added HealthBadge, StatusBar, the
-burnup chart, ChartPanel ("Show as table"), the admin's Home and a project's Overview tab.
+burnup chart, ChartPanel ("Show as table"), the admin's Home and a project's Overview tab. M11 (T34)
+added the bell, the Notifications page and comments on the task panel.
 
 ## Direction: quiet canvas, loud status
 
@@ -56,7 +57,7 @@ All values pass WCAG AA (4.5:1 for text, 3:1 for UI and chart marks) on the surf
 | `--ink` | `#172033` | primary text (16.3:1) |
 | `--ink-2` | `#475467` | secondary text (7.7:1) |
 | `--ink-3` | `#5f6b7d` | hints, timestamps (5.0:1 on canvas) |
-| `--brand` | `#0b6e8c` | primary buttons, links, focus ring, selected nav (peacock; 5.8:1) |
+| `--brand` | `#0b6e8c` | primary buttons, links, focus ring, selected nav, unread count and dot (peacock; 5.8:1) |
 | `--brand-strong` | `#095a73` | hover/pressed, text on `--brand-soft` |
 | `--brand-soft` | `#e3f2f6` | selected rows and nav background |
 
@@ -123,6 +124,8 @@ Rules:
   (admins), My work (employees), Projects, Tasks and People (admins), then the projects the person works on (hidden
   in the icon-only sidebar, where names can't fit). Controls are `--control-height` (36 px) on
   desktop and `--touch-target` (40 px) on phones; the phone bar is `--mobile-bar-height`.
+  The bell sits at the top of the sidebar beside the app's name (under the mark when only icons
+  show) and at the right of the phone bar, so every screen has it without a bar of its own.
 - **Content** is left-aligned on a 12-column grid, max width 1280 px. Page title row: title on the
   left, the page's single primary action on the right.
 - **Phones (390 px)** are a supported layout: tables keep their key columns and scroll inside their
@@ -139,6 +142,7 @@ Rules:
 | Tasks | admin | whatever the link asked for | every task across projects, the same filters as a project plus Blocked only; where the dashboard's numbers lead |
 | Project · Tasks / Board | everyone | the table: overdue first by default; the board: the order people gave the cards | table or board by status, the same filters |
 | People | admin | people over capacity this week | workload bar against capacity, status split, overdue |
+| Notifications | everyone | what they were told, newest first, with unread ones marked | All / Unread (`?unread=true`), 25 to a page, Mark all read |
 | Project · Plan with AI | admin | the two ways in, as tabs: From a scope, From a meeting | progress while it runs; then the draft by step, each task with person, reason, due date and flags; Create N tasks |
 
 ### Plan with AI (built in T18 and T19)
@@ -268,6 +272,27 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
   (admins only, `?archived=true` in the URL; switching shows the skeleton, never the other list's
   rows); the Archived list shows who archived each project and when, latest first, and opens the
   project.
+- **Bell** (T34): a button with the unread count on `--brand` (something to open, not an alarm, so
+  never red; "99+" past 99), refreshed every 30 seconds and on coming back to the tab. It opens the
+  latest ten in a floating panel, with Mark all read and See all notifications; Escape, tabbing out
+  or a click elsewhere closes it.
+- **NotificationList** (T34), in the bell and on the Notifications page: a neutral icon by kind, the
+  sentence and when; an unread one is in medium weight with a brand dot, and "Unread" for screen
+  readers. The row is a link that marks itself read and opens the task over its project (`?task=12`,
+  dropped from the URL once open), or the project. With both deleted there is no link, only Mark
+  read. A task that no longer opens gets a neutral note and a way back, not an error.
+- **Task panel** (T34): a 920 px dialog with the task on the left (the admin's form, or read-only
+  details) and its comments on the right; stacked on phones. An employee opening a colleague's task
+  sees who has it and "Only Ravi Kumar or an admin can change this task.", with no Flag blocked.
+  Opening it never focuses the comment box, and closing it with a comment typed but not added asks first.
+- **Comments** (T34): the box, then comments newest first, ten at a time with Show older comments.
+  Text is shown as written, never as HTML, and mentions aren't highlighted: only the server knows
+  whom a comment told. Delete is on your own (admins: on any) and asks first. Where the server would
+  refuse, a sentence replaces the box and Delete: archived (everyone), paused or completed (employees).
+- **Mention list** (T34): typing `@`, or Mention, lists the project's other members under the box.
+  Focus stays in the box; Up and Down move, Enter or a click writes `@Full Name`, Escape closes only
+  the list, and a live region says how many match. People who share a name are one entry, since the
+  server tells them all.
 - **Blocked pill**: solid red with a no-entry icon wherever a blocked task appears; the reason is
   read out with it and shown in full on My work and in the task.
 - **StatTile**: number + label, a link; no icons-in-circles, no gradient.

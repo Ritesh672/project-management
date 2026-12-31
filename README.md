@@ -4,7 +4,7 @@ A small project and task manager for a team, built for the junior engineering as
 (project managers) create projects, add tasks and assign them to employees; employees see their own
 work across projects and move it along. On top of the brief's projects, tasks, search and dashboard,
 it keeps work from slipping: a home screen of what needs attention, health and workload at a
-glance, an AI planner that drafts tasks from a scope or a meeting transcript, email follow-up when
+glance, an AI planner that drafts tasks from a scope or a meeting transcript, follow-up when
 something is late or blocked, and pausing a project without making everything in it late.
 
 Python 3.12 and FastAPI, SQLAlchemy and Alembic on PostgreSQL 16, React and TypeScript (Vite), and
@@ -44,8 +44,8 @@ PostgreSQL and a demo mail inbox), on a laptop or a lab VM.
 | How tasks are distributed across employees | Home: Tasks by person, Workload this week | `GET /api/dashboard` |
 
 Lists of projects, tasks and people are paged (`limit`, `offset`, `total`), every error has one
-JSON shape, and an employee sees only their own tasks and the projects they have tasks in (someone
-else's task is a 404, so its existence isn't revealed).
+JSON shape, and an employee's lists hold only their own tasks and the projects they have tasks in
+(anything outside those projects is a 404, so its existence isn't revealed).
 
 ### Beyond the brief
 
@@ -61,9 +61,13 @@ else's task is a 404, so its existence isn't revealed).
 - **Plan with AI**: from a scope (or steps you give), or from a meeting transcript (.txt, .vtt, .srt),
   a hosted open-weight model drafts the tasks; code assigns people by role and free time and sets
   due dates on working days; you review and approve. The model never sees names or emails.
-- **Email follow-up**: at 9:00, a reminder to the assignee two working days before a task is due
-  and an escalation to the manager when it's late and nobody is moving it; an alert when something
-  is blocked; and a Monday report.
+- **Comments**: a project's members can open its tasks, discuss them and call each other in with
+  `@Full Name`, which notifies them in the app. Comments sit beside the task when it's opened.
+- **Follow-up**: in-app notifications (a bell on every screen, with the history on its own page) when you are given a task or its status changes; at 9:00 on
+  working days, to the assignee two working days before a task is due and once it is overdue, and to
+  the manager when it's late and nobody is moving it; and to the manager when something is blocked.
+  Email carries only the crucial ones (High priority tasks, and late ones nobody is moving), invites
+  and a Monday report. The notifications work with email off.
 - **Pause and resume**: a paused project's tasks freeze for employees and stop counting as late;
   resuming moves open due dates and the deadline by the working days it was paused.
 
@@ -146,7 +150,7 @@ npm run dev                                              # http://localhost:5173
 ```
 
 For AI plans and email, the worker in a third terminal (`backend`, venv active):
-`python -m app.worker`. It runs queued plans, sends queued email and the 9:00 jobs. To see email,
+`python -m app.worker`. It runs queued plans, sends queued email and runs the 9:00 job (notifications, with email off too). To see email,
 add the Mailpit lines from the end of `.env.example` to `backend/.env`, restart the API and the
 worker, and open `http://localhost:8025`. `python -m app.cli check-mail you@example.com` sends one
 test email; `python -m app.cli check-llm` tests the AI key; `python -m app.cli try-plan --scope
@@ -234,8 +238,9 @@ request with the database session and a clock, which is why every rule can be te
 
 ### Database design
 
-Five tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
-one admin. AI plans belong to a project, and notifications are the email outbox and its log.
+Seven tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
+one admin. AI plans belong to a project, notifications are the email outbox and its log,
+and user notifications are the in-app inbox. Comments belong to a task.
 
 ```mermaid
 erDiagram
@@ -245,6 +250,10 @@ erDiagram
     PROJECTS ||--o{ AI_PLANS : "has (CASCADE)"
     USERS ||--o{ NOTIFICATIONS : receives
     TASKS |o--o{ NOTIFICATIONS : "about (SET NULL)"
+    TASKS ||--o{ COMMENTS : "has (CASCADE)"
+    USERS ||--o{ COMMENTS : writes
+    USERS ||--o{ USER_NOTIFICATIONS : "is told"
+    TASKS |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
 ```
 
 The rules live in the database as well as in the code, so no bug or script can store a bad row:
@@ -254,7 +263,7 @@ The rules live in the database as well as in the code, so no bug or script can s
 - Emails are unique ignoring case, as are project names; a deadline can't be before the start; an
   estimate is more than 0 and at most 80 hours (the API asks for half hours from 0.5); an employee
   must have a job role; capacity is 1–60 hours a week.
-- Deleting a project deletes its tasks and plans (CASCADE); a person is never deleted, only
+- Deleting a project deletes its tasks, their comments and its plans (CASCADE); a person is never deleted, only
   deactivated, and a task whose assignee goes keeps its history (SET NULL).
 - Indexes follow the queries: tasks by project and status, by assignee and status, open tasks by
   due date (a partial index), plans by status.
@@ -284,7 +293,7 @@ invalid input with the failing fields in `details`.
 |---|---|---|
 | Unit and API | 1,000+ pytest tests on PostgreSQL, each in a rolled-back transaction: every endpoint, role and rule, the database constraints, the migration up, down and up again, locking between requests, the AI planner with a scripted model, email with a fake mail server | `cd backend && python -m pytest -q` |
 | The gate | lint, format, all tests, the colour-contrast check, frontend typecheck and build | `python scripts/verify.py` |
-| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, dragging cards, phone widths | `python scripts/tester.py` |
+| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, archive, notifications and comments, dragging cards, phone widths | `python scripts/tester.py` |
 
 The edge cases the brief names are tests, for example: a project with no tasks lists an empty page
 and counts 0% progress; tasks of a missing project are a 404, not an empty list; invalid task
@@ -314,7 +323,7 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 - Setting a new password doesn't end sessions open elsewhere (they expire within 12 hours);
   deactivating someone does, at once.
 - A board column shows its first 100 cards; the rest are in the table.
-- No two-factor sign-in yet; no comments or attachments. These and other ideas are listed at the
+- No two-factor sign-in yet; no attachments. These and other ideas are listed at the
   end of `docs/BACKLOG.md`.
 - AI planning needs a free Groq key and the worker running; without them the app works, without
   the planner. Planning a long meeting takes about a minute per 10,000 characters.
@@ -323,7 +332,7 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 
 - `docs/DECISIONS.md`: why it's built this way, where each requirement lives, how to change it
 - `docs/DEMO.md`: a five-minute demo, which doubles as a recording script
-- `docs/ARCHITECTURE.md`: the full design: data model, access, API, AI planning, email
+- `docs/ARCHITECTURE.md`: the full design: data model, access, API, AI planning, notifications, email
 - `docs/API.md` and `docs/api/openapi.json`: the generated API reference
 - `docs/DESIGN.md`: the design system (colours, type, components, checks)
 - `docs/DEPLOY_NUTANIX.md`: deploying on a VM with HTTPS and the demo inbox

@@ -130,11 +130,11 @@ def test_the_healthcheck_command_reads_the_heartbeat(tmp_path: Path, monkeypatch
 
 
 def test_the_schedule_has_the_heartbeat_and_a_nightly_clean_up_that_runs_late_not_never() -> None:
-    scheduler = build_scheduler(Queue([None]), "Asia/Kolkata")  # type: ignore[arg-type]
+    scheduler = build_scheduler(Queue([None]), "Asia/Kolkata", lambda: None)  # type: ignore[arg-type]
 
     jobs = {job.id: job for job in scheduler.get_jobs()}
 
-    assert set(jobs) == {"beat", "clear-old-inputs"}
+    assert set(jobs) == {"beat", "clear-old-inputs", "daily-follow-up"}
     cleanup = jobs["clear-old-inputs"]
     assert isinstance(cleanup.trigger, CronTrigger)
     assert str(cleanup.trigger.timezone) == "Asia/Kolkata"
@@ -204,7 +204,7 @@ def test_the_follow_up_is_due_on_working_days_from_nine(utc: datetime, due: bool
     assert follow_up_is_due(FrozenClock(utc)) is due
 
 
-def test_with_email_on_the_follow_up_runs_at_nine_on_working_days_late_rather_than_never() -> None:
+def test_the_follow_up_runs_at_nine_on_working_days_late_rather_than_never() -> None:
     scheduler = build_scheduler(
         build_runner(Settings(_env_file=None)), "Asia/Kolkata", daily=lambda: None
     )
@@ -217,24 +217,12 @@ def test_with_email_on_the_follow_up_runs_at_nine_on_working_days_late_rather_th
     assert job.misfire_grace_time is None and job.coalesce
 
 
-def test_without_email_there_is_no_follow_up_job() -> None:
-    scheduler = build_scheduler(build_runner(Settings(_env_file=None)), "Asia/Kolkata")
-
-    assert scheduler.get_job("daily-follow-up") is None
-
-
 MAIL = Settings(
     _env_file=None, smtp_host="mailpit", smtp_from="T <t@example.com>", smtp_starttls=False
 )
 
 
-def test_no_daily_job_while_email_is_off() -> None:
-    clock = FrozenClock(datetime(2027, 1, 11, 4, 0, tzinfo=UTC))
-
-    assert worker.daily_job(clock, Settings(_env_file=None)) is None
-    assert worker.start_follow_up(clock, Settings(_env_file=None)) is None
-
-
+@pytest.mark.parametrize("settings", [MAIL, Settings(_env_file=None)], ids=["email-on", "off"])
 @pytest.mark.parametrize(
     ("utc", "runs_now"),
     [
@@ -244,14 +232,16 @@ def test_no_daily_job_while_email_is_off() -> None:
     ids=["started-after-nine", "started-before-nine"],
 )
 def test_on_start_a_missed_follow_up_runs_at_once(
-    monkeypatch, utc: datetime, runs_now: bool
+    monkeypatch, utc: datetime, runs_now: bool, settings: Settings
 ) -> None:  # noqa: ANN001
     runs: list[object] = []
     monkeypatch.setattr(worker, "follow_up", lambda clock, settings: runs.append(settings))
 
-    daily = worker.start_follow_up(FrozenClock(utc), MAIL)
+    daily = worker.start_follow_up(FrozenClock(utc), settings)
 
-    assert daily is not None  # scheduled for 9:00 either way
-    assert runs == ([MAIL] if runs_now else [])
+    # scheduled for 9:00 either way: with email off it still rings the bells
+    scheduler = build_scheduler(Queue([None]), "Asia/Kolkata", daily)  # type: ignore[arg-type]
+    assert scheduler.get_job("daily-follow-up").func is daily
+    assert runs == ([settings] if runs_now else [])
     daily()
     assert len(runs) == (2 if runs_now else 1)

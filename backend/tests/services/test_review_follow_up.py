@@ -11,8 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models import Notification, Project, Task, User
-from app.models.enums import NotificationKind, TaskStatus
+from app.models import Notification, Project, Task, User, UserNotification
+from app.models.enums import NotificationKind, TaskPriority, TaskStatus, UserNotificationKind
 from app.schemas.tasks import TaskUpdate
 from app.services.notifications import NotificationService
 from app.services.tasks import TaskService
@@ -46,12 +46,13 @@ def site(db_session: Session, meera: User) -> Project:
 
 
 def in_review(db_session: Session, site: Project, asha: User, due: date) -> Task:
-    """In review, untouched for a week."""
+    """In review, High priority (so its reminders are emailed too) and untouched for a week."""
     return make_task(
         db_session,
         project=site,
         assignee=asha,
         status=TaskStatus.REVIEW,
+        priority=TaskPriority.HIGH,
         due_date=due,
         created_at=LAST_WEEK,
     )
@@ -71,6 +72,8 @@ def test_a_task_in_review_due_soon_reminds_its_assignee(
 
     [reminder] = rows(db_session, NotificationKind.REMINDER)
     assert (reminder.task_id, reminder.recipient_id) == (task.id, asha.id)
+    [bell] = db_session.scalars(select(UserNotification))
+    assert (bell.kind, bell.recipient_id) == (UserNotificationKind.DUE_SOON, asha.id)
 
 
 def test_a_late_task_left_in_review_escalates_and_the_email_is_sent(

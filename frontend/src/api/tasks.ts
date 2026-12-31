@@ -39,6 +39,12 @@ export function useAllTasks(filters: TaskFilters, enabled = true) {
   });
 }
 
+/** One task, for a link that opens it (a notification). Its key is apart from the lists' `["tasks"]`,
+ *  whose entries are pages. */
+export function useTask(id: number | null) {
+  return useQuery({ enabled: id !== null, queryKey: ["task", id], queryFn: () => api<Task>("GET", `/tasks/${id}`) });
+}
+
 /**
  * One board column: the same filters as the table, for one status, in the order its cards were
  * put, first page only. Not asked for (`enabled`) while the status filter hides it.

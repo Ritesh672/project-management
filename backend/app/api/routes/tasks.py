@@ -21,7 +21,10 @@ from app.services.tasks import TaskService
 router = APIRouter(tags=["tasks"], responses=SIGNED_IN)
 
 _NOT_FOUND = {
-    404: {"model": ErrorResponse, "description": "No such task or project, or not one of yours"}
+    404: {
+        "model": ErrorResponse,
+        "description": "No such task or project, or not a project of yours",
+    }
 }
 _ADMIN_ONLY = {403: {"model": ErrorResponse, "description": "Admins only"}}
 _ARCHIVED = {409: {"model": ErrorResponse, "description": "The project is archived"}}
@@ -57,9 +60,11 @@ def list_project_tasks(
     summary="Add a task to a project",
     responses={**_NOT_FOUND, **_ADMIN_ONLY, **_ARCHIVED},
 )
-def create_task(_: AdminUser, project_id: PathId, body: TaskCreate, service: Service) -> TaskRead:
+def create_task(
+    actor: AdminUser, project_id: PathId, body: TaskCreate, service: Service
+) -> TaskRead:
     """The assignee, if given, must be an active employee."""
-    return service.create(project_id, body)
+    return service.create(actor, project_id, body)
 
 
 @router.get("/tasks", response_model=Page[TaskRead], summary="Tasks across projects")
@@ -70,7 +75,7 @@ def list_tasks(actor: CurrentUser, query: Filters, service: Service) -> Page[Tas
 
 @router.get("/tasks/{task_id}", response_model=TaskRead, summary="One task", responses=_NOT_FOUND)
 def get_task(actor: CurrentUser, task_id: PathId, service: Service) -> TaskRead:
-    """Admins see any task; employees see their own."""
+    """Admins see any task; employees any of a project they are a member of."""
     return service.get(actor, task_id)
 
 
@@ -80,7 +85,10 @@ def get_task(actor: CurrentUser, task_id: PathId, service: Service) -> TaskRead:
     summary="Edit a task or change its status",
     responses={
         **_NOT_FOUND,
-        403: {"model": ErrorResponse, "description": "Employees may only change the status"},
+        403: {
+            "model": ErrorResponse,
+            "description": "Employees: only the status and blocked flag of their own tasks",
+        },
         409: {
             "model": ErrorResponse,
             "description": "The project is archived, or paused or completed (employees)",

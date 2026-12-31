@@ -207,7 +207,7 @@ export default async function (browser, check) {
     await message(employee).waitFor();
     const notTheirs = await message(employee).innerText();
     check.ok(
-      notTheirs === `Couldn't move "Alpha". Only this task's assignee or an admin can move it.` &&
+      notTheirs === `Couldn't move "Alpha". Only this task's assignee or an admin can change it.` &&
         (await comesTrue(async () => (await card(employee, "Alpha").count()) === 0)) &&
         (await api.get(`/tasks/${alpha.id}`)).status === "review",
       `a card that became a colleague's meanwhile can't be dragged: refused, with the reason (${notTheirs})`,

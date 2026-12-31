@@ -1,4 +1,7 @@
-"""The 9:00 follow-up, blocked alerts and the Monday report: who gets what, and when.
+"""The emails of the 9:00 follow-up, blocked alerts and the Monday report: who gets which, and when.
+
+Tasks here are High priority unless a test says otherwise: only those email a reminder or a
+blocked alert. The table of what rings and what emails: test_crucial_rule.py.
 
 The frozen clock starts on Monday 11 January 2027 at 09:00 IST (03:30 UTC).
 """
@@ -11,8 +14,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models import Notification, Project, Task, User
-from app.models.enums import NotificationKind, NotificationStatus, ProjectStatus, TaskStatus
+from app.models import Notification, Project, Task, User, UserNotification
+from app.models.enums import (
+    NotificationKind,
+    NotificationStatus,
+    ProjectStatus,
+    TaskPriority,
+    TaskStatus,
+)
 from app.repositories.notifications import NotificationRepository
 from app.schemas.tasks import TaskUpdate
 from app.services.dashboards import DashboardService
@@ -76,6 +85,7 @@ def task_ids(rows: list[Notification]) -> set[int | None]:
 
 
 def due(db_session: Session, site: Project, person: User | None, day: date, **kw: object) -> Task:
+    kw.setdefault("priority", TaskPriority.HIGH)
     return make_task(db_session, project=site, assignee=person, due_date=day, **kw)  # type: ignore[arg-type]
 
 
@@ -255,7 +265,7 @@ def test_a_follow_up_left_queued_overnight_lapses_and_is_decided_again(
     assert (tuesday.task_id, tuesday.id != monday.id) == (task.id, True)
 
 
-def test_no_follow_up_on_weekends_or_with_email_off(
+def test_no_follow_up_email_on_weekends_or_with_email_off(
     db_session: Session, clock: FrozenClock, site: Project, asha: User
 ) -> None:
     due(db_session, site, asha, TUE)
@@ -276,15 +286,60 @@ def test_the_job_is_one_transaction(
     due(db_session, site, asha, TUE)
     notifications = service(db_session, clock)
 
-    def broken(*_: object) -> list[Task]:
+    def broken(*_: object) -> list[Project]:
         raise RuntimeError("database went away")
 
-    monkeypatch.setattr(notifications.tasks, "late_and_unmoved", broken)
+    monkeypatch.setattr(notifications.projects, "reported", broken)  # the job's last step
     with pytest.raises(RuntimeError):
         notifications.queue_daily()
     db_session.rollback()
 
     assert queued(db_session) == []  # the reminders queued before the failure went too
+    assert db_session.scalars(select(UserNotification)).all() == []  # and the bells
+
+
+# overdue: the assignee's email
+
+
+def test_a_high_task_emails_its_assignee_once_when_overdue_beside_what_is_due_soon(
+    db_session: Session, clock: FrozenClock, site: Project, asha: User
+) -> None:
+    late = due(db_session, site, asha, date(2027, 1, 8))
+    soon = due(db_session, site, asha, TUE)
+    due(db_session, site, asha, date(2027, 1, 8), priority=TaskPriority.MEDIUM)
+
+    assert service(db_session, clock).queue_daily().reminders == 2
+    rows = queued(db_session, NotificationKind.REMINDER)
+    assert {r.dedupe_key for r in rows} == {
+        f"overdue:task:{late.id}:2027-01-08:{asha.id}",
+        f"reminder:task:{soon.id}:2027-01-12:{asha.id}",
+    }
+    NotificationRepository(db_session).record_sent([r.id for r in rows], "<m@x>", clock.now())
+
+    clock.advance(days=1)
+    assert service(db_session, clock).queue_daily().reminders == 0
+    clock.advance(days=1)  # Tuesday's task is late now: its own event
+    assert service(db_session, clock).queue_daily().reminders == 1
+    assert task_ids(queued(db_session, NotificationKind.REMINDER)) == {soon.id}
+
+
+def test_someone_with_both_kinds_of_follow_up_gets_the_manager_one_the_next_day(
+    db_session: Session, clock: FrozenClock, site: Project, meera: User
+) -> None:
+    """Managers are admins and assignees employees, so the app never makes such a person; the
+    one-email-a-day rule holds for them all the same."""
+    mine = due(db_session, site, meera, TUE)
+    late = due(db_session, site, None, date(2027, 1, 8))
+
+    monday = service(db_session, clock).queue_daily()
+    rows = follow_ups(db_session)
+    assert (monday.reminders, monday.escalations, task_ids(rows)) == (1, 0, {mine.id})
+    assert monday.bells == 2  # both bells rang on Monday
+    NotificationRepository(db_session).record_sent([r.id for r in rows], "<m@x>", clock.now())
+
+    clock.advance(days=1)
+    service(db_session, clock).queue_daily()
+    assert task_ids(follow_ups(db_session)) == {late.id}
 
 
 # escalations
@@ -346,7 +401,8 @@ def test_flagging_a_task_alerts_its_manager_once(
     assert (alert.recipient_id, alert.task_id) == (meera.id, task.id)
     tasks.update(asha, task.id, TaskUpdate(blocked_reason=None))
     tasks.update(asha, task.id, TaskUpdate(blocked_reason="Blocked again"))
-    assert len(queued(db_session, NotificationKind.BLOCKED_ALERT)) == 2
+    [newest] = queued(db_session, NotificationKind.BLOCKED_ALERT)  # replaces the unsent one
+    assert newest.id > alert.id
 
 
 def test_no_alert_for_the_managers_own_flag_a_paused_project_or_email_off(

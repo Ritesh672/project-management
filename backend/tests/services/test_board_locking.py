@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import ConflictError, DomainError
-from app.models import Notification, Project, Task, User
+from app.models import Notification, Project, Task, User, UserNotification
 from app.models.enums import NotificationKind, ProjectStatus, TaskStatus
 from app.repositories.notifications import NotificationRepository
 from app.repositories.projects import ProjectRepository
@@ -62,7 +62,8 @@ def board(engine: Engine) -> Iterator[dict[str, int]]:
     yield ids
     people, projects = [ids["admin"], ids["employee"]], [ids["project"], ids["other"]]
     with engine.begin() as connection:
-        connection.execute(delete(Notification).where(Notification.recipient_id.in_(people)))
+        for told in (UserNotification, Notification):
+            connection.execute(delete(told).where(told.recipient_id.in_(people)))
         connection.execute(delete(Task).where(Task.project_id.in_(projects)))
         connection.execute(delete(Project).where(Project.id.in_(projects)))
         connection.execute(delete(User).where(User.id.in_(people)))
@@ -185,7 +186,7 @@ def test_new_tasks_edits_and_moves_into_one_column_at_once_get_different_places(
         engine,
         clock,
         board["admin"],
-        lambda service, admin: service.create(board["project"], new),
+        lambda service, admin: service.create(admin, board["project"], new),
         lambda service, admin: service.update(admin, board["A"], edit),
         to(board["B"], DOING, after=board["F"]),
     )
@@ -200,7 +201,7 @@ def test_two_new_tasks_in_one_column_get_different_places(
 ) -> None:
     def add(title: str) -> Change:
         data = TaskCreate(title=title, status=REVIEW)
-        return lambda service, admin: service.create(board["project"], data)
+        return lambda service, admin: service.create(admin, board["project"], data)
 
     for _ in range(ROUNDS):
         assert at_once(engine, clock, board["admin"], add("N"), add("M")) == ["ok", "ok"]
@@ -220,6 +221,21 @@ def test_two_edits_into_one_column_get_different_places(
         outcomes = at_once(engine, clock, board["admin"], edit("A", status), edit("D", status))
         assert outcomes == ["ok", "ok"], f"round {n}"
         assert columns(engine, board)[status] in ("AD", "DA")
+
+
+def test_two_edits_of_one_task_at_once_are_made_one_after_the_other(
+    engine: Engine, board: dict[str, int], clock: FrozenClock
+) -> None:
+    """Completed by one and put In progress by the other: the second works from what the first
+    left, so a completion time that doesn't fit the status never reaches the database's CHECK."""
+
+    def edit(status: TaskStatus) -> Change:
+        data = TaskUpdate(status=status)
+        return lambda service, admin: service.update(admin, board["A"], data)
+
+    for n in range(ROUNDS):
+        outcomes = at_once(engine, clock, board["admin"], edit(DONE), edit(DOING))
+        assert outcomes == ["ok", "ok"], f"round {n}"
 
 
 def test_a_move_after_a_card_that_just_left_is_a_conflict(
@@ -255,11 +271,12 @@ def test_a_move_after_a_card_that_just_left_is_a_conflict(
 # a move and the rest of the app
 
 
-@pytest.mark.parametrize(("how", "refusal"), [("move", "forbidden"), ("update", "not_found")])
+@pytest.mark.parametrize("how", ["move", "update"])
 def test_a_change_that_waited_checks_again_whose_card_it_is(
-    engine: Engine, board: dict[str, int], clock: FrozenClock, how: str, refusal: str
+    engine: Engine, board: dict[str, int], clock: FrozenClock, how: str
 ) -> None:
-    """The card is reassigned while its old assignee's change waits: the change is refused."""
+    """The card is reassigned while its old assignee's change waits: the change is refused, and
+    nobody is told of it."""
     outcome: list[str] = []
 
     def mine() -> None:
@@ -283,8 +300,11 @@ def test_a_change_that_waited_checks_again_whose_card_it_is(
         admins.commit()
     waiting.join(timeout=10)
 
-    assert outcome == [refusal]
+    assert outcome == ["forbidden"]
     assert columns(engine, board)[TODO] == "ABC"
+    with Session(engine) as check:
+        told = select(UserNotification).where(UserNotification.project_id == board["project"])
+        assert check.scalars(told).all() == []
 
 
 def test_a_move_waits_for_a_pause_and_a_pause_for_a_move(
@@ -402,10 +422,12 @@ def wait_until_blocked(engine: Engine, sessions: int) -> None:
 
 
 def assert_free(engine: Engine, board: dict[str, int], titles: str) -> None:
-    """Nobody holds these cards."""
+    """Nobody holds these cards against a change (a bell's row holds its card only against a
+    delete)."""
     cards = select(Task.id).where(Task.id.in_([board[title] for title in titles]))
     with production_session(engine) as probe:
-        assert len(probe.scalars(cards.with_for_update(nowait=True)).all()) == len(titles)
+        free = probe.scalars(cards.with_for_update(nowait=True, key_share=True)).all()
+        assert len(free) == len(titles)
         probe.rollback()
 
 
@@ -488,6 +510,27 @@ def test_a_move_waiting_for_its_cards_person_holds_no_card(
             assert_free(engine, board, "ABCDEF")
         finally:
             deactivating.rollback()
+            threads["move"].join(timeout=10)
+    assert outcomes == {"move": "ok"}
+
+
+def test_a_move_waiting_to_tell_the_manager_holds_no_card(
+    engine: Engine, board: dict[str, int], clock: FrozenClock
+) -> None:
+    """The bell's row refers to the manager, a person too: it is written before the cards are
+    locked, and waits here for an edit of the manager."""
+
+    def move_own(session: Session, board: dict[str, int], clock: FrozenClock) -> object:
+        employee = session.get_one(User, board["employee"])
+        return to(board["A"], DOING)(TaskService(session, clock, get_settings()), employee)
+
+    with production_session(engine) as editing:
+        editing.execute(select(User.id).where(User.id == board["admin"]).with_for_update())
+        threads, outcomes = in_background(engine, board, clock, {"move": move_own})
+        try:
+            assert_free(engine, board, "ABCDEF")
+        finally:
+            editing.rollback()
             threads["move"].join(timeout=10)
     assert outcomes == {"move": "ok"}
 

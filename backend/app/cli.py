@@ -180,8 +180,11 @@ def seed_sample(
     people = seed_people(session, os.environ.get("TASKFLOW_DEMO_PASSWORD", DEFAULT_DEMO_PASSWORD))
     added = seed_projects(session, clock.today(), clock.timezone)
     print(f"Added {', '.join(added)}." if added else "The sample projects already exist.")
-    if added and (alerts := queue_sample_alerts(session, clock, settings, added)):
-        print(f"Queued {alerts} blocked alert(s) for the demo inbox.")
+    rang, emailed = queue_sample_alerts(session, clock, settings, added)
+    if rang:
+        print(f"Notified the manager of {rang} blocked task(s).")
+    if emailed:
+        print(f"Queued {emailed} blocked alert email(s) for the demo inbox.")
     if seed_plan(session, clock.today()):
         print(f"Added a plan waiting for review on {SAMPLE_PLAN_PROJECT}.")
     if invited := seed_invites(session, clock.now()):

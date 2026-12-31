@@ -29,6 +29,7 @@ from app.repositories.projects import ProjectRepository
 from app.repositories.tasks import TaskRepository
 from app.schemas.plans import DraftEdits, PlanApplied, PlanCreate, PlanDraft, PlanRead
 from app.services.common import unique_or_conflict
+from app.services.inbox import InboxService
 from app.services.projects import ensure_not_archived
 
 PLANNABLE = (ProjectStatus.PLANNING, ProjectStatus.ACTIVE)
@@ -51,6 +52,7 @@ class PlanService:
         self.clock = clock
         self.settings = settings
         self.plans = AIPlanRepository(session)
+        self.inbox = InboxService(session, clock)
 
     def create(self, actor: User, project_id: int, data: PlanCreate) -> PlanRead:
         """Queue a plan for the worker. One open plan per project."""
@@ -115,8 +117,9 @@ class PlanService:
         self.session.commit()
         return self.read(plan)
 
-    def apply(self, plan_id: int, edits: DraftEdits) -> PlanApplied:
-        """Create the ticked tasks, as edited, all or none; the plan's text is deleted."""
+    def apply(self, actor: User, plan_id: int, edits: DraftEdits) -> PlanApplied:
+        """Create the ticked tasks, as edited, all or none, and tell each person once; the plan's
+        text is deleted."""
         # The project before the plan, the order pause and complete lock them in (they discard
         # the open plan), so the two wait for each other instead of deadlocking.
         project = self._plannable(self._plan(plan_id).project_id)
@@ -144,6 +147,7 @@ class PlanService:
         ]
         self.session.add_all(created)
         self.session.flush()
+        self.inbox.tasks_assigned(actor, project, created)
         plan.status = PlanStatus.APPLIED
         plan.input_text = None
         plan.result = result | {"created_task_ids": [task.id for task in created]}

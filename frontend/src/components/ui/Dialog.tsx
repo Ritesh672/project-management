@@ -4,9 +4,20 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 /**
  * A native modal <dialog>: the browser keeps keyboard focus inside and makes the page behind
  * inert. Escape and a click on the backdrop close it; focus goes to the first field on open
- * and back to whatever opened it on close (or to the page, if that is no longer there).
+ * (unless it's in a `data-later` part, as a task's comment box is) and back to whatever opened it
+ * on close (or to the page, if that is no longer there). `wide` makes room for two columns.
  */
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({
+  title,
+  wide = false,
+  onClose,
+  children,
+}: {
+  title: string;
+  wide?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const close = useRef(onClose);
@@ -17,12 +28,13 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     if (!dialog) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.showModal();
-    const first = dialog.querySelector<HTMLElement>("input, select, textarea");
+    const first = dialog.querySelector<HTMLElement>(":is(input, select, textarea):not([data-later] *)");
     (first ?? dialog).focus();
     return () => {
       dialog.close();
-      // back to what opened it, or to the page if that has gone (a row that left its list)
-      if (opener?.isConnected) opener.focus();
+      // back to what opened it, or to the page if that has gone (a row that left its list) or a
+      // link opened it, leaving nothing focused
+      if (opener?.isConnected && opener !== document.body) opener.focus();
       else document.getElementById("content")?.focus();
     };
   }, []);
@@ -30,10 +42,18 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={wide ? "modal modal-wide" : "modal"}
       aria-labelledby={titleId}
       onCancel={(event) => {
+        if (!event.cancelable) return; // the browser closes it whatever we say: onClose answers that
         event.preventDefault(); // React state decides when it closes, so it unmounts cleanly
+        close.current();
+      }}
+      onClose={() => {
+        // A second Escape with nothing typed in between can't be refused in Chrome, even if the first
+        // was answered with "stay": show it again and ask again, so state and screen agree.
+        if (!ref.current || ref.current.open) return;
+        ref.current.showModal();
         close.current();
       }}
       onMouseDown={(event) => {

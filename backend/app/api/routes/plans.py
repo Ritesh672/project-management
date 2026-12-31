@@ -97,9 +97,11 @@ def allocate_plan(_: AdminUser, plan_id: PathId, body: DraftEdits, service: Serv
     summary="Create the tasks",
     responses={**_ADMIN, **_NOT_FOUND, **_BUSY, **_RULES},
 )
-def apply_plan(_: AdminUser, plan_id: PathId, body: DraftEdits, service: Service) -> PlanApplied:
+def apply_plan(
+    actor: AdminUser, plan_id: PathId, body: DraftEdits, service: Service
+) -> PlanApplied:
     """Create the ticked tasks as edited, all or none. The plan's text is deleted."""
-    return service.apply(plan_id, body)
+    return service.apply(actor, plan_id, body)
 
 
 @router.post(

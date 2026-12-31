@@ -6,8 +6,9 @@
 Only one worker runs: it holds a PostgreSQL advisory lock, and a second one exits at once. On
 start it fails plans a stopped worker left running and clears old input text. On SIGTERM or
 Ctrl+C it claims nothing new; a plan in progress goes back in the queue at its next check, or is
-failed as interrupted on the next start if the process is killed first. With email on
-(`SMTP_HOST` set), a second thread sends the email outbox; on stop it finishes the email in hand.
+failed as interrupted on the next start if the process is killed first. The 9:00 job
+always runs, for the bells. With email on (`SMTP_HOST` set), a second thread sends the email
+outbox; on stop it finishes the email in hand.
 """
 
 import argparse
@@ -127,8 +128,9 @@ def healthy(
 
 
 def follow_up(clock: Clock, settings: Settings) -> None:
-    """The 9:00 job: queue today's reminders and escalations (and Monday's reports); the sender
-    sends them. Safe to run again: the dedupe keys and the one-a-day rule queue nothing new."""
+    """The 9:00 job: ring today's bells and, with email on, queue the crucial reminders and the
+    escalations (and Monday's reports) for the sender. Safe to run again: the dedupe keys and
+    the one-email-a-day rule add nothing new."""
     try:
         with session_scope() as session:
             run = NotificationService(session, clock, settings).queue_daily()
@@ -136,25 +138,23 @@ def follow_up(clock: Clock, settings: Settings) -> None:
         logger.error("the daily follow-up failed: %s", describe_crash(crash))
         return
     logger.info(
-        "daily follow-up queued %d reminder(s), %d escalation(s), %d report(s)",
+        "daily follow-up rang %d bell(s); queued %d reminder(s), %d escalation(s), %d report(s)",
+        run.bells,
         run.reminders,
         run.escalations,
         run.reports,
     )
 
 
-def daily_job(clock: Clock, settings: Settings) -> Callable[[], None] | None:
-    """The 9:00 job to schedule, or None while email is off."""
-    if not settings.mail_enabled:
-        return None
-    return lambda: follow_up(clock, settings)
+def start_follow_up(clock: Clock, settings: Settings) -> Callable[[], None]:
+    """The 9:00 job to schedule, after running today's if it was missed while the worker was
+    down."""
 
+    def daily() -> None:
+        follow_up(clock, settings)
 
-def start_follow_up(clock: Clock, settings: Settings) -> Callable[[], None] | None:
-    """The 9:00 job, after running today's if it was missed while the worker was down."""
-    daily = daily_job(clock, settings)
-    if daily is not None and follow_up_is_due(clock):
-        daily()  # queues nothing already queued
+    if follow_up_is_due(clock):
+        daily()  # adds nothing already there
     return daily
 
 
@@ -166,10 +166,10 @@ def follow_up_is_due(clock: Clock) -> bool:
 
 
 def build_scheduler(
-    runner: PlanRunner, timezone: str, daily: Callable[[], None] | None = None
+    runner: PlanRunner, timezone: str, daily: Callable[[], None]
 ) -> BackgroundScheduler:
-    """The heartbeat, the nightly clean-up at CLEANUP_HOUR team time, and with email on the
-    daily follow-up at 9:00 on working days; both run late rather than skipped if the worker was
+    """The heartbeat, the nightly clean-up at CLEANUP_HOUR team time, and the daily
+    follow-up at 9:00 on working days; both run late rather than skipped if the worker was
     busy at that moment."""
     scheduler = BackgroundScheduler(timezone=timezone)
     scheduler.add_job(beat, "interval", seconds=HEARTBEAT_SECONDS, id="beat")
@@ -180,14 +180,13 @@ def build_scheduler(
         misfire_grace_time=None,
         coalesce=True,
     )
-    if daily is not None:
-        scheduler.add_job(
-            daily,
-            CronTrigger(day_of_week="mon-fri", hour=FOLLOW_UP_HOUR, minute=0, timezone=timezone),
-            id="daily-follow-up",
-            misfire_grace_time=None,
-            coalesce=True,
-        )
+    scheduler.add_job(
+        daily,
+        CronTrigger(day_of_week="mon-fri", hour=FOLLOW_UP_HOUR, minute=0, timezone=timezone),
+        id="daily-follow-up",
+        misfire_grace_time=None,
+        coalesce=True,
+    )
     return scheduler
 
 

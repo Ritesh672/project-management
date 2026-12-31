@@ -9,10 +9,17 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Project, Task, User
-from app.models.enums import PlanStatus, ProjectStatus, TaskPriority, TaskStatus
+from app.models import Project, Task, User, UserNotification
+from app.models.enums import (
+    PlanStatus,
+    ProjectStatus,
+    TaskPriority,
+    TaskStatus,
+    UserNotificationKind,
+)
 from tests.factories import make_admin, make_plan, make_project, make_task, make_user
 from tests.fakes import FrozenClock
 
@@ -265,14 +272,19 @@ def test_an_employee_moves_their_own_card_past_a_colleagues(
     assert columns(db_session, project) == BEFORE | {"todo": "BC", "in_progress": "DEA"}
 
 
-def test_a_colleagues_card_in_a_shared_project_is_403(
+def test_a_colleagues_card_in_a_shared_project_is_403_with_nothing_written(
     sign_in: SignIn, db_session: Session, project: Project, asha: User, cards: dict[str, Task]
 ) -> None:
+    edited = cards["B"].updated_at
+
     response = move(sign_in(asha), cards["B"], "completed", None)
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "forbidden"
     assert columns(db_session, project) == BEFORE
+    db_session.refresh(cards["B"])
+    assert (cards["B"].updated_at, cards["B"].completed_at) == (edited, None)
+    assert bells(db_session) == []
 
 
 def test_an_unassigned_card_in_a_shared_project_is_403_for_an_employee(
@@ -344,6 +356,89 @@ def test_an_archived_project_refuses_everyone(
     assert move(sign_in(asha), cards["B"], "review", None).status_code == 404
     assert move(sign_in(admin), cards["A"], "review", None).status_code == 409
     assert columns(db_session, project) == BEFORE
+
+
+# who hears of it: the manager and the assignee, as for an edit's change of status
+
+
+def bells(db_session: Session) -> list[tuple[str, UserNotificationKind, str]]:
+    """(who, what, the sentence), by name."""
+    query = select(User.name, UserNotification.kind, UserNotification.text)
+    rows = db_session.execute(query.join(User, User.id == UserNotification.recipient_id))
+    return sorted((name, kind, text) for name, kind, text in rows)
+
+
+@pytest.mark.parametrize(
+    ("mover", "told"),
+    [("Asha", ["Meera"]), ("Meera", ["Asha"]), ("Dev", ["Asha", "Meera"])],
+    ids=["the assignee", "the manager", "another admin"],
+)
+def test_a_move_across_columns_tells_the_manager_and_the_assignee_but_never_the_mover(
+    sign_in: SignIn,
+    db_session: Session,
+    admin: User,
+    asha: User,
+    cards: dict[str, Task],
+    mover: str,
+    told: list[str],
+) -> None:
+    admin.name = "Meera"
+    people = {"Meera": admin, "Asha": asha, "Dev": make_admin(db_session, name="Dev")}
+
+    assert move(sign_in(people[mover]), cards["A"], "review", None).status_code == 200
+
+    sentence = f'{mover} moved "A" in Website to Review'
+    assert bells(db_session) == [
+        (name, UserNotificationKind.STATUS_CHANGED, sentence) for name in told
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "words"),
+    [(TODO, "Todo"), (DOING, "In progress"), (REVIEW, "Review"), (DONE, "Completed")],
+)
+def test_the_bell_names_every_column_as_the_board_does(
+    as_admin: TestClient,
+    db_session: Session,
+    project: Project,
+    asha: User,
+    status: TaskStatus,
+    words: str,
+) -> None:
+    before = DOING if status == TODO else TODO
+    card = make_task(db_session, project=project, title="N", status=before, assignee=asha)
+
+    assert move(as_admin, card, status, None).status_code == 200
+
+    [(_, _, sentence)] = bells(db_session)
+    assert sentence.endswith(f'moved "N" in Website to {words}')
+
+
+def test_reordering_a_column_tells_nobody(
+    sign_in: SignIn, db_session: Session, admin: User, asha: User, cards: dict[str, Task]
+) -> None:
+    assert move(sign_in(asha), cards["C"], "todo", None).status_code == 200
+    assert move(sign_in(admin), cards["A"], "todo", cards["B"]).status_code == 200
+    assert move(sign_in(admin), cards["A"], "todo", cards["B"]).status_code == 200  # there already
+
+    assert bells(db_session) == []
+
+
+def test_a_refused_move_tells_nobody(
+    sign_in: SignIn,
+    db_session: Session,
+    admin: User,
+    asha: User,
+    project: Project,
+    cards: dict[str, Task],
+) -> None:
+    left = move(sign_in(admin), cards["A"], "in_progress", cards["B"])  # B isn't in that column
+    project.status, project.paused_at = ProjectStatus.PAUSED, datetime(2027, 1, 8, tzinfo=UTC)
+    db_session.flush()
+    paused = move(sign_in(asha), cards["A"], "review", None)
+
+    assert (left.status_code, paused.status_code) == (409, 409)
+    assert bells(db_session) == []
 
 
 # bad places

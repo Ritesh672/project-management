@@ -1,10 +1,20 @@
-Hi {{ name }}, {{ "this is" if tasks|length == 1 else "these are" }} due soon:
+{% set late = tasks|selectattr("days_late")|list %}
+{% set soon = tasks|rejectattr("days_late")|list %}
+Hi {{ name }},
 
-{% for t in tasks %}
+{% for words, group in (("overdue", late), ("due soon", soon)) if group %}
+{{ "This is" if group|length == 1 else "These are" }} {{ words }}:
+
+{% for t in group %}
 - {{ t.title }}
+{% if t.days_late %}
+  {{ t.project }}, was due {{ t.due|day }} ({{ t.days_late }} {{ "day" if t.days_late == 1 else "days" }} late)
+{% else %}
   {{ t.project }}, due {{ t.due_words or (t.due|day) }}
+{% endif %}
 {% endfor %}
 
+{% endfor %}
 Open My work: {{ app_url }}/my-work
 
 --

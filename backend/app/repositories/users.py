@@ -83,13 +83,22 @@ class UserRepository(Repository[User]):
     def lock_active_admin_ids(self) -> set[int]:
         """Ids of the active admins, row-locked until commit, so two admins demoting or
         deactivating each other at the same moment are handled one after the other.
-        Locked in id order, so two such transactions can't deadlock."""
+        Locked in id order, so two such transactions can't deadlock. NO KEY UPDATE: an inbox or
+        outbox row that references one of them is still inserted, instead of waiting here while
+        its transaction holds the person this one locks next."""
         query = (
             select(User.id)
             .where(User.role == Role.ADMIN, User.is_active.is_(True))
             .order_by(User.id)
-            .with_for_update()
+            .with_for_update(key_share=True)  # FOR NO KEY UPDATE
         )
+        return set(self.session.scalars(query))
+
+    def active_ids(self, user_ids: set[int]) -> set[int]:
+        """Which of these people are active."""
+        if not user_ids:
+            return set()
+        query = select(User.id).where(User.id.in_(user_ids), User.is_active.is_(True))
         return set(self.session.scalars(query))
 
     def managed_project_names(self, user_id: int) -> list[str]:

@@ -791,6 +791,9 @@ Design: "Project archive and restore".
 
 # M11 Comments and notifications (`feature/notifications`)
 
+Built in the order T33, T33a, T32, T34: a mention needs the inbox. Which event rings the bell and
+which also emails is one table in `docs/PHASE2_DESIGN.md`.
+
 ## T32 — Task comments with mentions
 
 **Goal:** Members discuss a task in place and can call someone in with `@Name`.
@@ -799,21 +802,25 @@ Design: "Notifications and comments".
 **Acceptance criteria**
 - `comments` (task_id required for now, author, body up to 2,000 characters, created_at).
 - List and add on a task; delete your own (admins any). Admins and project members only.
-- `@Name` is matched to project members on the server; anyone else is ignored.
-- Refused with 409 in an archived project; read-only for employees in a paused one.
+- A project member can open any task of the project, read-only unless it is theirs, so a mention
+  never leads to "not found". Their lists and counts still show only their own tasks.
+- `@Name` is matched to project members (the manager and active people with a task in it) on the
+  server; anyone else is ignored.
+- Refused with 409 in an archived project; read-only for employees in a paused or completed one.
 
 **Tests**
 - Add, list, delete own, refuse deleting another's (403), outsider 404, empty body 422, 2,001
   characters 422, a mention of a non-member notifies nobody.
+- A member reads a colleague's task but can't change it; lists and counts don't grow.
 
 ## T33 — In-app inbox
 
-**Goal:** People hear about changes that concern them, without email.
+**Goal:** People hear about changes that concern them in the app.
 
 **Acceptance criteria**
 - `user_notifications` as in the design, written in the same transaction as the change.
-- Events: task assigned or reassigned (new assignee), task status changed (manager and assignee),
-  mentioned in a comment. The actor is never notified.
+- Events: task assigned or reassigned (new assignee), task status changed (manager and assignee).
+  Mentions arrive with T32. The actor is never notified. Applying an AI plan tells each person once.
 - `GET /api/notifications` (paged, `?unread=true`), `GET /api/notifications/unread-count`,
   `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`; own rows only.
 
@@ -821,6 +828,24 @@ Design: "Notifications and comments".
 - Each event reaches exactly the right people and never the actor.
 - Another person's notification is 404 to read or mark; counts are per person.
 - A rolled-back change leaves no notification. Mark one, mark all, empty inbox.
+
+## T33a — Email only what is crucial
+
+**Goal:** Reminders move to the bell; email is kept for what can't wait.
+
+**Acceptance criteria**
+- The 9:00 job writes bell notifications for tasks due soon, newly overdue, and late and untouched;
+  each once per task, person and due date, and nothing twice when it runs again. It runs with email
+  off too.
+- Flagging a task as blocked rings its manager's bell.
+- Due soon, overdue and blocked also email when the task is High priority; late and untouched
+  emails at any priority. Invites and the Monday report are unchanged.
+- One function decides what is crucial. Priority is checked again just before an email is sent.
+
+**Tests**
+- Every row of the design's table, for each priority, with email on and off.
+- Raising a task to High after its bell still emails; lowering it before the send skips the email.
+- Paused, completed and archived projects ring nothing; the job run twice adds nothing.
 
 ## T34 — Bell, notifications page and comment box
 
@@ -904,7 +929,7 @@ Design: "Notifications and comments".
   /api/issues/{id}`, `POST /api/issues/{id}/status`, `GET /api/issues/{id}/activity`, comments.
 - Permissions as in the design's table; a linked task must be in the same project.
 - Notifications: raised (manager, assignee), assigned (assignee), status changed (reporter,
-  assignee); never the actor.
+  assignee); never the actor. Raised and assigned also email when the severity is Critical.
 
 **Tests**
 - Permissions per role, cross-project task refused, filters, outsider 404, archived 409,

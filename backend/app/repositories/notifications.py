@@ -68,6 +68,18 @@ class NotificationRepository(Repository[Notification]):
             error=reason,
         )
 
+    def skip_queued_blocked_alert(self, task_id: int, user_id: int, reason: str) -> int:
+        """Stop a person's alert about one task that hasn't gone out yet (a newer replaces it)."""
+        return self._finish(
+            (
+                Notification.recipient_id == user_id,
+                Notification.kind == NotificationKind.BLOCKED_ALERT,
+                Notification.task_id == task_id,
+            ),
+            NotificationStatus.SKIPPED,
+            error=reason,
+        )
+
     def skip_stale_followups(self, before: datetime, reason: str) -> int:
         """Reminders and escalations still queued from before `before` (an earlier day) lapse."""
         return self._finish(

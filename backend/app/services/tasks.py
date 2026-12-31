@@ -24,7 +24,8 @@ from app.schemas.tasks import (
     TaskRead,
     TaskUpdate,
 )
-from app.services.notifications import NotificationService
+from app.services.inbox import InboxService
+from app.services.notifications import NotificationService, is_crucial
 from app.services.projects import ProjectService, ensure_not_archived
 
 EMPLOYEE_EDITABLE = {"status", "blocked_reason"}
@@ -39,12 +40,14 @@ FROZEN = {  # why an employee can't change a task of a project on hold
 
 
 class TaskService:
-    """Admins manage every task; employees see and move their own tasks."""
+    """Admins manage every task. Employees list and move their own, and can open, to read, any
+    task of a project they are a member of."""
 
     def __init__(self, session: Session, clock: Clock, settings: Settings) -> None:
         self.session = session
         self.clock = clock
         self.notifications = NotificationService(session, clock, settings)
+        self.inbox = InboxService(session, clock)
         self.tasks = TaskRepository(session)
         self.projects = ProjectRepository(session)
         self.users = UserRepository(session)
@@ -82,33 +85,45 @@ class TaskService:
         )
 
     def get(self, actor: User, task_id: int) -> TaskRead:
-        """One task; someone else's task is 404 for an employee."""
-        return self._read(self._get_visible(actor, task_id))
+        """One task; 404 for an employee outside its project."""
+        return self._read(self.get_visible(actor, task_id))
+
+    def get_visible(self, actor: User, task_id: int) -> Task:
+        """The task if the actor may open it: admins any, employees those of projects they are a
+        member of (404 otherwise, and for an archived project)."""
+        task = self.tasks.get_loaded(task_id)
+        if task is None or not (
+            actor.is_admin
+            or (not task.project.archived and self.projects.is_member(task.project_id, actor.id))
+        ):
+            raise NotFoundError(f"Task {task_id} not found.")
+        return task
 
     # writing
 
-    def create(self, project_id: int, data: TaskCreate) -> TaskRead:
+    def create(self, actor: User, project_id: int, data: TaskCreate) -> TaskRead:
         """Add a task to a project (admins only, enforced by the route); not to an archived one."""
-        self._project_for_change(project_id, places=True)
+        project = self.project_for_change(project_id, places=True)
         self._ensure_assignable(data.assignee_id)
         task = Task(**data.model_dump(exclude={"status"}), project_id=project_id)
         self._set_status(task, data.status)
         self.tasks.add(task)
+        self.inbox.tasks_assigned(actor, project, [task])
         self.session.commit()
         return self._read(self._reload(task.id))
 
     def update(self, actor: User, task_id: int, data: TaskUpdate) -> TaskRead:
         """Apply changes. Employees may move their own tasks and flag them as blocked."""
-        task = self._get_visible(actor, task_id)
+        task = self._get_changeable(actor, task_id)
         changes = data.model_dump(exclude_unset=True)
         if not actor.is_admin and changes.keys() - EMPLOYEE_EDITABLE:
             raise PermissionDeniedError(
                 "Employees can only change a task's status or its blocked flag."
             )
-        project = self._project_for_change(task.project_id, places="status" in changes)
+        project = self.project_for_change(task.project_id, places="status" in changes)
         if changes:
             self._ensure_not_frozen(actor, project)
-        task = self._get_visible(actor, task_id)  # as it is now that its project is locked
+        task = self._get_changeable(actor, task_id)  # as it is now that its project is locked
         self._apply(actor, task, changes)
         self.session.commit()
         return self._read(self._reload(task.id))
@@ -119,10 +134,10 @@ class TaskService:
         A change of column is a change of status, with everything that `update` does for one.
         Whether the actor may move it, then the place, are checked before anything is written.
         """
-        task = self._get_movable(actor, task_id)
-        project = self._project_for_change(task.project_id, places=True)
+        task = self._get_changeable(actor, task_id)
+        project = self.project_for_change(task.project_id, places=True)
         self._ensure_not_frozen(actor, project)
-        task = self._get_movable(actor, task_id)  # as it is now that its project is locked
+        task = self._get_changeable(actor, task_id)  # as it is now that its project is locked
         column = self.tasks.column(project.id, data.status)
         placed = _placed(column, task.id, data.after_id)
         if placed == column:
@@ -135,9 +150,10 @@ class TaskService:
         return self._read(self._reload(task.id))
 
     def _apply(self, actor: User, task: Task, changes: dict[str, Any]) -> None:
-        """Change a task the actor may change, with everything that follows from it. The one path
-        for edits and moves; the caller holds the project and commits. Nothing is written to the
-        task itself until the caller flushes or commits, so a move can lock its cards first."""
+        """Change a task the actor may change, with everything that follows from it, telling whoever
+        should hear of it included. The one path for edits and moves; the caller holds the project
+        and commits. It may insert notification rows, but doesn't update the task: that waits for
+        the caller to flush or commit, so a move can lock its cards first."""
         # Only a new assignee is checked: a finished task keeps the person who did it, even
         # after they leave, so re-saving it unchanged must still work.
         reassigned = "assignee_id" in changes and changes["assignee_id"] != task.assignee_id
@@ -153,6 +169,7 @@ class TaskService:
             "blocked_reason" in changes and changes["blocked_reason"] != task.blocked_reason
         )
         newly_blocked = flag_changed and not task.blocked_reason and changes["blocked_reason"]
+        was_crucial = is_crucial(task)
         for field, value in changes.items():
             setattr(task, field, value)
         moved = new_status is not None and new_status != task.status
@@ -168,15 +185,23 @@ class TaskService:
             # Reopened work of someone who has since left or become an admin goes back to the
             # pool, as their open tasks did when that happened.
             task.assignee_id = None
+        # Who hears of it, once the assignee is settled. These rows refer to people and to this
+        # task, so they too come before a move locks its cards.
+        if reassigned:
+            self.inbox.tasks_assigned(actor, task.project, [task])
+        if moved:
+            self.inbox.status_changed(actor, task, newly_assigned=reassigned)
         if newly_blocked and task.status != TaskStatus.COMPLETED:
-            self.notifications.queue_blocked_alert(task, actor)  # in this same transaction
+            self.notifications.alert_blocked(task, actor)
+        elif task.blocked_reason and not was_crucial and is_crucial(task):
+            self.notifications.blocked_task_raised(task, actor)
 
     def delete(self, task_id: int) -> None:
         """Delete a task (admins only, enforced by the route); not in an archived project."""
         task = self.tasks.get(task_id)
         if task is None:
             raise NotFoundError(f"Task {task_id} not found.")
-        self._project_for_change(task.project_id)
+        self.project_for_change(task.project_id)
         self.tasks.delete(task)
         self.session.commit()
 
@@ -208,7 +233,7 @@ class TaskService:
                 field="assignee_id",
             )
 
-    def _project_for_change(self, project_id: int, *, places: bool = False) -> Project:
+    def project_for_change(self, project_id: int, *, places: bool = False) -> Project:
         """The project, locked so an archive or pause can't land between this check and the
         change; 409 if it is archived. Share-locked, so edits run side by side, unless the change
         `places` a card on the board: then exclusively, so columns are ordered one change at a
@@ -226,26 +251,12 @@ class TaskService:
         if not actor.is_admin and not project.ongoing:
             raise ConflictError(FROZEN[project.status])
 
-    def _get_movable(self, actor: User, task_id: int) -> Task:
-        """The card, if the actor may move it: admins any, employees their own. A colleague's card
-        in a project they work on is 403; a project they can't see is 404."""
-        task = self.tasks.get_loaded(task_id)
-        if task is None or not (
-            actor.is_admin
-            or (not task.project.archived and self.projects.is_member(task.project_id, actor.id))
-        ):
-            raise NotFoundError(f"Task {task_id} not found.")
+    def _get_changeable(self, actor: User, task_id: int) -> Task:
+        """The task, if the actor may change or move it: admins any, employees their own. One they
+        may only open is 403, one they can't is 404."""
+        task = self.get_visible(actor, task_id)
         if not actor.is_admin and task.assignee_id != actor.id:
-            raise PermissionDeniedError("Only this task's assignee or an admin can move it.")
-        return task
-
-    def _get_visible(self, actor: User, task_id: int) -> Task:
-        """The task; someone else's, or one in an archived project, is 404 for an employee."""
-        task = self.tasks.get_loaded(task_id)
-        if task is None or not (
-            actor.is_admin or (task.assignee_id == actor.id and not task.project.archived)
-        ):
-            raise NotFoundError(f"Task {task_id} not found.")
+            raise PermissionDeniedError("Only this task's assignee or an admin can change it.")
         return task
 
     def _reload(self, task_id: int) -> Task:

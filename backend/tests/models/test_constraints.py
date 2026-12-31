@@ -7,8 +7,15 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import AIPlan, Notification, Project, Task, User
-from app.models.enums import NotificationKind, NotificationStatus, ProjectStatus, Role, TaskStatus
+from app.models import AIPlan, Notification, Project, Task, User, UserNotification
+from app.models.enums import (
+    NotificationKind,
+    NotificationStatus,
+    ProjectStatus,
+    Role,
+    TaskStatus,
+    UserNotificationKind,
+)
 from tests.factories import make_admin, make_plan, make_project, make_task, make_user
 
 
@@ -263,3 +270,37 @@ def test_deleting_a_task_keeps_its_email_log(db_session: Session) -> None:
     db_session.expire_all()
 
     assert db_session.get(Notification, note.id).task_id is None
+
+
+# the in-app inbox
+
+
+def bell(recipient: User, key: str | None) -> UserNotification:
+    return UserNotification(
+        kind=UserNotificationKind.TASK_ASSIGNED,
+        recipient_id=recipient.id,
+        text="Something happened",
+        dedupe_key=key,
+        created_at=NOW,
+    )
+
+
+def test_an_inbox_dedupe_key_is_unique_when_set(db_session: Session) -> None:
+    employee = make_user(db_session)
+    db_session.add_all([bell(employee, None), bell(employee, None), bell(employee, "k")])
+    db_session.flush()  # rows without a key never clash
+
+    expect_rejected(db_session, bell(employee, "k"))
+
+
+def test_an_inbox_row_needs_a_known_kind(db_session: Session) -> None:
+    employee = make_user(db_session)
+
+    with pytest.raises(IntegrityError), db_session.begin_nested():
+        db_session.execute(
+            text(
+                "INSERT INTO user_notifications (kind, recipient_id, text, created_at) "
+                "VALUES ('gossip', :id, 'x', now())"
+            ),
+            {"id": employee.id},
+        )

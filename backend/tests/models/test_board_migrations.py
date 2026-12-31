@@ -1,4 +1,4 @@
-"""The board's migrations with tasks already in the database, both ways.
+"""The board's migrations, and their merge with the inbox's (M11), with rows there, both ways.
 
 PostgreSQL can roll back a schema change, so each test migrates this session's own schema inside a
 transaction and leaves it as it was.
@@ -16,6 +16,7 @@ from tests.conftest import alembic_config
 BEFORE_BOARD = "40e164d2dbde"
 REVIEW_STATUS = "b61f0c7a2e94"
 TASK_POSITION = "e4a8d25c9b13"
+TASK_COMMENTS = "a94c3e5d7b12"  # the last of M11's, a branch from the same parent
 
 Migrate = Callable[[str, str], None]
 
@@ -150,3 +151,59 @@ def test_the_whole_milestone_goes_back_with_tasks_on_the_board(
 
     migrate("upgrade", TASK_POSITION)
     assert connection.scalar(text("SELECT position FROM tasks")) == 1
+
+
+# the merge with M11's branch
+
+
+def add_comment_and_mention(connection: Connection, task_id: int) -> None:
+    row = {"task": task_id, "author": connection.scalar(text("SELECT min(id) FROM users"))}
+    connection.execute(
+        text(
+            "INSERT INTO comments (task_id, author_id, body, created_at)"
+            " VALUES (:task, :author, 'Hello', now())"
+        ),
+        row,
+    )
+    connection.execute(
+        text(
+            "INSERT INTO user_notifications (recipient_id, kind, task_id, text, created_at)"
+            " VALUES (:author, 'mentioned', :task, 'Mentioned you', now())"
+        ),
+        row,
+    )
+
+
+@pytest.mark.parametrize("first", [TASK_COMMENTS, TASK_POSITION], ids=["inbox", "board"])
+def test_a_database_that_had_either_branch_first_gets_the_other(
+    connection: Connection, migrate: Migrate, first: str
+) -> None:
+    migrate("downgrade", BEFORE_BOARD)
+    task = add_task(connection, add_project(connection, "board"), "in_progress")
+
+    migrate("upgrade", first)
+    migrate("upgrade", "head")
+
+    assert statuses(connection) == {task: "in_progress"}
+    assert connection.scalar(text("SELECT position FROM tasks")) == 1
+    connection.execute(text("UPDATE tasks SET status = 'review'"))
+    add_comment_and_mention(connection, task)
+
+
+def test_both_milestones_go_back_and_forward_together_with_rows_of_each(
+    connection: Connection, migrate: Migrate
+) -> None:
+    migrate("downgrade", BEFORE_BOARD)
+    task = add_task(connection, add_project(connection, "board"), "todo")
+    migrate("upgrade", "head")
+    connection.execute(text("UPDATE tasks SET status = 'review'"))
+    add_comment_and_mention(connection, task)
+
+    migrate("downgrade", BEFORE_BOARD)
+    assert statuses(connection) == {task: "in_progress"}
+
+    migrate("upgrade", "head")
+    assert statuses(connection) == {task: "in_progress"}
+    assert connection.scalar(text("SELECT position FROM tasks")) == 1
+    for table in ("comments", "user_notifications"):  # the older schema had nowhere for them
+        assert connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0

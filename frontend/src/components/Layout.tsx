@@ -4,11 +4,13 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { useLogout, useMe } from "../api/auth";
 import { useProjects } from "../api/projects";
+import { PHONE, useMediaQuery } from "../hooks/useMediaQuery";
+import { NotificationBell } from "./NotificationBell";
 import { Avatar } from "./ui/Avatar";
 
 const SIDEBAR_PROJECTS = 8;
 
-/** App shell: sidebar navigation by role, the person's projects, who is signed in. */
+/** App shell: the bell, sidebar navigation by role, the person's projects, who is signed in. */
 export function Layout() {
   const { data: me } = useMe();
   const isAdmin = me?.role === "admin";
@@ -17,6 +19,7 @@ export function Layout() {
   const location = useLocation();
   const projects = useProjects("", 0).data?.items ?? [];
   const [navOpen, setNavOpen] = useState(false);
+  const isPhone = useMediaQuery(PHONE); // one bell: in the phone's top bar, else at the top of the sidebar
   const toggle = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const main = useRef<HTMLElement>(null);
@@ -70,6 +73,7 @@ export function Layout() {
           {navOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
         <span className="brand-name">TaskFlow</span>
+        {isPhone && <NotificationBell />}
       </header>
 
       <aside
@@ -82,6 +86,7 @@ export function Layout() {
         <div className="sidebar-brand">
           <span className="brand-mark" aria-hidden="true" />
           <span className="brand-name">TaskFlow</span>
+          {!isPhone && <NotificationBell />}
         </div>
         <nav className="sidebar-nav" aria-label="Main">
           {isAdmin && (

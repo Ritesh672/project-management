@@ -1,12 +1,12 @@
 import { Columns3, LayoutDashboard, List, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { useMe } from "../api/auth";
 import { ApiError } from "../api/client";
 import { currentPlan, useProjectPlans } from "../api/plans";
 import { useArchiveProject, useDeleteProject, useProject, useProjectAction } from "../api/projects";
-import { TASK_PAGE_SIZE, useProjectTasks } from "../api/tasks";
+import { TASK_PAGE_SIZE, useProjectTasks, useTask } from "../api/tasks";
 import type { Task } from "../api/types";
 import { useUsers } from "../api/users";
 import { EmptyState, ErrorBanner, SkeletonRows } from "../components/Feedback";
@@ -33,10 +33,53 @@ import { isFiltered, NO_FILTERS, useProjectView, useTaskFilters, type ProjectVie
 function ProjectNotFound() {
   return (
     <EmptyState title="Project not found">
-      <p>It may have been deleted, or the link is wrong.</p>
+      <p>It may have been deleted or archived, or the link is wrong.</p>
       <Link to="/projects">Back to projects</Link>
     </EmptyState>
   );
+}
+
+/** A notification's task that no longer opens: an ordinary end of its story, not a fault. */
+function TaskUnavailable({ isAdmin }: { isAdmin: boolean }) {
+  return (
+    <EmptyState title="That task isn't available any more">
+      <p>
+        {isAdmin
+          ? "It has been deleted since."
+          : "It may have been deleted, its project archived, or you no longer have tasks in that project."}
+      </p>
+      <Link to="/notifications">Back to notifications</Link>
+    </EmptyState>
+  );
+}
+
+/** `?task=12`, as notifications link: that task to open over the page, whoever holds it. */
+function useLinkedTask(projectId: number, open: (task: Task) => void) {
+  const [params, setParams] = useSearchParams();
+  const id = parseId(params.get("task") ?? undefined);
+  const task = useTask(id);
+  const found = id !== null && task.isSuccess && !task.isFetching ? task.data : null; // never a cached copy
+  useEffect(() => {
+    if (found?.project.id !== projectId) return;
+    open(found);
+    // It has done its job: closing the task, Back or a reload shouldn't open it again.
+    setParams(
+      (current) => {
+        const rest = new URLSearchParams(current);
+        rest.delete("task");
+        return rest;
+      },
+      { replace: true },
+    );
+  }, [found, projectId]); // open and setParams are new on every render; only the task should trigger this
+  const missing = task.error instanceof ApiError && task.error.status === 404;
+  return {
+    asked: id !== null,
+    opening: id !== null && task.isFetching,
+    gone: id !== null && (missing || (!!found && found.project.id !== projectId)),
+    error: id !== null && !missing ? task.error : null,
+    retry: () => void task.refetch(),
+  };
 }
 
 export function ProjectPage() {
@@ -70,6 +113,7 @@ export function ProjectPage() {
   }, [notice, projectId]);
   const [editingProject, setEditingProject] = useState(false);
   const [taskForm, setTaskForm] = useState<Task | "new" | null>(null);
+  const linked = useLinkedTask(projectId, setTaskForm);
   const archive = useArchiveProject();
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const archived = !!project.data?.archived_at;
@@ -94,7 +138,8 @@ export function ProjectPage() {
 
   const correcting = usePastEndGuard(tasks.data, (offset) => setFilters({ page: offset / TASK_PAGE_SIZE + 1 }));
 
-  if (id === null || (project.error instanceof ApiError && project.error.status === 404)) return <ProjectNotFound />;
+  if (id === null || (project.error instanceof ApiError && project.error.status === 404))
+    return linked.asked ? <TaskUnavailable isAdmin={isAdmin} /> : <ProjectNotFound />;
   if (project.isPending) return <SkeletonRows rows={3} label="Loading project" />;
   if (project.error) return <ErrorBanner error={project.error} />;
   const p = project.data;
@@ -197,6 +242,15 @@ export function ProjectPage() {
         </ul>
       </PageHeader>
 
+      <p className="sr-only" role="status">
+        {linked.opening && "Opening the task"}
+      </p>
+      {linked.gone && (
+        <div className="banner banner-hold" role="status">
+          That task isn't available any more. <Link to="/notifications">Back to notifications</Link>
+        </div>
+      )}
+      <ErrorBanner error={linked.error} onRetry={linked.retry} />
       {/* the page stays mounted when moving to another project: a refusal belongs to its own */}
       {hold.variables?.id === projectId && <ErrorBanner error={hold.error} />}
       {/* while the dialog is open it shows its own error; the page's would repeat it behind the backdrop */}

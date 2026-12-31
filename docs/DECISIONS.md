@@ -97,8 +97,8 @@ REST under `/api`, resources as nouns, paged lists (`limit`, `offset`, `total`).
 everything, `{"error": {"code", "message", "details", "request_id"}}`, from one place
 (`core/errors.py`, `register_error_handlers`), so the app has one way to show an error: 401 not
 signed in, 403 not allowed, 404 missing, 409 a conflict such as a taken name, 422 invalid input
-with each failing field in `details` (the forms show it beside the field). Someone else's task is a
-404 for an employee, not a 403, so its existence isn't revealed. The API reference is generated
+with each failing field in `details` (the forms show it beside the field). A task outside their
+projects is a 404 for an employee, not a 403, so its existence isn't revealed. The API reference is generated
 from the app (`api/reference.py`, `docs/API.md`), with who may call each operation read from its
 dependencies (`api/openapi.py`), and a test fails when it falls behind.
 
@@ -151,7 +151,9 @@ of their column (`TaskService._set_status`).
 **Two migrations for one milestone.** The plan was one each, but Review and card order are separate
 commits, each complete with its own schema, and a committed migration is never edited: so
 `b61f0c7a2e94` adds the status and `e4a8d25c9b13` the position. Notifications (M11) started from the
-same parent, so merging `main` in adds a merge revision that joins the two. *Cost:* more files to read.
+same parent, so when the two met Alembic had two heads and `upgrade head` was ambiguous: the merge
+revision `c5d92e7a1f46` joins them. It changes nothing itself, and a database that had either branch
+first gets the other one's migrations. *Cost:* more files to read.
 
 ## Slow work: the worker and the queue
 
@@ -183,8 +185,50 @@ takes about a minute per 10,000 characters (`ai/pacer.py` keeps under them).
 Reminders, escalations, blocked alerts and the Monday report are composed by
 `services/notifications.py` and sent by the worker (`worker/sender.py`) through `mail/mailer.py`.
 Each row has a dedupe key, unique while it is queued or sent, so nothing is sent twice; a
-reminder's and an escalation's key include the due date, so moving a date re-arms them. Email is off until `SMTP_HOST` is set; for a demo, Mailpit catches everything and
+reminder's and an escalation's key include the due date, so moving a date re-arms them. Reminders and
+blocked alerts are emailed only for High priority tasks (see *In-app notifications*). Email is off until
+`SMTP_HOST` is set, and the 9:00 job still rings the bells; for a demo, Mailpit catches everything and
 delivers nothing.
+
+## Comments and mentions
+
+**Members can open every task of their project.** A mention must never lead to "not found", and a
+team can't discuss work it can't see, so a project's members can open its tasks, read-only unless a
+task is theirs. Lists and counts didn't change: an employee's screens still show only their own work.
+Outsiders still get a 404; a member who tries to change a colleague's task gets a 403, because its
+existence is no longer a secret. *Cost:* colleagues can read each other's task details, such as why
+one is blocked.
+
+**The server decides who is mentioned** (`services/mentions.py`), from the text and the project's
+members, rather than trusting a list of ids from the browser. Two members with the same name are both
+told: a needless notification costs less than a missed one. *Cost:* a mistyped name notifies nobody.
+
+**Plain text, no editing.** No editor library, nothing to sanitise, and a reply always follows what
+was really said. A wrong comment is deleted and written again.
+
+## In-app notifications
+
+**A bell for everything, email for the crucial.** A daily reminder per task by email becomes noise,
+and noise gets filtered, including the one that mattered. So every event rings the bell, and only a
+High priority task (due soon, overdue or blocked) or a late task nobody is moving also emails. One
+function decides (`is_crucial` in `services/notifications.py`), when the email is queued and again
+just before it is sent, so a task lowered from High in between isn't emailed. It is a fixed rule with
+no settings page: one thing to explain, and nothing to configure wrongly. *Cost:* someone who never
+opens the app misses the normal ones.
+
+**Rows written with the change.** Assignments and status changes insert `user_notifications` rows in
+the transaction that makes the change (`services/inbox.py`), so there is never a notification about
+something that didn't happen, or a change nobody heard of. The sentence is saved, not rebuilt, so
+history survives renames and deletions and can't reveal what a person may no longer see. *Cost:* an
+old row can use an old name.
+
+**Polling, not a live connection.** The app asks for the unread count every 30 seconds: one indexed
+count. WebSockets would need long-lived connections through nginx and a way to pass events between
+processes. *Cost:* the bell can be half a minute late, which doesn't matter for this work.
+
+**Separate from the email outbox.** `notifications` is a queue with attempts, retries and server
+replies; an inbox row has a reader and a read time. One table for both would leave half its columns
+empty in every row.
 
 ## Testing
 
