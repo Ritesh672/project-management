@@ -18,10 +18,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
-from app.api.deps import SESSION_COOKIE
+from app.api.deps import SESSION_COOKIE, get_storage
 from app.core.clock import get_clock
 from app.core.config import get_settings
 from app.core.security import create_session_token
+from app.core.storage import FileStorage
 from app.db.session import get_db
 from app.main import app
 from app.models import User
@@ -83,10 +84,17 @@ def clock() -> FrozenClock:
 
 
 @pytest.fixture()
-def client(db_session: Session, clock: FrozenClock) -> Iterator[TestClient]:
-    """HTTP client whose requests share the test's database session and clock."""
+def storage(tmp_path: Path) -> FileStorage:
+    """Uploaded files go to the test's own folder, made by the first one."""
+    return FileStorage(tmp_path / "uploads")
+
+
+@pytest.fixture()
+def client(db_session: Session, clock: FrozenClock, storage: FileStorage) -> Iterator[TestClient]:
+    """HTTP client whose requests share the test's database session, clock and uploads folder."""
     app.dependency_overrides[get_db] = lambda: db_session
     app.dependency_overrides[get_clock] = lambda: clock
+    app.dependency_overrides[get_storage] = lambda: storage
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

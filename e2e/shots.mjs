@@ -1,7 +1,7 @@
 // Screenshots of the main screens, as an admin and as an employee, at laptop and phone widths:
 // Home, projects, a project's overview, table and board, Plan with AI (form and review), all
 // tasks, the task form, people, archiving a project, the bell, the Notifications page, a task with its
-// comments, a project's issues, an issue and its form, and the employee's My work. The tester runs `seed-sample` first, so the charts have history.
+// comments and files, an image's preview, a project's issues, an issue and its form, and the employee's My work. The tester runs `seed-sample` first, so the charts have history.
 // The frontend agent, the reviewer and the tester look at these against the UI checklist
 // (.claude/skills/taskflow-ui/review-checklist.md). scripts/tester.py runs this after the checks.
 //
@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
 
-import { ADMIN, BASE, EMPLOYEE, PASSWORD, apiOf } from "./lib.mjs";
+import { ADMIN, BASE, EMPLOYEE, PASSWORD, apiOf, png } from "./lib.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const sha = process.env.SHOTS_SHA ?? execSync("git rev-parse --short HEAD", { cwd: ROOT }).toString().trim();
@@ -171,6 +171,25 @@ async function discuss(browser, api, project) {
   return task;
 }
 
+/** Files on the discussed task and on the project itself, one with a name that has to wrap. */
+async function papers(browser, api, project, task) {
+  if ((await api.get(`/projects/${project.id}/attachments`)).length > 0) return;
+  const page = await session(browser, "ravi@example.com", "desktop");
+  const image = (name) => ({ name, mimeType: "image/png", buffer: png(1200, 750) });
+  const pdf = (name) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n".padEnd(90_000)) });
+  for (const [where, file] of [
+    [`/tasks/${task.id}`, pdf("Landing page brief.pdf")],
+    [`/tasks/${task.id}`, image("Landing_page_with_the_form_beside_the_hero_and_the_new_sizes_for_phones_and_tablets_v4.png")],
+    [`/tasks/${task.id}`, image("Landing page.png")],
+    [`/projects/${project.id}`, pdf("Campaign plan.pdf")],
+    [`/projects/${project.id}`, image("Site map.png")],
+  ]) {
+    const response = await page.request.post(`${BASE}/api${where}/attachments`, { multipart: { file } });
+    if (!response.ok()) throw new Error(`${file.name}: ${response.status()}`);
+  }
+  await page.context().close();
+}
+
 /**
  * Issues in every status and severity on the project, one of them (returned) with a history and a
  * discussion, and one with a title as long as they get.
@@ -265,6 +284,7 @@ try {
   const setup = await session(browser, ADMIN, "desktop");
   const project = await showcase(apiOf(setup));
   const discussed = await discuss(browser, apiOf(setup), project);
+  await papers(browser, apiOf(setup), project, discussed);
   const issue = await troubles(browser, apiOf(setup), project);
   await setup.context().close();
 
@@ -289,6 +309,7 @@ try {
     await shoot(admin, `admin-projects-${size}`);
     await admin.goto(`${BASE}/projects/${project.id}?view=overview`);
     await admin.waitForSelector(".bar-list");
+    await admin.waitForSelector(".file-list");
     await shoot(admin, `admin-overview-${size}`);
     await admin.goto(`${BASE}/tasks?overdue=true`);
     await admin.waitForSelector("table");
@@ -361,7 +382,12 @@ try {
     // the task form with its comments beside it
     await admin.goto(`${BASE}/projects/${project.id}?task=${discussed.id}`);
     await admin.waitForSelector("dialog[open] .comment-list");
+    await admin.waitForSelector("dialog[open] .file-list");
     await shootDialog(admin, `admin-task-comments-${size}`);
+    await admin.click("[aria-label='Preview Landing page.png']");
+    await admin.waitForSelector(".preview:not(:has([role=status]))");
+    await shoot(admin, `admin-file-preview-${size}`);
+    await admin.keyboard.press("Escape");
     await admin.keyboard.press("Escape");
     // the Issues tab, one issue, and the form to edit it
     await admin.goto(`${BASE}/projects/${project.id}?view=issues`);
@@ -403,6 +429,7 @@ try {
     // a colleague's task, read-only, with the mention list open
     await employee.goto(`${BASE}/projects/${project.id}?task=${discussed.id}`);
     await employee.waitForSelector("dialog[open] .comment-list");
+    await employee.waitForSelector("dialog[open] .file-list");
     await shootDialog(employee, `employee-colleague-task-${size}`);
     await employee.focus("dialog[open] textarea");
     await employee.keyboard.type("Thanks, @");

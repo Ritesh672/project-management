@@ -13,6 +13,8 @@ argon2-cffi>=23.1
 pyjwt>=2.9
 # calls the hosted model API (OpenAI-compatible)
 httpx>=0.27
+# reads multipart forms: FastAPI needs it for file uploads (M14)
+python-multipart>=0.0.18
 # the worker's schedule (plans now, emails from M6); 4.x is a different API
 apscheduler>=3.10,<4
 # email templates with HTML escaping (M6)

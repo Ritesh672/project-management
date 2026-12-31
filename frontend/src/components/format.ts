@@ -97,6 +97,13 @@ export function daysLeftLabel(deadline: string, today = localToday()): string {
   return `${-days} ${days === -1 ? "day" : "days"} late`;
 }
 
+/** A file's size: "512 bytes", "240 KB", "2.4 MB" (1 MB is 1024 KB, as the upload limit counts). */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+  const kb = Math.round(bytes / 1024);
+  return kb < 1024 ? `${kb} KB` : `${Number((bytes / 1024 / 1024).toFixed(1))} MB`;
+}
+
 /** Initials for an avatar: first letters of the first and last name. */
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/);

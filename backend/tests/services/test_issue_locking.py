@@ -31,7 +31,7 @@ from app.services.tasks import TaskService
 from app.services.users import UserService
 from tests.factories import make_admin, make_issue, make_project, make_task, make_user
 from tests.fakes import FrozenClock
-from tests.services.test_board_locking import in_background
+from tests.services.test_board_locking import NO_FILES, in_background
 from tests.services.test_locking import (
     impatient,
     production_session,
@@ -439,8 +439,8 @@ def test_a_deletion_and_a_deactivation_never_deadlock_over_issues(
 
     def remove(session: Session, ids: Ids, clock: FrozenClock) -> object:
         if what == "task":
-            return TaskService(session, clock, get_settings()).delete(ids["task"])
-        return ProjectService(session, clock).delete(ids["project"])
+            return TaskService(session, clock, get_settings()).delete(ids["task"], NO_FILES)
+        return ProjectService(session, clock).delete(ids["project"], NO_FILES)
 
     with production_session(engine) as editing:
         IssueRepository(editing).get_for_change(about_one_task[1])
@@ -462,7 +462,7 @@ def test_deleting_a_task_that_someone_else_just_deleted_is_a_404(
     engine: Engine, ids: Ids, clock: FrozenClock
 ) -> None:
     def remove(session: Session) -> None:
-        TaskService(session, clock, get_settings()).delete(ids["task"])
+        TaskService(session, clock, get_settings()).delete(ids["task"], NO_FILES)
 
     with production_session(engine) as first:
         first.execute(delete(Task).where(Task.id == ids["task"]))

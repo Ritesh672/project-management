@@ -8,8 +8,10 @@ from sqlalchemy.orm import Session
 from app.core.clock import Clock
 from app.core.config import Settings
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError, PermissionDeniedError
+from app.core.storage import FileStorage
 from app.models import Project, Task, User
 from app.models.enums import ProjectStatus, TaskStatus
+from app.repositories.attachments import AttachmentRepository
 from app.repositories.issues import IssueRepository
 from app.repositories.projects import ProjectRepository
 from app.repositories.tasks import TaskRepository
@@ -198,10 +200,11 @@ class TaskService:
         elif task.blocked_reason and not was_crucial and is_crucial(task):
             self.notifications.blocked_task_raised(task, actor)
 
-    def delete(self, task_id: int) -> None:
-        """Delete a task (admins only, enforced by the route); not in an archived project. The
-        database unlinks its issues (SET NULL), in no particular order, so they are locked in id
-        order first."""
+    def delete(self, task_id: int, storage: FileStorage) -> None:
+        """Delete a task and its files (admins only, enforced by the route); not in an archived
+        project. The database unlinks its issues (SET NULL), in no particular order, so they are
+        locked in id order first. The files go once the delete is saved; the project's lock keeps
+        new ones out."""
         task = self.tasks.get(task_id)
         if task is None:
             raise NotFoundError(f"Task {task_id} not found.")
@@ -210,8 +213,10 @@ class TaskService:
         if task is None:  # someone else deleted it while this waited
             raise NotFoundError(f"Task {task_id} not found.")
         self.issues.lock_linked(task.id)
+        keys = AttachmentRepository(self.session).keys_of_task(task.id)
         self.tasks.delete(task)
         self.session.commit()
+        storage.remove(*keys)
 
     # rules and helpers
 

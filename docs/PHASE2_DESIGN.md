@@ -305,3 +305,20 @@ Settled after this document was approved, before M9 began:
    optional, adds `issue_id`, and adds the exactly-one CHECK.
 3. **Migrations.** One per milestone, except the merge revision that joins the two Alembic heads in
    M12 (the planned conflict).
+4. **Attachments, settled before M14.**
+   - **Names.** The last extension must match the type found in the bytes, so a PDF named `.png` and
+     `photo.png.exe` are refused with 415. Extra dots are fine: `Screenshot 10.36.57.png` is an
+     ordinary name. A name holding `/`, `\` or a control character is refused with 422.
+   - **Limit.** 20 files on a task and 20 on the project itself; the next one is refused with 409. With
+     10 MB a file, this bounds the disk one task can use. It is one constant.
+   - **Sign-in comes after the upload is read.** FastAPI reads a form before it runs the route's
+     access check, so nginx's 12 MB limit is what stops a huge request from someone not signed in.
+     nginx answers it with the API's own error shape.
+   - **Files and rows.** The row is the truth. A file is written before its row is committed and removed
+     if that fails; it is deleted only after the row's deletion is committed. A crash in between can
+     leave a file nobody can reach. A row without its file is possible only if the database connection
+     is lost at the very moment of the commit; it answers 404 and can be deleted.
+   - **Backup order.** The database is dumped before the files are archived, so a file added in between
+     is spare. A file deleted in between can be missing from that backup; its row then answers 404.
+   - **Build order.** T41, T43, then T42. The screens were written alongside, against the agreed API,
+     and committed last, on finished storage.

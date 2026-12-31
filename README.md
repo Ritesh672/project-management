@@ -333,8 +333,7 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 - Setting a new password doesn't end sessions open elsewhere (they expire within 12 hours);
   deactivating someone does, at once.
 - A board column shows its first 100 cards; the rest are in the table.
-- No two-factor sign-in yet; no attachments. These and other ideas are listed at the
-  end of `docs/BACKLOG.md`.
+- No two-factor sign-in yet. This and other ideas are listed at the end of `docs/BACKLOG.md`.
 - AI planning needs a free Groq key and the worker running; without them the app works, without
   the planner. Planning a long meeting takes about a minute per 10,000 characters.
 

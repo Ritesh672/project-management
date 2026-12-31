@@ -176,10 +176,61 @@ start https://<vm-ip>/docs      # Swagger UI
 | Logs | `docker compose logs -f api worker` |
 | Test email | `docker compose exec worker python -m app.cli check-mail you@example.com` |
 | Restart | `docker compose restart` |
-| Backup now | `./deploy/backup.sh` → `backups/taskflow-<date>.sql.gz` |
+| Backup now | `./deploy/backup.sh` → `backups/taskflow-<date>.sql.gz` (the database) and `backups/taskflow-uploads-<date>.tar.gz` (the attached files) |
 | Nightly backup | `crontab -e` → `0 2 * * * /opt/taskflow/deploy/backup.sh` |
-| Restore | `gunzip -c backups/<file>.sql.gz \| docker compose exec -T db psql -U taskflow taskflow` |
+| Restore | see section 9 |
 | Roll back | `git checkout <previous-tag> && ./deploy/deploy.sh`; after a bad migration, restore the snapshot |
+
+## 9. Restore a backup
+
+A backup is two files of the same date: the database, and the files people attached. Restore both.
+**This replaces everything in the app with what was there when the backup was made**, so back up the
+present state first with `./deploy/backup.sh`. That run writes over a backup made earlier today, so if
+today's is the one you want to restore:
+1. copy today's two files out of `backups/`;
+2. run `./deploy/backup.sh`;
+3. move the two files it made to another folder: they are the present state, not what you restore;
+4. copy the first two back into `backups/`.
+
+Set the date in the third line and paste the whole block, brackets included: they make it stop at the
+first failure instead of carrying on.
+
+```bash
+(
+set -euo pipefail; cd /opt/taskflow
+day=2027-01-11                                   # the date in the two file names
+
+# Is the backup there and whole? Nothing has been touched yet.
+gunzip -c "backups/taskflow-$day.sql.gz" | tail -n 8 | grep 'dump complete'
+gzip -t "backups/taskflow-uploads-$day.tar.gz"
+echo OK
+
+docker compose stop api worker                   # nobody writes meanwhile
+# the dump needs an empty database
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists --force "$POSTGRES_DB"'
+docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+gunzip -c "backups/taskflow-$day.sql.gz" |
+  docker compose exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"'
+docker compose run --rm --no-deps -T api tar -C /app -xzf - < "backups/taskflow-uploads-$day.tar.gz"
+
+docker compose start api worker                  # the API brings an older schema up to date
+docker compose restart frontend                  # nginx looks up the API's address only once
+echo RESTORED
+)
+```
+- **No `OK`:** it stopped before touching anything. That backup is missing or cut short: use another.
+- **`OK` but no `RESTORED`:** the app is still stopped. Put right what the last message says and paste the
+  block again; it starts from the beginning.
+- One `set_config` table and several `setval` tables from psql are normal.
+
+Then check `curl -k https://localhost/api/health` (`curl http://localhost/api/health` on a server without
+HTTPS), and open a project's file in the app.
+
+- The database is dumped before the files are archived. A file deleted between the two is listed but
+  answers "not found": delete its line.
+- Files added since the backup stay on the volume with no row naming them. They do no harm.
+- `docker compose down -v` deletes both volumes, the database and the files. Plain `down`, a rebuild and
+  `deploy.sh` keep them.
 
 ## Troubleshooting
 
@@ -189,4 +240,4 @@ start https://<vm-ip>/docs      # Swagger UI
 | Page times out | lab firewall or VLAN routing; `sudo ufw status` shows 80 and 443 allowed |
 | `/api/health` 502 | `docker compose ps`; `docker compose logs api` (usually a wrong DB password in `.env`) |
 | `check-llm` fails | see section 5a; the app keeps working without AI |
-| Changed DB password, login fails | Postgres reads it only on first start: `ALTER USER` inside the db container, or `docker compose down -v` (wipes data) |
+| Changed DB password, login fails | Postgres reads it only on first start: `ALTER USER` inside the db container, or `docker compose down -v` (wipes data, attached files too) |

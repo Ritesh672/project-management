@@ -115,7 +115,8 @@ export default async function (browser, check) {
   await employee.waitForSelector("dialog[open]");
   const details = await employee.locator("dialog[open]").innerText();
   check.ok(
-    details.includes("Cover sign-in, projects and tasks.") && !(await employee.locator("dialog[open] input").count()),
+    details.includes("Cover sign-in, projects and tasks.") &&
+      !(await employee.locator("dialog[open] input:not([type=file])").count()),
     "an employee can open a task and read its description, without edit fields",
   );
   await employee.keyboard.press("Escape");

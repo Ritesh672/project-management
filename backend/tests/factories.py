@@ -2,12 +2,14 @@
 
 from datetime import UTC, date, datetime
 from itertools import count
+from uuid import uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AIPlan, Issue, Project, Task, User
+from app.models import AIPlan, Attachment, Issue, Project, Task, User
 from app.models.enums import (
+    FileType,
     IssueSeverity,
     IssueStatus,
     PlanError,
@@ -181,3 +183,32 @@ def make_issue(
     session.add(issue)
     session.flush()
     return issue
+
+
+def make_attachment(
+    session: Session,
+    *,
+    project: Project,
+    uploader: User,
+    task: Task | None = None,
+    filename: str = "photo.png",
+    content_type: FileType = FileType.PNG,
+    size_bytes: int = 67,
+    storage_key: str | None = None,
+    created_at: datetime = datetime(2027, 1, 10, tzinfo=UTC),
+) -> Attachment:
+    """A file's row, on `task` or else on the project itself. It writes no bytes: a test that needs
+    them stores them under `storage_key`."""
+    attachment = Attachment(
+        project_id=project.id,
+        task_id=task.id if task else None,
+        filename=filename,
+        content_type=content_type,
+        size_bytes=size_bytes,
+        storage_key=storage_key or uuid4().hex,
+        uploaded_by_id=uploader.id,
+        created_at=created_at,
+    )
+    session.add(attachment)
+    session.flush()
+    return attachment

@@ -7,7 +7,8 @@ COPY requirements.txt constraints.txt ./
 RUN pip install --no-cache-dir -c constraints.txt -r requirements.txt
 
 COPY . .
-RUN useradd --create-home appuser && chown -R appuser /app
+# a new uploads volume takes the owner of the folder it covers, so appuser must own one here
+RUN useradd --create-home appuser && mkdir -p uploads && chown -R appuser /app
 USER appuser
 
 EXPOSE 8000
