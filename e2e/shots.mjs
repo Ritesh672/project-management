@@ -173,7 +173,8 @@ async function discuss(browser, api, project) {
 
 /** Files on the discussed task and on the project itself, one with a name that has to wrap. */
 async function papers(browser, api, project, task) {
-  if ((await api.get(`/projects/${project.id}/attachments`)).length > 0) return;
+  const existing = await api.get(`/projects/${project.id}/attachments`);
+  if (existing.some((file) => file.filename === "Site map.png")) return; // added last, so all are there
   const page = await session(browser, "ravi@example.com", "desktop");
   const image = (name) => ({ name, mimeType: "image/png", buffer: png(1200, 750) });
   const pdf = (name) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n".padEnd(90_000)) });
