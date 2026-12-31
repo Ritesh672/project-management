@@ -126,7 +126,9 @@ def test_manager_with_projects_cannot_be_deleted(db_session: Session) -> None:
 @pytest.mark.parametrize("hours", [0, 80.5])
 def test_estimate_outside_range_is_rejected(db_session: Session, hours: float) -> None:
     project = make_project(db_session, manager=make_admin(db_session))
-    expect_rejected(db_session, Task(project_id=project.id, title="T", estimate_hours=hours))
+    expect_rejected(
+        db_session, Task(project_id=project.id, title="T", estimate_hours=hours, position=1)
+    )
 
 
 def test_estimate_upper_boundary_is_accepted(db_session: Session) -> None:
@@ -137,12 +139,19 @@ def test_estimate_upper_boundary_is_accepted(db_session: Session) -> None:
 def test_completed_at_must_match_completed_status(db_session: Session) -> None:
     project = make_project(db_session, manager=make_admin(db_session))
     expect_rejected(
-        db_session, Task(project_id=project.id, title="Done", status=TaskStatus.COMPLETED)
+        db_session,
+        Task(project_id=project.id, title="Done", status=TaskStatus.COMPLETED, position=1),
     )
     expect_rejected(
         db_session,
-        Task(project_id=project.id, title="Todo", completed_at=datetime.now(UTC)),
+        Task(project_id=project.id, title="Todo", completed_at=datetime.now(UTC), position=1),
     )
+
+
+def test_a_task_without_a_place_on_the_board_is_rejected(db_session: Session) -> None:
+    """No default: a new way to make tasks that forgets the column's end fails at once."""
+    project = make_project(db_session, manager=make_admin(db_session))
+    expect_rejected(db_session, Task(project_id=project.id, title="T"))
 
 
 def test_unknown_status_is_rejected_by_the_database(db_session: Session) -> None:
@@ -150,8 +159,9 @@ def test_unknown_status_is_rejected_by_the_database(db_session: Session) -> None
     with pytest.raises(IntegrityError):
         db_session.execute(
             text(
-                "INSERT INTO tasks (project_id, title, status, priority, estimate_hours, source) "
-                "VALUES (:p, 'T', 'blocked', 'low', 1, 'manual')"
+                "INSERT INTO tasks "
+                "(project_id, title, status, priority, estimate_hours, source, position) "
+                "VALUES (:p, 'T', 'blocked', 'low', 1, 'manual', 1)"
             ),
             {"p": project.id},
         )

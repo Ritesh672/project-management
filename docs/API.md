@@ -26,7 +26,7 @@ that failed validation (422); `request_id` matches the `X-Request-ID` header and
 - [auth](#auth): 4 endpoints
 - [people](#people): 5 endpoints
 - [projects](#projects): 12 endpoints
-- [tasks](#tasks): 6 endpoints
+- [tasks](#tasks): 7 endpoints
 - [me](#me): 1 endpoint
 - [dashboard](#dashboard): 1 endpoint
 - [ai plans](#ai-plans): 7 endpoints
@@ -558,6 +558,7 @@ Query parameters:
 | Name | Type | Required | Notes |
 |---|---|---|---|
 | `status` | list of [TaskStatus](#taskstatus) | no | Repeat for several |
+| `priority` | list of [TaskPriority](#taskpriority) | no | Repeat for several |
 | `assignee_id` | integer or null | no |  |
 | `unassigned` | boolean | no | default `false` |
 | `q` | string or null | no | at most 100 characters; Words to find in the title or description |
@@ -626,6 +627,7 @@ Query parameters:
 | Name | Type | Required | Notes |
 |---|---|---|---|
 | `status` | list of [TaskStatus](#taskstatus) | no | Repeat for several |
+| `priority` | list of [TaskPriority](#taskpriority) | no | Repeat for several |
 | `assignee_id` | integer or null | no |  |
 | `unassigned` | boolean | no | default `false` |
 | `q` | string or null | no | at most 100 characters; Words to find in the title or description |
@@ -726,6 +728,36 @@ Responses:
 | 403 | Admins only | [ErrorResponse](#errorresponse) |
 | 404 | No such task or project, or not one of yours | [ErrorResponse](#errorresponse) |
 | 409 | The project is archived | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `PATCH /api/tasks/{task_id}/move`
+
+**Move a card on the board** · **Access:** signed in
+
+The card goes to the `status` column, right after `after_id` or, when null, at the top. A change of column changes the status, as an edit does; moving it to where it already is changes nothing.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `task_id` | integer | yes | Record id |
+
+Body (application/json, [TaskMove](#taskmove)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `status` | [TaskStatus](#taskstatus) | yes |  |
+| `after_id` | integer or null | yes | The task it follows in that column; null for the top of the column |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | [TaskRead](#taskread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Employees may only move their own cards | [ErrorResponse](#errorresponse) |
+| 404 | No such task, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 409 | `after_id` is no longer in that column; or the project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
 ## me
@@ -1474,6 +1506,15 @@ The first tasks of a group (at most 50) and how many there are in all.
 | `items` | list of [TaskRead](#taskread) | yes |  |
 | `total` | integer | yes |  |
 
+### TaskMove
+
+Where a card goes on its project's board: a column, and the card right above it there.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `status` | [TaskStatus](#taskstatus) | yes |  |
+| `after_id` | integer or null | yes | The task it follows in that column; null for the top of the column |
+
 ### TaskPriority
 
 Task priority; sorted by meaning, not alphabetically.
@@ -1493,6 +1534,7 @@ A task as the API shows it; `is_overdue` uses the team's "today".
 | `description` | string or null | yes |  |
 | `job_role` | string or null | yes |  |
 | `status` | [TaskStatus](#taskstatus) | yes |  |
+| `position` | integer | yes | Place in its board column from the top; only the order counts, gaps are normal |
 | `priority` | [TaskPriority](#taskpriority) | yes |  |
 | `estimate_hours` | number | yes |  |
 | `due_date` | date or null | yes |  |
@@ -1508,7 +1550,7 @@ A task as the API shows it; `is_overdue` uses the team's "today".
 
 What a task list can be sorted by.
 
-One of: `created_at`, `priority`, `due_date`, `attention`.
+One of: `created_at`, `priority`, `due_date`, `attention`, `position`.
 
 ### TaskSource
 

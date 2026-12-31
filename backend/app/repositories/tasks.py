@@ -17,7 +17,8 @@ from app.schemas.tasks import ProjectTaskQuery, SortOrder, TaskSort
 PRIORITY_RANK = case(
     {TaskPriority.HIGH: 3, TaskPriority.MEDIUM: 2, TaskPriority.LOW: 1}, value=Task.priority
 )
-
+# The board's columns, left to right: the order the statuses are declared in.
+STATUS_RANK = case({status: rank for rank, status in enumerate(TaskStatus)}, value=Task.status)
 
 OPEN = Task.status != TaskStatus.COMPLETED
 # A task whose project is not archived and neither paused nor completed (`Project.ongoing`), for
@@ -80,6 +81,8 @@ class TaskRepository(Repository[Task]):
             stmt = stmt.where(Task.assignee_id == assignee_scope)
         if query.status:
             stmt = stmt.where(Task.status.in_(query.status))
+        if query.priority:
+            stmt = stmt.where(Task.priority.in_(query.priority))
         if query.assignee_id is not None:
             stmt = stmt.where(Task.assignee_id == query.assignee_id)
         if query.unassigned:
@@ -111,11 +114,47 @@ class TaskRepository(Repository[Task]):
         return list(self.session.scalars(page)), total
 
     def get_loaded(self, task_id: int) -> Task | None:
-        """A task with its project and assignee loaded for the response."""
+        """A task with its project and assignee, read fresh: a copy loaded before waiting for a
+        lock may be one another request has since changed."""
         return self.session.scalar(
             select(Task)
             .where(Task.id == task_id)
             .options(selectinload(Task.project), selectinload(Task.assignee))
+            .execution_options(populate_existing=True)
+        )
+
+    # the board: a column is one project's tasks in one status, by position. Whoever adds to or
+    # reorders a column holds the project's row lock (`ProjectRepository.get_for_update`)
+
+    def column(self, project_id: int, status: TaskStatus) -> list[int]:
+        """The ids of a column's cards, top to bottom."""
+        query = select(Task.id).where(Task.project_id == project_id, Task.status == status)
+        return list(self.session.scalars(query.order_by(Task.position, Task.id)))
+
+    def last_position(self, project_id: int, status: TaskStatus) -> int:
+        """The place of a column's bottom card; 0 when it is empty."""
+        query = select(func.max(Task.position)).where(
+            Task.project_id == project_id, Task.status == status
+        )
+        return self.session.scalar(query) or 0
+
+    def renumber(self, task_ids: list[int]) -> None:
+        """Give a column's cards the places 1, 2, 3… in this order.
+
+        The rows are locked in id order first, as unassigning someone's tasks does, so the two
+        wait for each other instead of deadlocking. NO KEY UPDATE, so an email being queued about
+        one of the cards doesn't wait. `updated_at` stays: a card that only shifts wasn't edited.
+        """
+        cards = Task.id.in_(task_ids)
+        self.session.execute(
+            select(Task.id).where(cards).order_by(Task.id).with_for_update(key_share=True)
+        )
+        place = case({task_id: n for n, task_id in enumerate(task_ids, start=1)}, value=Task.id)
+        self.session.execute(
+            update(Task)
+            .where(cards, Task.position != place)
+            .values(position=place, updated_at=Task.updated_at)
+            .execution_options(synchronize_session=False)
         )
 
     @staticmethod
@@ -132,6 +171,8 @@ class TaskRepository(Repository[Task]):
             return [directed(Task.due_date).nulls_last(), Task.id.asc()]
         if query.sort == TaskSort.ATTENTION:
             return [*ATTENTION_ORDER, Task.id.asc()]
+        if query.sort == TaskSort.POSITION:
+            return [STATUS_RANK, Task.position, Task.id]
         return [directed(Task.created_at), directed(Task.id)]
 
     # one person's work, grouped by when it is due (My work)

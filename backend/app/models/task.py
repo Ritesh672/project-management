@@ -35,8 +35,8 @@ class Task(TimestampMixin, Base):
             "(status = 'completed') = (completed_at IS NOT NULL)",
             name="completed_at_matches_status",
         ),
-        # Common reads: a project's tasks, a person's open tasks, the 9:00 due-date job.
-        Index("ix_tasks_project_status", "project_id", "status"),
+        # Common reads: a project's board, a person's open tasks, the 9:00 due-date job.
+        Index("ix_tasks_project_status_position", "project_id", "status", "position"),
         Index("ix_tasks_assignee_status", "assignee_id", "status"),
         Index("ix_tasks_open_due_date", "due_date", postgresql_where=text("status <> 'completed'")),
     )
@@ -50,6 +50,9 @@ class Task(TimestampMixin, Base):
     status: Mapped[TaskStatus] = mapped_column(
         text_enum(TaskStatus, "status"), default=TaskStatus.TODO
     )
+    # Place in its board column (project and status), from 1 at the top. Only the order counts:
+    # a card that leaves makes a gap.
+    position: Mapped[int]
     priority: Mapped[TaskPriority] = mapped_column(
         text_enum(TaskPriority, "priority"), default=TaskPriority.MEDIUM
     )

@@ -130,6 +130,7 @@ erDiagram
         text description
         string job_role
         string status "todo | in_progress | review | completed"
+        int position "place in its project and status, from the top"
         string priority "low | medium | high"
         numeric estimate_hours "0 < h <= 80"
         date due_date
@@ -195,6 +196,7 @@ erDiagram
 | Archive and restore projects | yes | no (403) |
 | Create, edit, reassign, delete tasks | yes | no (403) |
 | Change status, flag blocked | any task | own tasks only |
+| Move a card on the board | any card | own cards only (a colleague's: 403) |
 | Manage people | yes | no (403) |
 
 Someone else's task returns 404 to an employee, so its existence is not revealed. Project counts follow
@@ -223,6 +225,22 @@ serialised with row locks rather than trusted to timing:
 
 Every path takes locks in that order (admins, then the person), so two requests wait for each other
 and never deadlock. Tested with two real sessions in `tests/services/test_locking.py`.
+
+**Lock order**, for a request that needs more than one: the project, its AI plan, the people (admins
+first), then tasks in id order.
+- The project comes first in every change to its tasks. An edit that places no card share-locks it, so
+  such edits run side by side. Whatever adds to or reorders a board column (a new task, a plan's
+  tasks, an edit that sends a status, a move) locks it exclusively, as pause and archive do, so a
+  board changes one card at a time. Locking the column's rows alone wouldn't do: an empty column has
+  none, and two cards moved into it would both be first. It also means a move holds one lock for both
+  its columns, so moves in opposite directions can't deadlock.
+- The task is read again once the project is locked, and the permission checked again, so a request
+  that waited acts on the task as it is now.
+- A move renumbers its column and a deactivation unassigns someone's tasks, without the project; both
+  lock those rows in id order first. The lock is `FOR NO KEY UPDATE`, so an email queued about a
+  card (which references it) doesn't wait for a move, or a move for it.
+
+Tested in `tests/services/test_board_locking.py`.
 
 **Demo data.** `seed-demo` (the three demo people) and `seed-sample` (three projects with a few weeks
 of history) are for development, tests and demos. On a production server they refuse, unless run
@@ -267,6 +285,7 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `GET /api/tasks` | signed in | all tasks (admin) or own tasks (employee), not archived projects' | 422 |
 | `GET /api/tasks/{id}` | signed in | one task | 404 |
 | `PATCH /api/tasks/{id}` | signed in | admin: any field; employee: status and blocked flag of own task, not in a paused or completed project; nobody in an archived one | 403, 404, 409, 422 |
+| `PATCH /api/tasks/{id}/move` | signed in | put a card in a board column, after another card or on top (employee: own cards) | 403, 404, 409, 422 |
 | `DELETE /api/tasks/{id}` | admin | delete a task (409 when archived) | 403, 404, 409 |
 | `GET /api/me/summary` | signed in | My work: your tasks grouped by when they're due, and the counts for the attention strip | 401 |
 | `GET /api/dashboard` | admin | Home: the brief's totals, attention counts, projects by health, people's workload and tasks by status | 403 |
@@ -279,16 +298,17 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `DELETE /api/plans/{id}` | admin | Discard a plan and its text (not once applied) | 403, 404, 409 |
 | `GET /api/projects/{id}/overview` | signed in | a project's dashboard: people by status, burnup, due this week (employees: their part) | 404 |
 
-Task query: `status` (repeatable), `assignee_id`, `unassigned`, `q`, `overdue`,
+Task query: `status` and `priority` (repeatable), `assignee_id`, `unassigned`, `q`, `overdue`,
 `blocked=true` (open tasks flagged as blocked), `ongoing=true` (tasks of ongoing projects: not
-archived, paused or completed), `due_by=YYYY-MM-DD` (due on or before; undated ones excluded), `sort=created_at|priority|due_date|attention`, `order=asc|desc`, `limit` (1–100), `offset`, and
+archived, paused or completed), `due_by=YYYY-MM-DD` (due on or before; undated ones excluded), `sort=created_at|priority|due_date|attention|position`, `order=asc|desc`, `limit` (1–100), `offset`, and
 `project_id` (only on `/api/tasks`; the project route takes it from the path). `/api/tasks` leaves
 out archived projects' tasks unless an admin names the project with `project_id`. `q` matches tasks that
 contain every word, each in the title or the description. Without `order`, sorts run newest first,
 highest priority first, and soonest due first; undated tasks always come last. `attention` (the
 app's default) has one fixed order, so `order` is refused with it: open tasks of ongoing projects,
 then open tasks of paused or completed ones, then completed tasks; within each, soonest due (overdue
-first, undated last), then highest priority.
+first, undated last), then highest priority. `position` is the board's order, fixed too: Todo, In
+progress, Review, Completed, each from top to bottom (it means something within one project).
 
 Each task carries `is_overdue` and `due_in_days`, both worked out from the team's today on the
 server, so no client guesses the date in its own time zone.
@@ -297,6 +317,27 @@ server, so no client guesses the date in its own time zone.
 stuck. Employees may set it on their own tasks, as they may the status; completing a task clears
 it, and a completed task can't be flagged (422). Flagging a task emails its project manager
 (see *Email*).
+
+**Board** (M12). A column is a project's tasks in one status, ordered by `tasks.position` from 1 at the
+top. Only the order counts: a card that leaves makes a gap, and the next move into that column closes
+it. `PATCH /api/tasks/{id}/move` takes `{"status", "after_id"}`: the column, and the card it goes
+right after, or `null` for the top (both are required, so the top is never assumed).
+- Checked in this order, before anything is written: the card is visible (404), the actor may move it
+  (403 for a colleague's), the project takes changes (409 when archived, or for employees when paused
+  or completed), the place exists. A card can't follow itself (422). An `after_id` that is in another
+  column or project, or deleted, is a 409 with one message for all: the board on screen is out of
+  date.
+- A change of column goes through the same method as an edit's change of status
+  (`TaskService._apply`): completion time, blocked flag, last activity, and work reopened for someone
+  who left. Reordering within a column isn't activity, so it doesn't put off an escalation.
+- The target column is renumbered in one statement. Neighbours that shift keep their `updated_at`.
+  Moving a card to where it already is writes nothing.
+- A card nobody placed goes to the end of its column: a new task, a plan's tasks (in the plan's
+  order), and a task whose status changes through the ordinary edit. An edit that keeps the status
+  keeps the place.
+- An employee's list holds only their own cards, so theirs are ordered among cards they don't see:
+  "after" means right after that card, and the top is the top of the whole column. The same goes for
+  a filtered board.
 
 **Health** (every project response, `health` and `time_elapsed_percent`). Progress is the share of
 estimated hours completed; time elapsed runs from 0 on the start date to 100 on the deadline, from
@@ -324,8 +365,8 @@ task's due date, and the deadline, later by N working days: the working days fro
 team's date of `paused_at`) up to but not including today (same day: none; Friday to Monday: one);
 reopen moves nothing. Resume and reopen restart the two-day grace before an escalation
 (`last_activity_at` = now on open, assigned tasks). Pause and complete discard an open AI plan, and
-applying a plan share-locks the project. While a project is paused or completed, employees can't
-change its tasks (409; the update share-locks the project row); admins can. One rule,
+applying a plan locks the project first. While a project is paused or completed, employees can't
+change its tasks (409, checked with the project row locked); admins can. One rule,
 `Project.ongoing` (a hybrid property: not archived, and neither paused nor completed), decides what counts: only
 ongoing work is late (`is_overdue` and every overdue count), counts as this week's work
 (`week_hours`, over capacity, the planner's queued hours), sits on My work's attention strip, counts
@@ -348,7 +389,7 @@ Home's totals and people, the People list's open work, My work's every group (`o
 `recently_done` included) and `/api/tasks`, so every number still matches the list it opens. An
 archived project is read-only for everyone: creating, changing or deleting its tasks, editing it,
 pausing, resuming, completing or reopening it, and asking for, applying or retrying a plan are a
-409 ("This project is archived. Restore it first."), checked under a share lock so an archive
+409 ("This project is archived. Restore it first."), checked with the project row locked so an archive
 can't land between check and change. Employees get 404 for the project and everything in it
 (visibility before state). Admins still read it (`GET /api/projects?archived=true`, most recently
 archived first, with who and when), and may delete it. One edit stays open: a `PATCH` whose only

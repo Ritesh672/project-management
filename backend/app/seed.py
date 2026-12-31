@@ -7,6 +7,7 @@ Both refuse to run when ENVIRONMENT=production, unless given --allow-production 
 TASKFLOW_DEMO_PASSWORD of the operator's own (app/cli.py). Running either twice changes nothing.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -189,7 +190,9 @@ def seed_projects(session: Session, today: date, timezone: ZoneInfo) -> list[str
         )
         session.add(project)
         session.flush()
+        placed: Counter[TaskStatus] = Counter()  # cards so far in each column of the board
         for t in (t for t in SAMPLE_TASKS if t.project == name):
+            placed[t.status] += 1
             person = users.get_by_email(t.person) if t.person else None
             session.add(
                 Task(
@@ -198,6 +201,7 @@ def seed_projects(session: Session, today: date, timezone: ZoneInfo) -> list[str
                     title=t.title,
                     priority=t.priority,
                     status=t.status,
+                    position=placed[t.status],
                     estimate_hours=t.hours,
                     due_date=today + timedelta(days=t.due),
                     created_at=moment(t.created),

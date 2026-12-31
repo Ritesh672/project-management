@@ -1993,6 +1993,34 @@
         "title": "TaskGroup",
         "type": "object"
       },
+      "TaskMove": {
+        "description": "Where a card goes on its project's board: a column, and the card right above it there.",
+        "properties": {
+          "after_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task it follows in that column; null for the top of the column",
+            "title": "After Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          }
+        },
+        "required": [
+          "status",
+          "after_id"
+        ],
+        "title": "TaskMove",
+        "type": "object"
+      },
       "TaskPriority": {
         "description": "Task priority; sorted by meaning, not alphabetically.",
         "enum": [
@@ -2103,6 +2131,11 @@
             ],
             "title": "Job Role"
           },
+          "position": {
+            "description": "Place in its board column from the top; only the order counts, gaps are normal",
+            "title": "Position",
+            "type": "integer"
+          },
           "priority": {
             "$ref": "#/components/schemas/TaskPriority"
           },
@@ -2133,6 +2166,7 @@
           "description",
           "job_role",
           "status",
+          "position",
           "priority",
           "estimate_hours",
           "due_date",
@@ -2153,7 +2187,8 @@
           "created_at",
           "priority",
           "due_date",
-          "attention"
+          "attention",
+          "position"
         ],
         "title": "TaskSort",
         "type": "string"
@@ -4745,6 +4780,20 @@
             }
           },
           {
+            "description": "Repeat for several",
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "description": "Repeat for several",
+              "items": {
+                "$ref": "#/components/schemas/TaskPriority"
+              },
+              "title": "Priority",
+              "type": "array"
+            }
+          },
+          {
             "in": "query",
             "name": "assignee_id",
             "required": false,
@@ -5065,6 +5114,20 @@
                 "$ref": "#/components/schemas/TaskStatus"
               },
               "title": "Status",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Repeat for several",
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "description": "Repeat for several",
+              "items": {
+                "$ref": "#/components/schemas/TaskPriority"
+              },
+              "title": "Priority",
               "type": "array"
             }
           },
@@ -5532,6 +5595,109 @@
           }
         ],
         "summary": "Edit a task or change its status",
+        "tags": [
+          "tasks"
+        ],
+        "x-access": "signed in"
+      }
+    },
+    "/api/tasks/{task_id}/move": {
+      "patch": {
+        "description": "The card goes to the `status` column, right after `after_id` or, when null, at the top. A\nchange of column changes the status, as an edit does; moving it to where it already is changes\nnothing.",
+        "operationId": "move_task",
+        "parameters": [
+          {
+            "description": "Record id",
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "description": "Record id",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the session expired"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Employees may only move their own cards"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such task, or not in a project of yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`after_id` is no longer in that column; or the project is archived, or paused or completed (employees)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid input"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Move a card on the board",
         "tags": [
           "tasks"
         ],

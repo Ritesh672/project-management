@@ -15,6 +15,7 @@ from tests.conftest import alembic_config
 
 BEFORE_BOARD = "40e164d2dbde"
 REVIEW_STATUS = "b61f0c7a2e94"
+TASK_POSITION = "e4a8d25c9b13"
 
 Migrate = Callable[[str, str], None]
 
@@ -102,3 +103,50 @@ def test_going_back_puts_review_tasks_in_progress(connection: Connection, migrat
     assert statuses(connection) == {waiting: "in_progress", done: "completed"}
     with pytest.raises(IntegrityError, match="ck_tasks_status"), connection.begin_nested():
         add_task(connection, project, "review")
+
+
+def test_existing_tasks_are_placed_in_id_order_per_project_and_column(
+    connection: Connection, migrate: Migrate
+) -> None:
+    migrate("downgrade", REVIEW_STATUS)
+    one, two = add_project(connection, "one"), add_project(connection, "two")
+    first = add_task(connection, one, "todo")
+    other_project = add_task(connection, two, "todo")
+    doing = add_task(connection, one, "in_progress")
+    second = add_task(connection, one, "todo")
+    waiting = add_task(connection, one, "review")
+    third = add_task(connection, one, "todo")
+    edited = connection.scalar(text("SELECT max(updated_at) FROM tasks"))
+
+    migrate("upgrade", TASK_POSITION)
+
+    rows = connection.execute(text("SELECT id, position FROM tasks"))
+    assert {row.id: row.position for row in rows} == {
+        first: 1,
+        second: 2,
+        third: 3,
+        doing: 1,
+        waiting: 1,
+        other_project: 1,
+    }
+    assert connection.scalar(text("SELECT max(updated_at) FROM tasks")) == edited
+
+
+def test_the_whole_milestone_goes_back_with_tasks_on_the_board(
+    connection: Connection, migrate: Migrate
+) -> None:
+    migrate("downgrade", TASK_POSITION)
+    project = add_project(connection, "board")
+    waiting = connection.scalar(
+        text(
+            "INSERT INTO tasks (project_id, title, status, priority, estimate_hours, source,"
+            " position) VALUES (:p, 'T', 'review', 'low', 1, 'manual', 1) RETURNING id"
+        ),
+        {"p": project},
+    )
+
+    migrate("downgrade", BEFORE_BOARD)
+    assert statuses(connection) == {waiting: "in_progress"}
+
+    migrate("upgrade", TASK_POSITION)
+    assert connection.scalar(text("SELECT position FROM tasks")) == 1

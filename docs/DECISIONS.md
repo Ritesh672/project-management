@@ -126,9 +126,24 @@ admins manage projects; a paused project's tasks are frozen) are checked in one 
 be broken by another in between. They are serialised with row locks in a fixed order, so requests
 wait for each other instead of interleaving or deadlocking: `TaskService._ensure_assignable` and
 `ProjectService._ensure_manager` share-lock the person; pause and resume lock the project
-(`ProjectRepository.get_for_update`). Two-session tests prove each pair waits:
-`backend/tests/services/test_locking.py`. *Cost:* a little waiting under contention, which a team
+(`ProjectRepository.get_for_update`), and so does any change that places a card on the board.
+Two-session tests prove each pair waits: `backend/tests/services/test_locking.py` and
+`backend/tests/services/test_board_locking.py`. *Cost:* a little waiting under contention, which a team
 never notices.
+
+## Card order on the board
+
+Each task has an integer `position` in its column (`models/task.py`), and a move renumbers the
+target column (`TaskRepository.renumber`). Columns hold tens of cards, so rewriting one is a single
+quick statement, the result is always 1, 2, 3, and anyone can read it in the database. Fractional
+ranks would write one row per move, but run out of room between neighbours and need a clean-up job.
+The browser sends the card above, not a number: numbers go stale when someone else moves a card,
+while "after this one" still means what the person saw, and is a 409 when that card has left.
+
+A move locks the whole project, not just the column. *Cost:* two people moving cards on one board
+take turns, for a few milliseconds each. In exchange there is one lock to reason about, an empty
+column is safe, and moves in opposite directions can't deadlock. Edits that don't change a status
+still run side by side. Cards nobody placed go to the end of their column (`TaskService._set_status`).
 
 ## Slow work: the worker and the queue
 
@@ -187,8 +202,8 @@ Each recipe starts with the failing test.
 6. App: the type in `frontend/src/api/types.ts`, the input in `frontend/src/components/TaskForm.tsx`.
 7. `python -m app.cli export-api`, then `python scripts/verify.py`.
 
-**A new task filter** (say, by priority):
-1. Test: in `TestTaskQuery` in `backend/tests/api/test_tasks.py`, `?priority=high` returns only those.
+**A new task filter** (say, by who created it, AI or a person):
+1. Test: in `TestTaskQuery` in `backend/tests/api/test_tasks.py`, `?source=ai` returns only those.
 2. Query: the field in `ProjectTaskQuery` (`backend/app/schemas/tasks.py`) and the route's
    parameter in `backend/app/api/routes/tasks.py`.
 3. Repository: the `where` in `TaskRepository.search` (`backend/app/repositories/tasks.py`).

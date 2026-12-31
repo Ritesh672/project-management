@@ -8,7 +8,14 @@ from app.api.deps import AdminUser, ClockDep, CurrentUser, DbSession, SettingsDe
 from app.api.params import PathId
 from app.api.responses import SIGNED_IN, ErrorResponse
 from app.schemas.common import Page
-from app.schemas.tasks import ProjectTaskQuery, TaskCreate, TaskQuery, TaskRead, TaskUpdate
+from app.schemas.tasks import (
+    ProjectTaskQuery,
+    TaskCreate,
+    TaskMove,
+    TaskQuery,
+    TaskRead,
+    TaskUpdate,
+)
 from app.services.tasks import TaskService
 
 router = APIRouter(tags=["tasks"], responses=SIGNED_IN)
@@ -85,6 +92,27 @@ def update_task(
 ) -> TaskRead:
     """Completing a task records when; reopening clears it."""
     return service.update(actor, task_id, body)
+
+
+@router.patch(
+    "/tasks/{task_id}/move",
+    response_model=TaskRead,
+    summary="Move a card on the board",
+    responses={
+        404: {"model": ErrorResponse, "description": "No such task, or not in a project of yours"},
+        403: {"model": ErrorResponse, "description": "Employees may only move their own cards"},
+        409: {
+            "model": ErrorResponse,
+            "description": "`after_id` is no longer in that column; or the project is archived, "
+            "or paused or completed (employees)",
+        },
+    },
+)
+def move_task(actor: CurrentUser, task_id: PathId, body: TaskMove, service: Service) -> TaskRead:
+    """The card goes to the `status` column, right after `after_id` or, when null, at the top. A
+    change of column changes the status, as an edit does; moving it to where it already is changes
+    nothing."""
+    return service.move(actor, task_id, body)
 
 
 @router.delete(

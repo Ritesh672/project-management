@@ -222,7 +222,9 @@ def test_copying_a_link_waits_for_an_invite_being_sent(
 def held_task(engine: Engine, people: dict[str, int]) -> Iterator[int]:
     """A committed task of the employee's in the shared project; removed with the project."""
     with Session(engine) as session:
-        task = Task(project_id=people["project"], assignee_id=people["employee"], title="Held")
+        task = Task(
+            project_id=people["project"], assignee_id=people["employee"], title="Held", position=1
+        )
         session.add(task)
         session.commit()
         yield task.id
