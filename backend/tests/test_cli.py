@@ -12,6 +12,7 @@ from app.cli import check_mail, create_admin, seed_demo, seed_sample
 from app.core.config import Settings
 from app.core.errors import ConflictError
 from app.core.security import verify_password
+from app.core.storage import FileStorage
 from app.mail.mailer import Mailer
 from app.models import AIPlan, Notification, Project, Task, User, UserNotification
 from app.models.enums import PlanSource, PlanStatus, Role
@@ -133,15 +134,16 @@ def test_seed_demo_on_production_with_the_flag_and_a_password_adds_the_people_on
 def test_seed_sample_on_production_with_the_flag_adds_the_samples_once(
     db_session: Session,
     clock: FrozenClock,
+    storage: FileStorage,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("TASKFLOW_DEMO_PASSWORD", DEMO_SECRET)
 
-    assert seed_sample(db_session, PRODUCTION, clock, allow_production=True) == 0
-    assert seed_sample(db_session, PRODUCTION, clock, allow_production=True) == 0
+    assert seed_sample(db_session, PRODUCTION, clock, storage, allow_production=True) == 0
+    assert seed_sample(db_session, PRODUCTION, clock, storage, allow_production=True) == 0
 
-    assert len(db_session.scalars(select(Project)).all()) == 3
+    assert len(db_session.scalars(select(Project)).all()) == 4
     out = capsys.readouterr().out
     assert DEMO_SECRET not in out
     assert "Sign in as meera@example.com" in out and "your TASKFLOW_DEMO_PASSWORD" in out
@@ -150,6 +152,7 @@ def test_seed_sample_on_production_with_the_flag_adds_the_samples_once(
 def test_seed_sample_on_production_refuses_beside_a_real_project(
     db_session: Session,
     clock: FrozenClock,
+    storage: FileStorage,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -166,7 +169,7 @@ def test_seed_sample_on_production_refuses_beside_a_real_project(
     )
     db_session.flush()
 
-    assert seed_sample(db_session, PRODUCTION, clock, allow_production=True) == 1
+    assert seed_sample(db_session, PRODUCTION, clock, storage, allow_production=True) == 1
 
     err = capsys.readouterr().err
     assert "Payroll migration" in err and len(err.strip().splitlines()) == 1
@@ -177,6 +180,7 @@ def test_seed_sample_on_production_refuses_beside_a_real_project(
 def test_on_production_demo_people_who_still_use_the_published_password_stop_it(
     db_session: Session,
     clock: FrozenClock,
+    storage: FileStorage,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -185,7 +189,7 @@ def test_on_production_demo_people_who_still_use_the_published_password_stop_it(
     monkeypatch.setenv("TASKFLOW_DEMO_PASSWORD", DEMO_SECRET)
 
     assert seed_demo(db_session, "production", allow_production=True) == 1
-    assert seed_sample(db_session, PRODUCTION, clock, allow_production=True) == 1
+    assert seed_sample(db_session, PRODUCTION, clock, storage, allow_production=True) == 1
 
     err = capsys.readouterr().err.strip().splitlines()
     assert len(err) == 2 and all("published demo password" in line for line in err)
@@ -213,9 +217,12 @@ def test_the_demo_password_minimum_is_the_apps_own() -> None:
 
 
 def test_seed_sample_on_production_without_the_flag_says_how(
-    db_session: Session, clock: FrozenClock, capsys: pytest.CaptureFixture[str]
+    db_session: Session,
+    clock: FrozenClock,
+    storage: FileStorage,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert seed_sample(db_session, PRODUCTION, clock) == 1
+    assert seed_sample(db_session, PRODUCTION, clock, storage) == 1
 
     assert "--allow-production" in capsys.readouterr().err
     assert db_session.scalars(select(Project)).all() == []
@@ -233,16 +240,24 @@ def test_the_command_line_takes_allow_production() -> None:
 
 
 def test_seed_sample_adds_projects_with_history_once(
-    db_session: Session, clock: FrozenClock, capsys: pytest.CaptureFixture[str]
+    db_session: Session,
+    clock: FrozenClock,
+    storage: FileStorage,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert seed_sample(db_session, NO_MAIL, clock) == 0
-    assert seed_sample(db_session, NO_MAIL, clock) == 0  # running it again changes nothing
+    assert seed_sample(db_session, NO_MAIL, clock, storage) == 0
+    assert seed_sample(db_session, NO_MAIL, clock, storage) == 0  # running it again changes nothing
 
     out = capsys.readouterr().out
-    assert "Added Website relaunch, Mobile app beta, Customer portal." in out
+    assert "Added Website relaunch, Mobile app beta, Customer portal, Intranet refresh." in out
     assert "already exist" in out
     projects = db_session.scalars(select(Project).order_by(Project.name)).all()
-    assert [p.name for p in projects] == ["Customer portal", "Mobile app beta", "Website relaunch"]
+    assert [p.name for p in projects] == [
+        "Customer portal",
+        "Intranet refresh",
+        "Mobile app beta",
+        "Website relaunch",
+    ]
     tasks = db_session.scalars(select(Task)).all()
     # history: tasks created and completed on different days, so the burnup has a shape
     assert len({t.created_at.date() for t in tasks}) > 5
@@ -251,10 +266,10 @@ def test_seed_sample_adds_projects_with_history_once(
 
 
 def test_seed_sample_adds_two_invited_people_whose_emails_were_sent_and_refused_once(
-    db_session: Session, client: TestClient, clock: FrozenClock
+    db_session: Session, client: TestClient, clock: FrozenClock, storage: FileStorage
 ) -> None:
-    seed_sample(db_session, NO_MAIL, clock)
-    seed_sample(db_session, NO_MAIL, clock)
+    seed_sample(db_session, NO_MAIL, clock, storage)
+    seed_sample(db_session, NO_MAIL, clock, storage)
     login = {"email": "meera@example.com", "password": DEFAULT_DEMO_PASSWORD}
     assert client.post("/api/auth/login", json=login).status_code == 200
 
@@ -269,9 +284,9 @@ def test_seed_sample_adds_two_invited_people_whose_emails_were_sent_and_refused_
 
 
 def test_seed_sample_gives_the_dashboard_every_health(
-    db_session: Session, client: TestClient, clock: FrozenClock
+    db_session: Session, client: TestClient, clock: FrozenClock, storage: FileStorage
 ) -> None:
-    seed_sample(db_session, NO_MAIL, clock)
+    seed_sample(db_session, NO_MAIL, clock, storage)
     login = {"email": "meera@example.com", "password": DEFAULT_DEMO_PASSWORD}
     assert client.post("/api/auth/login", json=login).status_code == 200
 
@@ -282,10 +297,13 @@ def test_seed_sample_gives_the_dashboard_every_health(
 
 
 def test_seed_sample_adds_a_plan_waiting_for_review_once(
-    db_session: Session, clock: FrozenClock, capsys: pytest.CaptureFixture[str]
+    db_session: Session,
+    clock: FrozenClock,
+    storage: FileStorage,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    seed_sample(db_session, NO_MAIL, clock)
-    seed_sample(db_session, NO_MAIL, clock)
+    seed_sample(db_session, NO_MAIL, clock, storage)
+    seed_sample(db_session, NO_MAIL, clock, storage)
 
     plans = db_session.scalars(select(AIPlan)).all()
     assert len(plans) == 1
@@ -300,10 +318,15 @@ def test_seed_sample_adds_a_plan_waiting_for_review_once(
 
 
 def test_seed_sample_refuses_production(
-    db_session: Session, clock: FrozenClock, capsys: pytest.CaptureFixture[str]
+    db_session: Session,
+    clock: FrozenClock,
+    storage: FileStorage,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert (
-        seed_sample(db_session, NO_MAIL.model_copy(update={"environment": "production"}), clock)
+        seed_sample(
+            db_session, NO_MAIL.model_copy(update={"environment": "production"}), clock, storage
+        )
         == 1
     )
     assert "never runs in production" in capsys.readouterr().err
@@ -311,7 +334,7 @@ def test_seed_sample_refuses_production(
 
 
 def test_seed_sample_skips_a_project_whose_name_differs_only_in_case(
-    db_session: Session, clock: FrozenClock
+    db_session: Session, clock: FrozenClock, storage: FileStorage
 ) -> None:
     seed_demo(db_session, "development")
     admin = db_session.scalars(select(User).where(User.email == "meera@example.com")).one()
@@ -325,9 +348,14 @@ def test_seed_sample_skips_a_project_whose_name_differs_only_in_case(
     )
     db_session.flush()
 
-    assert seed_sample(db_session, NO_MAIL, clock) == 0
+    assert seed_sample(db_session, NO_MAIL, clock, storage) == 0
     names = sorted(db_session.scalars(select(Project.name)))
-    assert names == ["Customer portal", "Mobile app beta", "website relaunch"]
+    assert names == [
+        "Customer portal",
+        "Intranet refresh",
+        "Mobile app beta",
+        "website relaunch",
+    ]
 
 
 def test_check_mail_sends_one_test_email(
@@ -399,13 +427,17 @@ def blocked_emails(db_session: Session) -> list[Notification]:
 
 
 def test_the_sample_projects_ring_for_their_blocked_task_with_email_off(
-    db_session: Session, clock: FrozenClock, capsys: pytest.CaptureFixture[str]
+    db_session: Session,
+    clock: FrozenClock,
+    storage: FileStorage,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    seed_sample(db_session, NO_MAIL, clock)
-    seed_sample(db_session, NO_MAIL, clock)  # running it again changes nothing
+    seed_sample(db_session, NO_MAIL, clock, storage)
+    seed_sample(db_session, NO_MAIL, clock, storage)  # running it again changes nothing
 
     blocked = db_session.scalars(select(Task).where(Task.blocked_reason.is_not(None))).all()
-    rung = db_session.scalars(select(UserNotification)).all()
+    query = select(UserNotification).where(UserNotification.kind == "task_blocked")
+    rung = db_session.scalars(query).all()
     assert [b.task_id for b in rung] == [t.id for t in blocked] and len(rung) == 1
     assert rung[0].recipient_id == blocked[0].project.manager_id
     assert blocked_emails(db_session) == []
@@ -415,7 +447,10 @@ def test_the_sample_projects_ring_for_their_blocked_task_with_email_off(
 
 
 def test_the_sample_projects_email_their_blocked_task_when_email_is_on(
-    db_session: Session, clock: FrozenClock, capsys: pytest.CaptureFixture[str]
+    db_session: Session,
+    clock: FrozenClock,
+    storage: FileStorage,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     settings = Settings(
         _env_file=None,
@@ -425,15 +460,17 @@ def test_the_sample_projects_email_their_blocked_task_when_email_is_on(
         smtp_from="T <t@example.com>",
     )
 
-    seed_sample(db_session, settings, clock)
+    seed_sample(db_session, settings, clock, storage)
 
     [email] = blocked_emails(db_session)  # the sample's blocked task is High priority
     assert db_session.get_one(Task, email.task_id).blocked_reason is not None
-    assert "Queued 1 blocked alert email(s) for the demo inbox." in capsys.readouterr().out
+    assert "1 about a blocked task" in capsys.readouterr().out
 
 
-def test_only_the_named_projects_alert(db_session: Session, clock: FrozenClock) -> None:
-    seed_sample(db_session, NO_MAIL, clock)
+def test_only_the_named_projects_alert(
+    db_session: Session, clock: FrozenClock, storage: FileStorage
+) -> None:
+    seed_sample(db_session, NO_MAIL, clock, storage)
 
     assert queue_sample_alerts(db_session, clock, NO_MAIL, ["Mobile app beta"]) == (0, 0)
     assert queue_sample_alerts(db_session, clock, NO_MAIL, ["Website relaunch"]) == (1, 0)

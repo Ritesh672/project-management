@@ -5,7 +5,9 @@ A small project and task manager for a team, built for the junior engineering as
 work across projects and move it along. On top of the brief's projects, tasks, search and dashboard,
 it keeps work from slipping: a home screen of what needs attention, health and workload at a
 glance, an AI planner that drafts tasks from a scope or a meeting transcript, follow-up when
-something is late or blocked, and pausing a project without making everything in it late.
+something is late or blocked, and pausing a project without making everything in it late. Phase 2
+added what a team does around the tasks: a drag-and-drop board, comments, in-app notifications,
+issues, files and an archive.
 
 Python 3.12 and FastAPI, SQLAlchemy and Alembic on PostgreSQL 16, React and TypeScript (Vite), and
 pytest and Playwright for tests. It runs as five containers (nginx, the API, the worker,
@@ -60,20 +62,28 @@ JSON shape, and an employee's lists hold only their own tasks and the projects t
   progress against the calendar; each person's open hours this week against their capacity.
 - **Plan with AI**: from a scope (or steps you give), or from a meeting transcript (.txt, .vtt, .srt),
   a hosted open-weight model drafts the tasks; code assigns people by role and free time and sets
-  due dates on working days; you review and approve. The model never sees names or emails.
+  due dates on working days; you review and approve. The names and emails of people in the app are
+  swapped for stand-ins before anything is sent.
 - **Comments**: a project's members can open its tasks, discuss them and call each other in with
   `@Full Name`, which notifies them in the app. Comments sit beside the task when it's opened.
 - **Issues**: members raise problems in a project (its Issues tab, or Raise issue on a task) with a
   severity and optionally the task they are about, admins assign them, and each goes from open to in
   progress, resolved and closed, or back, with comments and a full history on its own page.
-- **Follow-up**: in-app notifications (a bell on every screen, with the history on its own page) when you are given a task or its status changes; at 9:00 on
-  working days, to the assignee two working days before a task is due and once it is overdue, and to
-  the manager when it's late and nobody is moving it; and to the manager when something is blocked.
+- **Files**: PNG, JPEG, GIF and WebP images and PDFs on a task or a project (on its Overview), up to
+  10 MB each and 20 to a task or project. Images open in a preview, PDFs download. The server decides the type from the bytes, not the name. Everyone in the
+  project can open them; employees add them to the project and to their own tasks, and delete the
+  ones they added.
+- **Follow-up**: in-app notifications (a bell on every screen, with the history on its own page) when
+  you are given a task or an issue, its status changes or a comment mentions you; at 9:00 on working
+  days, to the assignee two working days before a task is due and once it is overdue, and to the
+  manager when it's late and nobody is moving it; and to the manager when a task is blocked or an
+  issue is raised.
   Email carries only the crucial ones (High priority tasks, late ones nobody is moving, and Critical
-  issues), invites
-  and a Monday report. The notifications work with email off.
+  issues), invites and a Monday report. The notifications work with email off.
 - **Pause and resume**: a paused project's tasks freeze for employees and stop counting as late;
   resuming moves open due dates and the deadline by the working days it was paused.
+- **Archive and restore**: an archived project leaves the lists, counts and emails and turns
+  read-only, with who archived it and when; restoring brings it back exactly as it was.
 
 ## Run it with Docker
 
@@ -89,8 +99,9 @@ Then open `http://localhost:8080` (`HTTP_PORT` in `.env`) and sign in. The API's
 documentation is at `http://localhost:8080/docs`. `create-admin` asks for the password twice without
 showing it; everyone else is invited from the People screen.
 
-**Demo data instead of an empty app**: three people (one admin, two employees) and three projects
-with a few weeks of history and an AI plan waiting for review. The stack runs as production, so the
+**Demo data instead of an empty app**: three people (one admin, two employees) and four projects,
+one of them archived, with a few weeks of history: tasks in every status, comments, notifications,
+issues, two files and an AI plan waiting for review. The stack runs as production, so the
 command needs `--allow-production` and a demo password of your own (10 or more characters, not the
 one in this README); set it without it reaching your shell history, then pass it in by name:
 
@@ -99,6 +110,7 @@ read -rs TASKFLOW_DEMO_PASSWORD; export TASKFLOW_DEMO_PASSWORD   # type it; noth
 docker compose exec -e TASKFLOW_DEMO_PASSWORD api python -m app.cli seed-sample --allow-production
 unset TASKFLOW_DEMO_PASSWORD
 ```
+
 In PowerShell, the first and last lines are:
 ```powershell
 $env:TASKFLOW_DEMO_PASSWORD = [Net.NetworkCredential]::new("", (Read-Host "Demo password" -AsSecureString)).Password
@@ -107,7 +119,9 @@ Remove-Item Env:TASKFLOW_DEMO_PASSWORD
 
 Sign in as `meera@example.com` (admin), `asha@example.com` or `ravi@example.com` (employees) with
 that password. Optional extras: `docker compose exec api python -m app.cli check-llm` tests the AI
-key; the Mailpit lines in `.env.example` send every email to a test inbox that delivers nothing.
+key; the Mailpit lines in `.env.example` send every email to a test inbox that delivers nothing. With
+email on, the demo data queues three alerts to example.com addresses, so use that inbox for it, not a
+real mail server.
 Deploying on a VM, with HTTPS: `docs/DEPLOY_NUTANIX.md`.
 
 ## Run it for development
@@ -141,7 +155,7 @@ python -m venv .venv ; .\.venv\Scripts\Activate.ps1
 pip install -c constraints.txt -r requirements-dev.txt
 alembic upgrade head
 python -m app.cli seed-demo                              # demo logins; prints the password
-python -m app.cli seed-sample                            # optional: 3 sample projects with history
+python -m app.cli seed-sample                            # optional: 4 sample projects with history
 uvicorn app.main:app --reload                            # the API on :8000, docs at /docs
 ```
 
@@ -154,9 +168,9 @@ npm run dev                                              # http://localhost:5173
 ```
 
 For AI plans and email, the worker in a third terminal (`backend`, venv active):
-`python -m app.worker`. It runs queued plans, sends queued email and runs the 9:00 job (notifications, with email off too). To see email,
-add the Mailpit lines from the end of `.env.example` to `backend/.env`, restart the API and the
-worker, and open `http://localhost:8025`. `python -m app.cli check-mail you@example.com` sends one
+`python -m app.worker`. It runs queued plans, sends queued email and runs the 9:00 job (notifications,
+with email off too). To see email, add the Mailpit lines from the end of `.env.example` to
+`backend/.env`, restart the API and the worker, and open `http://localhost:8025`. `python -m app.cli check-mail you@example.com` sends one
 test email; `python -m app.cli check-llm` tests the AI key; `python -m app.cli try-plan --scope
 tests/fixtures/scopes/landing_page.txt` drafts a plan with the real model and prints what it cost,
 saving nothing.
@@ -224,7 +238,7 @@ backend/app/
   repositories/ every query, one class per table on a small generic base
   models/       tables, constraints and indexes (SQLAlchemy 2, typed)
   schemas/      Pydantic models at the API boundary: what comes in, what goes out
-  core/         settings, the clock, errors and the error format, security, working days
+  core/         settings, the clock, errors and the error format, security, working days, stored files
   ai/  mail/  worker/   the model client and planner, the mailer, the background worker
 backend/alembic/   migrations, run up, down and up again by the tests
 backend/tests/     pytest on PostgreSQL: API, services, models, AI, mail, worker
@@ -242,10 +256,11 @@ request with the database session and a clock, which is why every rule can be te
 
 ### Database design
 
-Nine tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
+Ten tables. Projects hold tasks; a task may be assigned to one person; a project is managed by
 one admin. AI plans belong to a project, notifications are the email outbox and its log,
 and user notifications are the in-app inbox. Projects also hold issues, each with its history of
-events. A comment belongs to a task or to an issue.
+events. A comment belongs to a task or to an issue, and an attachment to a project and perhaps one
+of its tasks; the file itself is on disk, not in the database.
 
 ```mermaid
 erDiagram
@@ -264,17 +279,21 @@ erDiagram
     USERS |o--o{ ISSUES : "is assigned (SET NULL)"
     ISSUES ||--o{ ISSUE_EVENTS : "has (CASCADE)"
     ISSUES ||--o{ COMMENTS : "has (CASCADE)"
+    PROJECTS ||--o{ ATTACHMENTS : "has (CASCADE)"
+    TASKS |o--o{ ATTACHMENTS : "has (CASCADE)"
 ```
 
 The rules live in the database as well as in the code, so no bug or script can store a bad row:
 
 - Statuses, roles and priorities are text with CHECK constraints; `completed_at` is set exactly
-  when a task is completed, and `paused_at` exactly when a project is paused.
+  when a task is completed, `paused_at` exactly when a project is paused, and who archived a project
+  exactly when it is archived. A comment is on a task or on an issue, never both.
 - Emails are unique ignoring case, as are project names; a deadline can't be before the start; an
   estimate is more than 0 and at most 80 hours (the API asks for half hours from 0.5); an employee
   must have a job role; capacity is 1–60 hours a week.
-- Deleting a project deletes its tasks, issues, their comments and its plans (CASCADE); a person is never deleted, only
-  deactivated, and a task whose assignee goes keeps its history (SET NULL).
+- Deleting a project deletes its tasks, issues, their comments, its plans and its attachments' rows
+  (CASCADE); a person is never deleted, only deactivated. Deleting a task leaves its issues, without
+  the link (SET NULL).
 - Indexes follow the queries: tasks by project and status, by assignee and status, open tasks by
   due date (a partial index), plans by status.
 - A project has at most one plan queued, running or ready (a partial unique index), and a
@@ -294,20 +313,21 @@ app itself and checked by a test so it can't go stale:
 - `/docs` (Swagger UI) and `/redoc` on a running server, to try requests in the browser.
 
 Errors always look like `{"error": {"code", "message", "details", "request_id"}}`: 401 not signed
-in, 403 not allowed, 404 missing (or not yours), 409 a conflict such as a duplicate name, 422
-invalid input with the failing fields in `details`.
+in, 403 not allowed, 404 missing (or not yours), 409 a conflict such as a duplicate name, 413 a file
+that is too large, 415 a file of a type not accepted, 422 invalid input with the failing fields in
+`details`.
 
 ## Testing
 
 | Layer | What it covers | Run |
 |---|---|---|
-| Unit and API | 1,000+ pytest tests on PostgreSQL, each in a rolled-back transaction: every endpoint, role and rule, the database constraints, the migration up, down and up again, locking between requests, the AI planner with a scripted model, email with a fake mail server | `cd backend && python -m pytest -q` |
+| Unit and API | 1,800+ pytest tests on PostgreSQL, in transactions that are rolled back except where two sessions must meet: every endpoint, role and rule, the database constraints, the migration up, down and up again, locking between requests, the AI planner with a scripted model, email with a fake mail server | `cd backend && python -m pytest -q` |
 | The gate | lint, format, all tests, the colour-contrast check, frontend typecheck and build | `python scripts/verify.py` |
-| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, archive, notifications and comments, dragging cards, phone widths | `python scripts/tester.py` |
+| Browser | 400+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, archive, notifications and comments, dragging cards, issues, files, phone widths | `python scripts/tester.py` |
 
 The edge cases the brief names are tests, for example: a project with no tasks lists an empty page
 and counts 0% progress; tasks of a missing project are a 404, not an empty list; invalid task
-details (a blank title, an estimate out of range or not in half hours, an unknown status or
+details (a title that is blank or has nothing visible in it, an estimate out of range or not in half hours, an unknown status or
 priority, a malformed date) are a 422, with the failing field named in `details`; a
 search for `%` or `_` matches those characters literally; sorting by priority sorts by meaning
 (high first), ties newest first.
@@ -322,7 +342,9 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 | | |
 |---|---|
 | ![Projects with progress, health and deadlines](docs/screenshots/projects.png) Projects | ![A project's tasks with the filter bar and status menus](docs/screenshots/project-tasks.png) A project's tasks |
-| ![A project's board](docs/screenshots/project-board.png) The board | ![A project's overview: burnup, people, due soon](docs/screenshots/project-overview.png) A project's overview |
+| ![A project's board: four columns of cards with drag handles and Move buttons](docs/screenshots/project-board.png) The board: drag a card or use Move | ![A project's overview: burnup, people, due soon, attachments](docs/screenshots/project-overview.png) A project's overview, with its files |
+| ![An issue with its severity, linked task, comments and activity](docs/screenshots/issue.png) An issue and its history | ![The bell open over My work, two notifications unread](docs/screenshots/bell.png) The bell |
+| ![An image attached to a task, previewed over the task](docs/screenshots/file-preview.png) A task's file, previewed | ![The Archived list: who archived a project and when](docs/screenshots/projects-archived.png) Archived projects |
 | ![Overdue tasks across projects](docs/screenshots/all-tasks-overdue.png) All tasks, overdue only | ![People with their open work](docs/screenshots/people.png) People |
 | ![Plan with AI from a meeting transcript](docs/screenshots/plan-from-a-meeting.png) Plan with AI from a meeting | ![Reviewing an AI plan before creating tasks](docs/screenshots/plan-review.png) Reviewing the plan |
 | ![An employee's My work](docs/screenshots/my-work.png) My work (employee) | ![My work on a phone](docs/screenshots/my-work-phone.png) ![Home on a phone](docs/screenshots/home-phone.png) My work and Home on a phone |
@@ -332,7 +354,20 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 - One team and one time zone; working days are Monday to Friday, without public holidays.
 - Setting a new password doesn't end sessions open elsewhere (they expire within 12 hours);
   deactivating someone does, at once.
-- A board column shows its first 100 cards; the rest are in the table.
+- A board column shows its first 100 cards; the rest are in the table. The board doesn't refresh by
+  itself: other people's moves show after a reload, a change of your own or coming back to the tab.
+- The bell asks for news every 30 seconds, so it can be half a minute late. What people are told is
+  one fixed rule, with no settings, and old notifications are never cleaned up.
+- Comments can't be edited, only deleted. Commenting on a task at the moment it is deleted can answer
+  "Something went wrong"; nothing wrong is saved. Closing a task asks before losing a half-typed
+  comment; leaving an issue's page by a link doesn't. Only the project's manager and people with a task
+  in it can be mentioned, not other admins.
+- Issues are listed per project, not on Home or in My work, and take no files. Someone whose last
+  task in a project goes keeps an issue they had there but can no longer open it, until an admin
+  reassigns it.
+- Files are checked by their first bytes, not scanned for viruses, and a PDF is downloaded, not
+  previewed. A crash in the middle of an upload can leave a file on disk that no one can reach.
+- Dragging by touch was tested in a simulated phone browser, not on a real phone.
 - No two-factor sign-in yet. This and other ideas are listed at the end of `docs/BACKLOG.md`.
 - AI planning needs a free Groq key and the worker running; without them the app works, without
   the planner. Planning a long meeting takes about a minute per 10,000 characters.
@@ -340,11 +375,13 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 ## Documentation
 
 - `docs/DECISIONS.md`: why it's built this way, where each requirement lives, how to change it
-- `docs/DEMO.md`: a five-minute demo, which doubles as a recording script
+- `docs/DEMO.md`: one demo from sign-in to archive, which doubles as a recording script
 - `docs/ARCHITECTURE.md`: the full design: data model, access, API, AI planning, notifications, email
 - `docs/API.md` and `docs/api/openapi.json`: the generated API reference
 - `docs/DESIGN.md`: the design system (colours, type, components, checks)
 - `docs/DEPLOY_NUTANIX.md`: deploying on a VM with HTTPS and the demo inbox
+- `docs/GIT_WORKFLOW.md`: branches, pull requests and how a change reaches `main`
+- `docs/PHASE2_DESIGN.md`: the design phase 2 was built from
 - `docs/BACKLOG.md` and `docs/walkthroughs/`: what each milestone built, in plain words
 - `docs/FACTORY.md`: how it was built, with a Claude "software factory" (plan, tests first, build,
   review, test) and the gates every change passed
@@ -358,5 +395,10 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 | M6 | Email: invites, the 9:00 follow-up, blocked alerts, the Monday report |
 | M7 | Pause, resume, complete and reopen |
 | M8 | Hardening (security headers, dependency audits, demo data on a server) and these documents |
-
-All milestones are done.
+| M9 | The Git workflow: work branches, pull requests into `main`, a secret scan before each push |
+| M10 | Archive and restore |
+| M11 | Comments with mentions, and in-app notifications |
+| M12 | The Review status and the drag-and-drop board |
+| M13 | Issues with their history |
+| M14 | Files on tasks and projects |
+| M15 | Phase 2's demo data and documents |

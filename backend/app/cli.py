@@ -12,7 +12,7 @@
 create-admin asks for the password twice without echo, or reads TASKFLOW_ADMIN_PASSWORD for
 scripts. check-llm sends a one-line test request to each configured model; check-mail sends one test
 email at once through the SMTP_* settings and prints the server's reply. seed-demo adds the demo
-people and seed-sample three sample projects with history (on a production server only with
+people and seed-sample four sample projects with history (on a production server only with
 --allow-production and a TASKFLOW_DEMO_PASSWORD of your own). export-api writes the generated API
 reference into docs/. try-plan drafts a plan for a made-up project with this server's team, from
 a scope or a meeting transcript, and prints its token counts and time per call; it saves nothing
@@ -43,6 +43,7 @@ from app.ai.transcript import normalise, split_parts
 from app.core.clock import Clock, get_clock
 from app.core.config import Settings, env_file_path, get_settings
 from app.core.errors import AIQuotaError, AIUnavailableError, DomainError
+from app.core.storage import UPLOADS_DIR, FileStorage
 from app.db.session import SessionLocal
 from app.mail.mailer import MailConnectionLostError, Mailer, MailRefusedError, MailSettingsError
 from app.mail.message import Email
@@ -51,6 +52,7 @@ from app.models import User
 from app.schemas.common import PASSWORD_MIN_LENGTH
 from app.schemas.users import AdminCreate
 from app.seed import (
+    ARCHIVED_PROJECT,
     DEFAULT_DEMO_PASSWORD,
     DEMO_PEOPLE,
     SAMPLE_PLAN_PROJECT,
@@ -61,6 +63,13 @@ from app.seed import (
     seed_people,
     seed_plan,
     seed_projects,
+)
+from app.seed_history import (
+    SampleHistory,
+    SeedStorage,
+    archive_sample,
+    has_history,
+    history_obstacle,
 )
 from app.services.plans import TRANSCRIPT_TIDY_CHARS
 from app.services.users import UserService
@@ -161,10 +170,15 @@ def seed_demo(session: Session, environment: str, allow_production: bool = False
 
 
 def seed_sample(
-    session: Session, settings: Settings, clock: Clock, allow_production: bool = False
+    session: Session,
+    settings: Settings,
+    clock: Clock,
+    storage: FileStorage,
+    allow_production: bool = False,
 ) -> int:
     """Add the demo people if missing, then the sample projects; on production only on purpose,
-    with a password of the operator's own, and only beside no project of its own."""
+    with a password of the operator's own, and only beside no project of its own. All of it or, if
+    anything fails, nothing: a half-made sample would look finished to the next run."""
     why = _why_not_seed("seed-sample", settings.environment, allow_production)
     if why := why or _published_password_in_use(session, settings.environment):
         print(why, file=sys.stderr)
@@ -177,20 +191,60 @@ def seed_sample(
             file=sys.stderr,
         )
         return 1
-    people = seed_people(session, os.environ.get("TASKFLOW_DEMO_PASSWORD", DEFAULT_DEMO_PASSWORD))
-    added = seed_projects(session, clock.today(), clock.timezone)
-    print(f"Added {', '.join(added)}." if added else "The sample projects already exist.")
-    rang, emailed = queue_sample_alerts(session, clock, settings, added)
-    if rang:
-        print(f"Notified the manager of {rang} blocked task(s).")
-    if emailed:
-        print(f"Queued {emailed} blocked alert email(s) for the demo inbox.")
-    if seed_plan(session, clock.today()):
-        print(f"Added a plan waiting for review on {SAMPLE_PLAN_PROJECT}.")
-    if invited := seed_invites(session, clock.now()):
-        print(f"Added invited people {', '.join(invited)}.")
+    files = SeedStorage(storage)
+    try:
+        # The services commit as they go. On a session of its own inside this one's transaction
+        # those commits are savepoints, so only the commit below saves anything.
+        with Session(
+            bind=session.connection(),
+            join_transaction_mode="create_savepoint",
+            autoflush=False,
+            expire_on_commit=False,
+        ) as whole:
+            people, lines = _add_samples(whole, settings, clock, files)
+        session.commit()
+    except BaseException:
+        session.rollback()
+        files.undo()
+        print("Nothing was added: seed-sample stopped before it finished.", file=sys.stderr)
+        raise
+    print("\n".join(lines))
     _say_how_to_sign_in(people)
     return 0
+
+
+def _add_samples(
+    session: Session, settings: Settings, clock: Clock, storage: FileStorage
+) -> tuple[list[str], list[str]]:
+    """Add what is missing: the emails of the people added, and what to tell the operator."""
+    people = seed_people(session, os.environ.get("TASKFLOW_DEMO_PASSWORD", DEFAULT_DEMO_PASSWORD))
+    added = seed_projects(session, clock.today(), clock.timezone)
+    lines = [f"Added {', '.join(added)}." if added else "The sample projects already exist."]
+    if archive_sample(session, clock, added):
+        lines.append(f"Archived {ARCHIVED_PROJECT}.")
+    history, issue_emails = None, 0
+    if (obstacle := history_obstacle(session, added)) is None:
+        history = SampleHistory(session, clock, settings)
+        issue_emails = history.write()
+        lines.append("Added comments, issues, notifications and two attachments.")
+    elif not has_history(session):
+        lines.append(f"No comments, issues, notifications or attachments were added: {obstacle}.")
+    rang, task_emails = queue_sample_alerts(session, clock, settings, added)
+    if rang:
+        lines.append(f"Notified the manager of {rang} blocked task(s).")
+    if emails := task_emails + issue_emails:
+        lines.append(
+            f"Queued {emails} alert email(s): {task_emails} about a blocked task, {issue_emails} "
+            "about a Critical issue. They go to example.com addresses, so use the demo inbox "
+            "(Mailpit), not a real mail server."
+        )
+    if seed_plan(session, clock.today()):
+        lines.append(f"Added a plan waiting for review on {SAMPLE_PLAN_PROJECT}.")
+    if invited := seed_invites(session, clock.now()):
+        lines.append(f"Added invited people {', '.join(invited)}.")
+    if history is not None:
+        history.attach(storage)  # last, so that little can still fail once files are on disk
+    return people, lines
 
 
 SCOPE_CHARS = 6_000  # the same limit as Plan with AI's scope box
@@ -380,7 +434,8 @@ def main(argv: list[str] | None = None) -> int:
             return seed_demo(session, get_settings().environment, args.allow_production)
     if args.command == "seed-sample":
         with SessionLocal() as session:
-            return seed_sample(session, get_settings(), get_clock(), args.allow_production)
+            storage = FileStorage(UPLOADS_DIR)
+            return seed_sample(session, get_settings(), get_clock(), storage, args.allow_production)
     if args.command == "try-plan":
         given = (args.scope or args.transcript).read_text(encoding="utf-8")
         with (

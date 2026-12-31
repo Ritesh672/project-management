@@ -1,7 +1,7 @@
 """Demo people and sample projects for local runs, the tester's checks and the live demo.
 
     python -m app.cli seed-demo     # people (password: TASKFLOW_DEMO_PASSWORD or the default)
-    python -m app.cli seed-sample   # three projects with a few weeks of history
+    python -m app.cli seed-sample   # four projects, one archived, with a few weeks of history
 
 Both refuse to run when ENVIRONMENT=production, unless given --allow-production and a
 TASKFLOW_DEMO_PASSWORD of the operator's own (app/cli.py). Running either twice changes nothing.
@@ -65,8 +65,10 @@ def seed_people(session: Session, password: str) -> list[str]:
     return added
 
 
-# sample projects, with history, so the dashboards have something to show
+# sample projects, with history, so the dashboards have something to show; what people did on them
+# (comments, issues, notifications) is in app/seed_history.py
 
+ARCHIVED_PROJECT = "Intranet refresh"
 SAMPLE_PROJECTS = {
     # name: (description, start offset, deadline offset), offsets in days from today
     "Website relaunch": (
@@ -76,6 +78,7 @@ SAMPLE_PROJECTS = {
     ),
     "Mobile app beta": ("First public beta of the mobile app for existing customers.", -5, 60),
     "Customer portal": ("Self-service invoices and account settings for customers.", -60, -3),
+    ARCHIVED_PROJECT: ("A new home page and search for the company's intranet.", -150, -60),
 }
 
 
@@ -93,7 +96,7 @@ class SampleTask:
     blocked: str | None = None
 
 
-ASHA, RAVI = "asha@example.com", "ravi@example.com"
+MEERA, ASHA, RAVI = (person.email for person in DEMO_PEOPLE)
 H, M, L = TaskPriority.HIGH, TaskPriority.MEDIUM, TaskPriority.LOW
 TODO, DOING = TaskStatus.TODO, TaskStatus.IN_PROGRESS
 REVIEW, DONE = TaskStatus.REVIEW, TaskStatus.COMPLETED
@@ -146,7 +149,7 @@ SAMPLE_TASKS = (
         "Website relaunch", "Choose the colour scheme", RAVI, L, DONE, -30, 3, -40, completed=-31
     ),
     SampleTask("Mobile app beta", "Review the beta build", ASHA, H, TODO, 0, 3, -4),
-    SampleTask("Mobile app beta", "Fix the crash on sign-in", ASHA, M, DOING, 4, 5, -3),
+    SampleTask("Mobile app beta", "Fix the crash on sign-in", ASHA, M, REVIEW, 4, 5, -3),
     SampleTask("Mobile app beta", "Set up crash reports", ASHA, L, DONE, -1, 2, -5, completed=-1),
     SampleTask("Mobile app beta", "Plan the store listing", RAVI, M, TODO, 12, 4, -2),
     SampleTask(
@@ -154,6 +157,9 @@ SAMPLE_TASKS = (
     ),
     SampleTask("Customer portal", "Finish the invoice export", RAVI, H, DOING, -3, 14, -50),
     SampleTask("Customer portal", "Fix the portal search", RAVI, M, TODO, -1, 8, -45),
+    SampleTask(ARCHIVED_PROJECT, "Rebuild the home page", RAVI, M, DONE, -90, 12, -150, -95),
+    SampleTask(ARCHIVED_PROJECT, "Index the documents", ASHA, H, DONE, -75, 9, -140, -78),
+    SampleTask(ARCHIVED_PROJECT, "Train the first teams", ASHA, L, DONE, -62, 3, -100, -63),
 )
 
 

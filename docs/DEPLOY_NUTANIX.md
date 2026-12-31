@@ -73,7 +73,9 @@ The model runs at Groq, not on the VM: `openai/gpt-oss-120b`, an open-weight mod
 1. Sign in at `https://console.groq.com`, open **API Keys**, create a key named `taskflow-lab`.
    In **Data Controls**, turn on **Zero Data Retention**: Groq doesn't train on API data, but otherwise
    may keep request logs for up to 30 days for abuse checks.
-2. Put it in `.env` as `LLM_API_KEY=...` (never in git), then `./deploy/deploy.sh` again.
+2. Put it in `.env` as `LLM_API_KEY=...` (never in git), then run
+   `./deploy/deploy.sh <tag>` with the release you run now, such as `v2.0`. Without a tag it would also
+   move the server to the newest `main`.
 3. Check it from the VM, which also proves the lab firewall lets the VM reach Groq:
    ```bash
    docker compose exec api python -m app.cli check-llm
@@ -102,7 +104,7 @@ SMTP_PORT=1025
 SMTP_STARTTLS=false
 SMTP_FROM=TaskFlow <taskflow@example.com>
 ```
-then `./deploy/deploy.sh`. Its page is bound to the VM itself; open it from your laptop through an
+then `./deploy/deploy.sh <tag>`, with the release you run now. Its page is bound to the VM itself; open it from your laptop through an
 SSH tunnel and browse to `http://localhost:8025`:
 ```powershell
 ssh -L 8025:127.0.0.1:8025 deploy@<vm-ip>
@@ -133,8 +135,8 @@ morning's run sends what still applies).
 
 ## 5c. Demo data (optional, for a review)
 
-To show TaskFlow with believable data: the three demo people (one admin, two employees) and three
-sample projects with a few weeks of history and an AI plan waiting for review. On a production
+To show TaskFlow with believable data: the three demo people (one admin, two employees) and four
+sample projects, one archived, with a few weeks of history and an AI plan waiting for review. On a production
 server the seed commands refuse unless told `--allow-production` and given a demo password of your
 own (10 or more characters, not the one in the README), so nobody can sign in with a published
 password. They also refuse beside projects of the server's own, so a real deployment never gets
@@ -146,9 +148,9 @@ docker compose exec -e TASKFLOW_DEMO_PASSWORD api python -m app.cli seed-sample 
 unset TASKFLOW_DEMO_PASSWORD
 ```
 `seed-sample` adds the people too. Sign in as `meera@example.com` (admin), `asha@example.com` or
-`ravi@example.com` (employees) with that password. The sample data queues a blocked alert to the
-demo admin's example.com address: use the demo inbox (5b), where it shows up, rather than a real
-mail server. Running the command again changes nothing.
+`ravi@example.com` (employees) with that password. With email on, the sample data queues
+three alerts (a blocked task and a Critical issue) to the demo people's example.com addresses: use the
+demo inbox (5b), where they show up, not a real mail server. Running the command again changes nothing.
 
 ## 6. HTTPS
 
@@ -172,14 +174,50 @@ start https://<vm-ip>/docs      # Swagger UI
 
 | Task | Command (on the VM, in `/opt/taskflow`) |
 |---|---|
-| Update to latest `main` | snapshot the VM in Prism, then `./deploy/deploy.sh` |
+| Update | snapshot the VM in Prism, `./deploy/backup.sh`, then `./deploy/deploy.sh v2.0` (a release, by its tag) or `./deploy/deploy.sh` (the newest `main`) |
 | Logs | `docker compose logs -f api worker` |
 | Test email | `docker compose exec worker python -m app.cli check-mail you@example.com` |
 | Restart | `docker compose restart` |
 | Backup now | `./deploy/backup.sh` → `backups/taskflow-<date>.sql.gz` (the database) and `backups/taskflow-uploads-<date>.tar.gz` (the attached files) |
 | Nightly backup | `crontab -e` → `0 2 * * * /opt/taskflow/deploy/backup.sh` |
 | Restore | see section 9 |
-| Roll back | `git checkout <previous-tag> && ./deploy/deploy.sh`; after a bad migration, restore the snapshot |
+| Roll back | `./deploy/deploy.sh <older-tag>` if the database didn't change in between, else restore the snapshot: see below |
+
+### Update and roll back
+
+**Before every update**, take a snapshot of the VM in Prism and a backup (`./deploy/backup.sh`). The
+snapshot is what a roll back may need; the backup is a second copy of the data. Then deploy the release:
+a tag that doesn't exist is refused before anything is stopped or built.
+
+**The first update, from v1.0,** takes a few lines more. v1.0's own `deploy.sh` knows no tags, so get the
+new one first; and git won't replace scripts that `chmod` has changed, so undo that before. After the
+snapshot and the backup:
+```bash
+cd /opt/taskflow
+chmod -x deploy/*.sh
+git checkout main && git pull --ff-only
+chmod +x deploy/*.sh
+./deploy/deploy.sh v2.0
+```
+v1.0's `backup.sh` stops with a syntax error if `.env` has a sender such as
+`SMTP_FROM=TaskFlow <taskflow@example.com>`. The snapshot is then the only copy, so make sure it is there.
+
+**Rolling back** depends on whether the database changed between the two releases. This lists the
+migrations that did it, if any:
+```bash
+git diff --stat v2.0 v2.1 -- :/backend/alembic/versions     # the older tag, then the newer
+```
+- **It prints nothing:** `./deploy/deploy.sh v2.0`. No data is lost.
+- **It prints files** (v1.0 to v2.0 does): restore the snapshot in Prism. That puts the whole VM back to the
+  moment of the snapshot: code, database, uploaded files, `.env`, certificates and `backups/`. Everything
+  since then is lost, including a backup made after it. So take the snapshot right before the update, and
+  copy `backups/` off the VM first if you may need it.
+
+An older release can't start on a newer database: its API stops at "Can't locate revision", and the
+deploy says the containers didn't start and shows that line in the logs. The app is down until you go on, but
+nothing in the database has changed by then, so deploying the newer tag again puts it right. Restoring the
+backup (section 9) isn't a way back to an older release either: it starts the release that is installed,
+which brings the old database up to date again.
 
 ## 9. Restore a backup
 
@@ -219,6 +257,8 @@ echo RESTORED
 )
 ```
 - **No `OK`:** it stopped before touching anything. That backup is missing or cut short: use another.
+  The exception is a backup made by v1.0, which had no attachments and so no uploads file: leave out the two
+  lines that name `taskflow-uploads`. The API brings that older database up to date when it starts.
 - **`OK` but no `RESTORED`:** the app is still stopped. Put right what the last message says and paste the
   block again; it starts from the beginning.
 - One `set_config` table and several `setval` tables from psql are normal.

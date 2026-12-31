@@ -743,6 +743,7 @@ input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand); }
   .board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 85%; scroll-snap-type: x mandatory; padding-bottom: var(--space-2); }
   .board-dragging { scroll-snap-type: none; } /* the board scrolls along with a card held at its edge */
   .card-handle { width: var(--touch-target); min-height: var(--touch-target); }
+  .task-card { scroll-margin-top: var(--mobile-bar-height); } /* scrolled into view, it stops below the bar */
   .board-column { scroll-snap-align: start; }
   .tabs [role="tab"] { min-height: var(--touch-target); }
   .tabs svg { display: none; } /* the words need the width: a project has four tabs */
