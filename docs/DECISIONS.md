@@ -144,8 +144,8 @@ A move locks the whole project, not just the column. *Cost:* two people moving c
 take turns: a move took about 30 ms in a column of 100 cards and about 100 ms in one of 500, measured
 on a development laptop. In exchange there is one lock to reason about, an empty column is safe, and
 moves in opposite directions can't deadlock. An edit takes the same lock whenever it sends a status,
-even the one the task already has, as the task form does: whether it changes is only certain once
-the lock is held. Edits that send no status still run side by side. Cards nobody placed go to the end
+even the one the task already has: whether it changes is only certain once the lock is held. That is
+the status menu and the Move button; the task form sends no status, so its edits run side by side. Cards nobody placed go to the end
 of their column (`TaskService._set_status`).
 
 **Two migrations for one milestone.** The plan was one each, but Review and card order are separate

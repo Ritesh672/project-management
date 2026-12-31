@@ -296,6 +296,10 @@ first), then tasks in id order.
   - Nothing else locks two projects, and whoever locks several tasks holds their project first or, as
     a deactivation does, only changes them, which `FOR KEY SHARE` lets through. That is also why the
     job may hold tasks before the people its rows refer to: nobody who holds a person waits for it.
+- One rare deadlock is left. The job first marks reminders from earlier days that were never sent as
+  out of date. If someone deletes the task of such a reminder while its assignee is being deactivated
+  and the job still has an email to queue for that person, PostgreSQL cancels one of the three: most
+  likely the delete, which works on retry; at worst the job, which loses that day's run.
 - The locks on tasks are `FOR NO KEY UPDATE`, so a bell or an email being written about a card
   doesn't wait for the change, or the change for it. Deleting a project takes `FOR UPDATE`, what a
   `DELETE` itself needs.

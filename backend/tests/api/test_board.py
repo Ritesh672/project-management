@@ -536,7 +536,7 @@ def test_an_edit_that_changes_status_puts_the_card_at_the_end_of_its_new_column(
 def test_an_edit_that_keeps_the_status_keeps_the_place(
     as_admin: TestClient, db_session: Session, project: Project, cards: dict[str, Task]
 ) -> None:
-    """The task form sends every field back, the status too."""
+    """The API allows a status that is already the task's: nothing moves."""
     body = {"title": "B", "status": "todo", "priority": "high"}
 
     assert as_admin.patch(f"/api/tasks/{cards['B'].id}", json=body).status_code == 200
