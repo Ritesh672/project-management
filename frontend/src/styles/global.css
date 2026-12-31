@@ -260,7 +260,8 @@ a.row-title:hover, .link-button.row-title:hover { color: var(--brand); }
 }
 .modal::backdrop { background: var(--backdrop); }
 .modal-body { padding: var(--space-5); max-height: calc(100dvh - 32px); overflow-y: auto; }
-.modal-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+.modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-4); }
+.modal-head h2 { min-width: 0; padding: calc((var(--control-height) - var(--lh-lg)) / 2) 0; overflow-wrap: anywhere; } /* its first line is level with Close */
 .details { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: var(--space-3) var(--space-5); margin: var(--space-4) 0; }
 .details dt { color: var(--ink-3); }
 .details dd { margin: 0; }
@@ -300,7 +301,7 @@ a.row-title:hover, .link-button.row-title:hover { color: var(--brand); }
 .attachments .banner { margin: 0; overflow-wrap: anywhere; }
 .file-button { position: relative; } /* holds the hidden input in place, so focusing it never scrolls the page */
 .file-button:has(:focus-visible) { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--focus-ring); }
-.file-status, .modal-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.file-status { overflow-wrap: anywhere; }
 .file-list { margin: 0; padding: 0; list-style: none; }
 .file-list li { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
 .file-list svg { flex: none; margin-top: 2px; color: var(--ink-3); }
@@ -720,6 +721,7 @@ input[type="radio"] { width: auto; min-height: 0; accent-color: var(--brand); }
   .mention-list li, .comment-delete, .bell-head .link-button, .notice-read, .empty .link-button { min-height: var(--touch-target); }
   .notice-read { margin-top: calc((var(--lh-md) - var(--touch-target)) / 2); } /* its words stay level with the first line */
   .modal-body { padding: var(--space-4); }
+  .modal-head h2 { padding: calc((var(--touch-target) - var(--lh-lg)) / 2) 0; }
   .table th, .table td { padding: var(--space-2) var(--space-3); }
   .hide-sm { display: none; }
   .show-sm { display: inline-flex; align-items: center; gap: var(--space-1); }

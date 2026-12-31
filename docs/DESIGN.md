@@ -346,9 +346,10 @@ Built in `frontend/src/components/ui/`, styled only with tokens.
     is no button (not theirs, paused, completed, archived, or 20 files already) and the list stays.
   - *Uploading.* The button and a line say so, and it takes no second file meanwhile. Focus stays on
     it, or goes to the heading once the 20th file takes it away. Too large and empty are refused in
-    the browser; every other refusal is the server's own sentence, in a red banner above the list.
-    Closing the task meanwhile asks first; the upload carries on, and opening the task again within
-    five minutes shows a refusal.
+    the browser; every other refusal, of a delete too, is the server's own sentence after the file's
+    name, in a red banner above the list until the next file is added or deleted or the list closes.
+    Files are deleted one at a time. Closing the task during an upload asks first; the upload carries
+    on, and opening the task again within five minutes shows a refusal, once.
   - Choose file is a real file input inside a label that looks like a button, so the keyboard and
     screen readers get the browser's own control.
 - **IssueStatusPill** and **SeverityBadge** (T40): the status as a solid pill in the colours above;

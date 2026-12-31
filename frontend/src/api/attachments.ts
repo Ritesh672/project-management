@@ -1,4 +1,5 @@
-import { useMutation, useMutationState, useQuery, useQueryClient, type MutationState } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import { api, isMissing, isOvertaken } from "./client";
 import { useInvalidateWork } from "./invalidate";
@@ -31,7 +32,10 @@ export type AttachmentSubject = { kind: "task" | "project"; id: number };
 
 const pathOf = ({ kind, id }: AttachmentSubject) => `/${kind}s/${id}/attachments`;
 const keyOf = ({ kind, id }: AttachmentSubject) => ["attachments", kind, id];
-const uploadKey = (about: AttachmentSubject) => [...keyOf(about), "upload"];
+
+export type FileAction = "upload" | "delete";
+const changeKey = (about: AttachmentSubject, action: FileAction) => [...keyOf(about), action];
+const nameOf = (file: File | Attachment): string => (file instanceof File ? file.name : file.filename);
 
 /** Where the browser itself reads a file: an image for the preview, a PDF as a download. */
 export const fileUrl = (id: number): string => `/api/attachments/${id}/file`;
@@ -60,7 +64,7 @@ function useRefresh(about: AttachmentSubject) {
 export function useUploadAttachment(about: AttachmentSubject) {
   const refresh = useRefresh(about);
   return useMutation({
-    mutationKey: uploadKey(about),
+    mutationKey: changeKey(about, "upload"),
     networkMode: "always", // offline it fails and says so, instead of waiting without a word
     mutationFn: (file: File) => {
       const form = new FormData();
@@ -71,29 +75,63 @@ export function useUploadAttachment(about: AttachmentSubject) {
   });
 }
 
+/** An upload or a delete of these files: on its way, done or refused. */
+export type FileChange = {
+  id: number;
+  action: FileAction;
+  filename: string;
+  status: "idle" | "pending" | "success" | "error";
+  error: Error | null;
+};
+
+const finished = (mutation: Mutation) => mutation.state.status !== "pending";
+
 /**
- * The latest upload here: on its way, saved or refused. It is read from the cache and not from the
- * component that sent it, because an upload outlives a closed dialog: opening it again shows how
- * the upload stands.
+ * The uploads and deletes of these files, oldest first. They are read from the cache and not from the
+ * component that sent them, because they outlive a closed dialog: opening it again shows how they
+ * stand. Once their outcome has been on screen it goes with the list, or with `forget`, so an old
+ * refusal never comes back. `onItsWay` asks at this very moment, ahead of the next render.
  */
-export function useLatestUpload(about: AttachmentSubject): MutationState<Attachment, Error, File> | undefined {
-  return useMutationState({
-    filters: { mutationKey: uploadKey(about) },
-    select: (mutation) => mutation.state as MutationState<Attachment, Error, File>,
-  }).at(-1);
+export function useFileChanges(about: AttachmentSubject) {
+  const cache = useQueryClient().getMutationCache();
+  const changes = useMutationState<FileChange>({
+    filters: { mutationKey: keyOf(about) },
+    select: ({ mutationId, options, state }) => ({
+      id: mutationId,
+      action: options.mutationKey?.at(-1) as FileAction,
+      filename: nameOf(state.variables as File | Attachment),
+      status: state.status,
+      error: state.error as Error | null,
+    }),
+  });
+  const done = () => cache.findAll({ mutationKey: keyOf(about), predicate: finished });
+  const forget = () => done().forEach((mutation) => cache.remove(mutation));
+
+  const leaving = useRef<number>();
+  useEffect(() => {
+    window.clearTimeout(leaving.current);
+    return () => {
+      const seen = done(); // not what finishes from here on: nobody has read that yet
+      // a moment later: React's strict mode takes every new screen down once and puts it back
+      leaving.current = window.setTimeout(() => seen.forEach((mutation) => cache.remove(mutation)));
+    };
+  }, []); // a list stays with one task or project for as long as it's on screen
+  return { changes, forget, onItsWay: useOnItsWay(about) };
 }
 
-/** Asks for the file on its way at this very moment, ahead of the next render. */
-export function useFileOnItsWay(about: AttachmentSubject): () => File | undefined {
-  const queryClient = useQueryClient();
-  return () =>
-    queryClient.getMutationCache().find<Attachment, Error, File>({ mutationKey: uploadKey(about), status: "pending" })
-      ?.state.variables;
+/** Asks for the name of the file being added or deleted at this very moment. */
+export function useOnItsWay(about: AttachmentSubject): (action: FileAction) => string | undefined {
+  const cache = useQueryClient().getMutationCache();
+  return (action) => {
+    const mutation = cache.find({ mutationKey: changeKey(about, action), status: "pending" });
+    return mutation && nameOf(mutation.state.variables as File | Attachment);
+  };
 }
 
 export function useDeleteAttachment(about: AttachmentSubject) {
   const refresh = useRefresh(about);
   return useMutation({
+    mutationKey: changeKey(about, "delete"),
     networkMode: "always",
     mutationFn: ({ id }: Attachment) =>
       api<void>("DELETE", `/attachments/${id}`).catch((error) => {
