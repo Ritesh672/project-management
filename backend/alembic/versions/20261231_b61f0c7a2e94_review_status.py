@@ -15,20 +15,20 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 # Autogenerate doesn't see CHECK constraints: written by hand.
-STATUS_CHECK = op.f("ck_tasks_status")
+STATUS_CHECK = "ck_tasks_status"
 
 
 def upgrade() -> None:
-    op.drop_constraint(STATUS_CHECK, "tasks", type_="check")
+    op.drop_constraint(op.f(STATUS_CHECK), "tasks", type_="check")
     op.create_check_constraint(
-        STATUS_CHECK, "tasks", "status IN ('todo', 'in_progress', 'review', 'completed')"
+        op.f(STATUS_CHECK), "tasks", "status IN ('todo', 'in_progress', 'review', 'completed')"
     )
 
 
 def downgrade() -> None:
-    op.drop_constraint(STATUS_CHECK, "tasks", type_="check")
+    op.drop_constraint(op.f(STATUS_CHECK), "tasks", type_="check")
     # Back to the nearest earlier status: a task in review is open work, never completed.
     op.execute("UPDATE tasks SET status = 'in_progress' WHERE status = 'review'")
     op.create_check_constraint(
-        STATUS_CHECK, "tasks", "status IN ('todo', 'in_progress', 'completed')"
+        op.f(STATUS_CHECK), "tasks", "status IN ('todo', 'in_progress', 'completed')"
     )
