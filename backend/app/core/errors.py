@@ -66,6 +66,20 @@ class ConflictError(DomainError):
     http_status = 409
 
 
+class FileTooLargeError(DomainError):
+    """An uploaded file is over the size limit. nginx says the same for a much larger one."""
+
+    code = "file_too_large"
+    http_status = 413
+
+
+class UnsupportedFileError(DomainError):
+    """An uploaded file isn't of a type we accept, or its name says it is another."""
+
+    code = "unsupported_file_type"
+    http_status = 415
+
+
 class BusinessRuleError(DomainError):
     """The input is well-formed but breaks a business rule."""
 

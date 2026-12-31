@@ -316,7 +316,9 @@ Settled after this document was approved, before M9 began:
      nginx answers it with the API's own error shape.
    - **Files and rows.** The row is the truth. A file is written before its row is committed and removed
      if that fails; it is deleted only after the row's deletion is committed. A crash in between can
-     leave a file nobody can reach, never a row without its file.
+     leave a file nobody can reach. A row without its file is possible only if the database connection
+     is lost at the very moment of the commit; it answers 404 and can be deleted.
    - **Backup order.** The database is dumped before the files are archived, so a file added in between
      is spare. A file deleted in between can be missing from that backup; its row then answers 404.
-   - **Build order.** T41, T43, then T42, so the screens are built on finished storage.
+   - **Build order.** T41, T43, then T42. The screens were written alongside, against the agreed API,
+     and committed last, on finished storage.
