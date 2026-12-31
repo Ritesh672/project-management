@@ -5,6 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
@@ -46,11 +47,12 @@ def test_a_deploy_is_read_whole_before_it_checks_out_another_version() -> None:
     assert lines == ["set -euo pipefail", "deploy() {", "}", 'deploy "$@"']
 
 
-def test_the_deploy_script_is_stored_executable() -> None:
+@pytest.mark.parametrize("script", ["deploy/deploy.sh", "deploy/backup.sh"])
+def test_the_scripts_are_stored_executable(script: str) -> None:
     """Else `chmod +x` on the server counts as a change of its own there, and git won't put another
     version of the script in its place."""
     listed = subprocess.run(
-        ["git", "ls-files", "--stage", "deploy/deploy.sh"],
+        ["git", "ls-files", "--stage", script],
         cwd=REPO,
         capture_output=True,
         text=True,

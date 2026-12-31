@@ -73,7 +73,9 @@ The model runs at Groq, not on the VM: `openai/gpt-oss-120b`, an open-weight mod
 1. Sign in at `https://console.groq.com`, open **API Keys**, create a key named `taskflow-lab`.
    In **Data Controls**, turn on **Zero Data Retention**: Groq doesn't train on API data, but otherwise
    may keep request logs for up to 30 days for abuse checks.
-2. Put it in `.env` as `LLM_API_KEY=...` (never in git), then `./deploy/deploy.sh` again.
+2. Put it in `.env` as `LLM_API_KEY=...` (never in git), then run
+   `./deploy/deploy.sh <tag>` with the release you run now, such as `v2.0`. Without a tag it would also
+   move the server to the newest `main`.
 3. Check it from the VM, which also proves the lab firewall lets the VM reach Groq:
    ```bash
    docker compose exec api python -m app.cli check-llm
@@ -102,7 +104,7 @@ SMTP_PORT=1025
 SMTP_STARTTLS=false
 SMTP_FROM=TaskFlow <taskflow@example.com>
 ```
-then `./deploy/deploy.sh`. Its page is bound to the VM itself; open it from your laptop through an
+then `./deploy/deploy.sh <tag>`, with the release you run now. Its page is bound to the VM itself; open it from your laptop through an
 SSH tunnel and browse to `http://localhost:8025`:
 ```powershell
 ssh -L 8025:127.0.0.1:8025 deploy@<vm-ip>
