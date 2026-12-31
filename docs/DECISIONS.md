@@ -269,11 +269,13 @@ someone new, an admin gives them a task there first.
 
 ## Files
 
-**Bytes on disk, rows in the database.** A file is stored in one folder under a random name
-(`core/storage.py`), and its row holds the name people see, the type, the size and who added it
+**Bytes on a volume, rows in the database.** A file is stored in one folder under a random name
+(`core/storage.py`), which on the server is a Docker volume only the API mounts, so files survive a
+rebuild. Its row holds the name people see, the type, the size and who added it
 (`models/attachment.py`). In the database, files would make every dump and restore bigger; a storage
 service would be one more thing to run. The name a person gave is never used as a path, so it can't lead
-out of the folder. *Cost:* a row and a file can't be saved in one transaction. The row is the truth: the
+out of the folder. *Cost:* a backup is two files that belong together, the database first
+(`deploy/backup.sh`), and a row and a file can't be saved in one transaction. The row is the truth: the
 file is written first and removed if the row isn't saved, so what a crash leaves is a file nobody can
 reach, not a row without one (`services/attachments.py`; the one rare exception is under
 *Attachments* in `docs/ARCHITECTURE.md`).
@@ -282,14 +284,13 @@ reach, not a row without one (`services/attachments.py`; the one rare exception 
 anything, so the first 12 bytes decide between PNG, JPEG, GIF, WebP and PDF, everything else is refused,
 and the name must have the ending that goes with it. SVG and HTML are left out because they can hold
 scripts, and a file is always sent with the type found and `nosniff`, so a browser never runs one as a
-page. *Cost:* this shows
-what a file claims to be, not that it is harmless: there is no virus scan.
+page. *Cost:* this shows what a file claims to be, not that it is harmless: there is no virus scan.
 
 **Sign-in is checked after the upload is read.** FastAPI reads a form before it runs a route's access
 check, so someone not signed in is refused only once their file has arrived. Checking first would mean
 reading the form by hand, and describing it by hand in the API reference. Nothing of theirs is kept:
 it is stored only after every check. *Cost:* the 10 MB limit applies only after that point, so
-the size of the whole request is nginx's to limit.
+the size of the whole request is nginx's to limit: 12 MB (`frontend/nginx/locations.conf`).
 
 ## In-app notifications
 
