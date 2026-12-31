@@ -94,7 +94,8 @@ class SampleTask:
 
 ASHA, RAVI = "asha@example.com", "ravi@example.com"
 H, M, L = TaskPriority.HIGH, TaskPriority.MEDIUM, TaskPriority.LOW
-TODO, DOING, DONE = TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.COMPLETED
+TODO, DOING = TaskStatus.TODO, TaskStatus.IN_PROGRESS
+REVIEW, DONE = TaskStatus.REVIEW, TaskStatus.COMPLETED
 
 
 def people_on_the_published_password(session: Session) -> list[str]:
@@ -129,7 +130,7 @@ SAMPLE_TASKS = (
         -30,
         blocked="Waiting for the email provider's API keys",
     ),
-    SampleTask("Website relaunch", "Design the landing page", RAVI, H, DOING, 3, 12, -38),
+    SampleTask("Website relaunch", "Design the landing page", RAVI, H, REVIEW, 3, 12, -38),
     SampleTask("Website relaunch", "Write sign-up copy", RAVI, L, DONE, -10, 4, -38, completed=-12),
     SampleTask("Website relaunch", "Set up analytics events", None, M, TODO, 9, 5, -20),
     SampleTask(

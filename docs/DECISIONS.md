@@ -15,7 +15,7 @@ and `e2e/specs/` for tests.
 | A project's details and tasks | `pages/ProjectPage.tsx` (Overview, Tasks, Board) | `GET /api/projects/{id}`, `GET /api/projects/{id}/tasks` | `ProjectService.get`; `TaskService.search_project`; `ProjectRepository.counts` | `api/test_projects.py`, `api/test_tasks.py`; `07-board.mjs` |
 | Update or delete a project | `components/ProjectForm.tsx`; Delete on the project page | `PATCH`, `DELETE /api/projects/{id}` | `ProjectService.update`, `.delete` (tasks and plans go by CASCADE) | `api/test_projects.py` |
 | Create a task and assign it | `components/TaskForm.tsx` | `POST /api/projects/{id}/tasks` | `TaskService.create`, `._ensure_assignable` (an active employee) | `api/test_tasks.py` |
-| Update a task; Todo, In Progress, Completed | `components/TaskForm.tsx`; the status menu in `components/ui/StatusPill.tsx` | `PATCH /api/tasks/{id}` | `TaskService.update` (employees: status and the blocked flag of their own tasks) | `api/test_tasks.py`; `02-projects-and-tasks.mjs` |
+| Update a task; Todo, In Progress, Completed (and Review) | `components/TaskForm.tsx`; the status menu in `components/ui/StatusPill.tsx` | `PATCH /api/tasks/{id}` | `TaskService.update` (employees: status and the blocked flag of their own tasks) | `api/test_tasks.py`; `02-projects-and-tasks.mjs` |
 | Filter by status or assignee; search; sort | `TaskFilterBar` in `components/TaskTable.tsx`; `hooks/useTaskFilters.ts` keeps them in the URL | the task list's query parameters | `ProjectTaskQuery` and `TaskQuery` in `schemas/tasks.py`; `TaskRepository.search` | `api/test_tasks.py` (`TestTaskQuery`), `api/test_sorting.py`; `03-paging-and-filters.mjs` |
 | Totals, tasks by status, tasks across employees | `pages/HomePage.tsx` | `GET /api/dashboard` | `DashboardService.home`; `DashboardRepository.task_totals`, `.people` | `api/test_dashboard.py`, `api/test_workload.py`; `09-dashboards.mjs` |
 
@@ -78,6 +78,14 @@ when asked (`repositories/projects.py` `counts`, `repositories/dashboards.py`), 
 stale. Indexes follow those queries: tasks by project and status, by assignee and status, and a
 partial index on open tasks' due dates. *Cost:* a few more milliseconds per page, nothing at a team's
 scale.
+
+**Review is open work.** A task waiting for review isn't done: it can come back. So it isn't counted as
+progress, it can still be late or blocked, and it still fills its assignee's week and gets the
+follow-up emails; only Completed ends all that. A late task left in review reaches the manager after
+two working days like any other, which is the point: someone has to review it. *Cost:* the assignee
+is reminded about a task that may be waiting for somebody else. *Where:* `OPEN` in
+`repositories/tasks.py` (not completed), `StatusCounts` in `schemas/dashboards.py`,
+`backend/tests/api/test_review_status.py`.
 
 **Text enums and integer ids.** Enums stored as text with a CHECK are readable in the database and
 cheap to extend with a migration; ids are integers, validated as 1 to the database's limit at the

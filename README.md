@@ -35,7 +35,7 @@ PostgreSQL and a demo mail inbox), on a laptop or a lab VM.
 | Open a project to see its details and tasks | Project page: Overview, Tasks, Board | `GET /api/projects/{id}`, `GET /api/projects/{id}/tasks` |
 | Update or delete a project | Project page: Edit, Delete | `PATCH /api/projects/{id}`, `DELETE /api/projects/{id}` |
 | Create tasks under a project and assign them | Project page: Add task | `POST /api/projects/{id}/tasks` |
-| Update task details and status (Todo, In Progress, Completed) | Task form; the status menu on every row and card | `PATCH /api/tasks/{id}` |
+| Update task details and status (Todo, In Progress, Completed; and Review, beyond the brief) | Task form; the status menu on every row and card | `PATCH /api/tasks/{id}` |
 | View a project's tasks | Project page: Tasks (table) or Board | `GET /api/projects/{id}/tasks` |
 | Filter by status or assignee | Filter bar above every task list | `?status=todo&status=in_progress`, `?assignee_id=3`, `?unassigned=true` |
 | Search by task name or keyword | Search box (title and description, any case) | `?q=login` |

@@ -19,6 +19,7 @@ class ProjectCounts:
     total: int
     todo: int
     in_progress: int
+    review: int
     completed: int
     overdue: int
     after_deadline: int  # open tasks due after the project's deadline
@@ -128,6 +129,7 @@ class ProjectRepository(Repository[Project]):
                 func.count(),
                 func.count().filter(Task.status == TaskStatus.TODO),
                 func.count().filter(Task.status == TaskStatus.IN_PROGRESS),
+                func.count().filter(Task.status == TaskStatus.REVIEW),
                 func.count().filter(done),
                 func.count().filter(~done, Project.ongoing, Task.due_date < today),
                 func.count().filter(~done, Task.due_date > Project.deadline),

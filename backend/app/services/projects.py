@@ -33,7 +33,7 @@ ON_HOLD_BEFORE = {  # what each state says to an action that it doesn't allow
     ProjectStatus.COMPLETED: "This project is completed. Reopen it first.",
 }
 ARCHIVED = "This project is archived. Restore it first."
-_NO_TASKS = ProjectCounts(0, 0, 0, 0, 0, 0, 0.0, 0.0)
+_NO_TASKS = ProjectCounts(0, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
 
 
 def ensure_not_archived(project: Project) -> None:
@@ -51,6 +51,7 @@ def _stats(counts: ProjectCounts) -> ProjectStats:
         total_tasks=counts.total,
         todo=counts.todo,
         in_progress=counts.in_progress,
+        review=counts.review,
         completed=counts.completed,
         overdue=counts.overdue,
         progress_percent=int(percent),

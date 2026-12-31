@@ -220,6 +220,7 @@ def test_progress_is_weighted_by_estimated_hours(
         "total_tasks": 3,
         "todo": 1,
         "in_progress": 1,
+        "review": 0,
         "completed": 1,
         "overdue": 1,
         "progress_percent": 60,

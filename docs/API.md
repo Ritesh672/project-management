@@ -1153,6 +1153,7 @@ Someone with tasks on the project.
 |---|---|---|---|
 | `todo` | integer | yes |  |
 | `in_progress` | integer | yes |  |
+| `review` | integer | yes |  |
 | `completed` | integer | yes |  |
 | `id` | integer | yes |  |
 | `name` | string | yes |  |
@@ -1193,6 +1194,7 @@ One person: this week's hours against capacity, and their tasks by status.
 |---|---|---|---|
 | `todo` | integer | yes |  |
 | `in_progress` | integer | yes |  |
+| `review` | integer | yes |  |
 | `completed` | integer | yes |  |
 | `id` | integer | yes |  |
 | `name` | string | yes |  |
@@ -1393,6 +1395,7 @@ Counts computed from the project's tasks when asked, never stored.
 | `total_tasks` | integer | yes |  |
 | `todo` | integer | yes |  |
 | `in_progress` | integer | yes |  |
+| `review` | integer | yes |  |
 | `completed` | integer | yes |  |
 | `overdue` | integer | yes |  |
 | `progress_percent` | integer | yes |  |
@@ -1438,12 +1441,13 @@ One of: `asc`, `desc`.
 
 ### StatusCounts
 
-Tasks by status, in the brief's three statuses.
+Tasks by status. Everything but completed is open work.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `todo` | integer | yes |  |
 | `in_progress` | integer | yes |  |
+| `review` | integer | yes |  |
 | `completed` | integer | yes |  |
 
 ### TaskCreate
@@ -1514,9 +1518,9 @@ One of: `ai`, `manual`.
 
 ### TaskStatus
 
-The three statuses from the brief.
+The brief's three statuses, and Review before Completed. Only Completed is finished work: everything else is open.
 
-One of: `todo`, `in_progress`, `completed`.
+One of: `todo`, `in_progress`, `review`, `completed`.
 
 ### TaskUpdate
 
@@ -1542,6 +1546,7 @@ The brief's totals: projects, tasks, and tasks by status.
 |---|---|---|---|
 | `todo` | integer | yes |  |
 | `in_progress` | integer | yes |  |
+| `review` | integer | yes |  |
 | `completed` | integer | yes |  |
 | `projects` | integer | yes |  |
 | `tasks` | integer | yes |  |

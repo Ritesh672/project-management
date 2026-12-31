@@ -129,7 +129,7 @@ erDiagram
         string title
         text description
         string job_role
-        string status "todo | in_progress | completed"
+        string status "todo | in_progress | review | completed"
         string priority "low | medium | high"
         numeric estimate_hours "0 < h <= 80"
         date due_date
@@ -175,6 +175,11 @@ erDiagram
   their unfinished tasks (finished ones keep their history).
 - Only active admins manage projects: demoting or deactivating an admin who still manages projects is a
   409 that names those projects, until they are handed to another admin.
+- Only `completed` is finished work. `review` (M12) is open work like `todo` and `in_progress`: it isn't
+  progress until it is completed, it counts in health, workload, attention, reminders, escalations and
+  the planner's queued hours, it can be blocked, and it goes back to the pool when its assignee
+  leaves. The queries ask "is it completed?", never "is it one of these?", so a new open status needs
+  only its own column in the counts by status.
 - Progress, health, workload and overdue are computed with SQL when asked, never stored.
 - The notification dedupe key contains the due date, so moving a due date re-arms its reminders
   (see *Email*).
@@ -759,8 +764,9 @@ It looks at open tasks in ongoing projects (not paused, completed or archived):
   assignee, so moving the date or reassigning the task re-arms it.
 - *Escalation*, to the project manager: overdue, and either unassigned or untouched by its assignee
   since before the start of the second working day before today. Untouched means
-  `last_activity_at`: the assignee's last status change or flag, set to the time of the
-  reassignment when the task is given to someone new; else when the task was made. Once per due date.
+  `last_activity_at`: the assignee's last status change (sending it to review is one) or flag, set to
+  the time of the reassignment when the task is given to someone new; else when the task was made.
+  Once per due date.
 - **One follow-up email per person per day.** Assignees are employees and managers are admins, so a
   person gets reminders or escalations, never both, in one email. The job skips anyone who already
   has a reminder or escalation row created on today's team date, whatever its status; what they

@@ -10,10 +10,11 @@ from app.schemas.tasks import TaskRead
 
 
 class StatusCounts(BaseModel):
-    """Tasks by status, in the brief's three statuses."""
+    """Tasks by status. Everything but completed is open work."""
 
     todo: int
     in_progress: int
+    review: int
     completed: int
 
 
