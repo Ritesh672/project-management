@@ -273,7 +273,7 @@ export function ProjectPage() {
       </div>
       {view !== "overview" && (
         // the overview covers the whole project; filters belong to the task views
-        <TaskFilterBar filters={filters} onChange={setFilters} people={isAdmin ? people : undefined} />
+        <TaskFilterBar filters={filters} onChange={setFilters} people={isAdmin ? people : undefined} sortable={view === "table"} />
       )}
       <ErrorBanner error={remove.error} />
       <div role="tabpanel" id="task-view" aria-labelledby={`task-view-tab-${view}`}>
@@ -281,11 +281,13 @@ export function ProjectPage() {
           <ProjectOverview project={p} onOpen={(task) => setTaskForm(task)} />
         ) : view === "board" ? (
           <TaskBoard
+            key={p.id} // a move being saved belongs to its own project's board
             projectId={p.id}
             readOnly={archived}
             filters={filters}
             onOpen={(task) => setTaskForm(task)}
             onShowAll={(status) => setFilters({ status: [status] }, "table")}
+            onClearFilters={() => setFilters(NO_FILTERS)}
           />
         ) : (
           <>

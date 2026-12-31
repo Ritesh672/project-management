@@ -138,6 +138,7 @@ export type TaskSort = "attention" | "created_at" | "priority" | "due_date";
 
 export type TaskFilters = {
   status: TaskStatus[];
+  priority: TaskPriority[];
   assignee_id?: number;
   unassigned?: boolean;
   q?: string;
@@ -152,6 +153,9 @@ export type TaskFilters = {
   /** 1-based page in the UI; turned into offset/limit for the API. */
   page?: number;
 };
+
+/** PATCH /api/tasks/{id}/move: a card goes to a column, right after another card or on top (null). */
+export type CardMove = { task: Task; status: TaskStatus; afterId: number | null };
 
 export type TaskGroup = { items: Task[]; total: number };
 

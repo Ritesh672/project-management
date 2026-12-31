@@ -36,8 +36,8 @@ PostgreSQL and a demo mail inbox), on a laptop or a lab VM.
 | Update or delete a project | Project page: Edit, Delete | `PATCH /api/projects/{id}`, `DELETE /api/projects/{id}` |
 | Create tasks under a project and assign them | Project page: Add task | `POST /api/projects/{id}/tasks` |
 | Update task details and status (Todo, In Progress, Completed; and Review, beyond the brief) | Task form; the status menu on every row and card | `PATCH /api/tasks/{id}` |
-| View a project's tasks | Project page: Tasks (table) or Board | `GET /api/projects/{id}/tasks` |
-| Filter by status or assignee | Filter bar above every task list | `?status=todo&status=in_progress`, `?assignee_id=3`, `?unassigned=true` |
+| View a project's tasks | Project page: Tasks (table) or Board (cards dragged between Todo, In progress, Review and Completed) | `GET /api/projects/{id}/tasks` |
+| Filter by status or assignee (and priority) | Filter bar above every task list and the board | `?status=todo&status=in_progress`, `?assignee_id=3`, `?unassigned=true`, `?priority=high` |
 | Search by task name or keyword | Search box (title and description, any case) | `?q=login` |
 | Sort by creation date or priority | Sort menu (also due date, and "needs attention first") | `?sort=created_at\|priority\|due_date&order=asc\|desc` |
 | Total projects and tasks; completed, pending, in progress | Home | `GET /api/dashboard` |
@@ -51,6 +51,9 @@ else's task is a 404, so its existence isn't revealed).
 
 - **Two roles.** Admins add people and send them a set-password link (by email, or a link to copy);
   employees change the status of their own tasks and flag them as blocked, with a reason.
+- **A drag-and-drop board**: cards move between and within columns by mouse, touch or keyboard and
+  stay where they're put for everyone. A move the server refuses goes back, with the reason. An
+  employee moves only their own cards; the Move button does the same without dragging.
 - **My work** (employees): their tasks across projects, grouped by overdue, today, the next 7 days
   and later (then on hold and recently done), with the counts that need them first.
 - **Home's health and workload** (admins): each project on track, at risk or off track from its
@@ -281,7 +284,7 @@ invalid input with the failing fields in `details`.
 |---|---|---|
 | Unit and API | 1,000+ pytest tests on PostgreSQL, each in a rolled-back transaction: every endpoint, role and rule, the database constraints, the migration up, down and up again, locking between requests, the AI planner with a scripted model, email with a fake mail server | `cd backend && python -m pytest -q` |
 | The gate | lint, format, all tests, the colour-contrast check, frontend typecheck and build | `python scripts/verify.py` |
-| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, phone widths | `python scripts/tester.py` |
+| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, dragging cards, phone widths | `python scripts/tester.py` |
 
 The edge cases the brief names are tests, for example: a project with no tasks lists an empty page
 and counts 0% progress; tasks of a missing project are a 404, not an empty list; invalid task
@@ -310,8 +313,9 @@ is refused unless that report says PASS for the commit (`.githooks/pre-push`). O
 - One team and one time zone; working days are Monday to Friday, without public holidays.
 - Setting a new password doesn't end sessions open elsewhere (they expire within 12 hours);
   deactivating someone does, at once.
-- No two-factor sign-in yet; no comments, attachments or drag-and-drop on the board. These and
-  other ideas are listed at the end of `docs/BACKLOG.md`.
+- A board column shows its first 100 cards; the rest are in the table.
+- No two-factor sign-in yet; no comments or attachments. These and other ideas are listed at the
+  end of `docs/BACKLOG.md`.
 - AI planning needs a free Groq key and the worker running; without them the app works, without
   the planner. Planning a long meeting takes about a minute per 10,000 characters.
 

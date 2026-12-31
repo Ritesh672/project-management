@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 
-import type { TaskFilters, TaskSort, TaskStatus } from "../api/types";
-import { STATUSES } from "../components/format";
+import type { TaskFilters, TaskPriority, TaskSort, TaskStatus } from "../api/types";
+import { PRIORITIES, STATUSES } from "../components/format";
 
 const SORTS: TaskSort[] = ["attention", "created_at", "priority", "due_date"];
 const DEFAULT_SORT: TaskSort = "attention"; // what needs doing next; left out of the URL
@@ -10,6 +10,7 @@ const MAX_PAGE = 100_000; // a hand-edited ?page=2e17 falls back to page 1
 /** Every filter off (sort and view are kept): one list, so "Clear filters" can't miss one. */
 export const NO_FILTERS: Partial<TaskFilters> = {
   status: [],
+  priority: [],
   q: undefined,
   overdue: undefined,
   blocked: undefined,
@@ -44,6 +45,7 @@ export function useTaskFilters(): [TaskFilters, (next: Partial<TaskFilters>, vie
   // A hand-edited link can hold anything: unknown values are dropped rather than sent to the API.
   const filters: TaskFilters = {
     status: params.getAll("status").filter((s): s is TaskStatus => STATUSES.includes(s as TaskStatus)),
+    priority: params.getAll("priority").filter((p): p is TaskPriority => PRIORITIES.includes(p as TaskPriority)),
     assignee_id: Number.isSafeInteger(assignee) && assignee > 0 ? assignee : undefined,
     unassigned: params.get("unassigned") === "true" || undefined,
     q: params.get("q") ?? undefined,
@@ -62,6 +64,7 @@ export function useTaskFilters(): [TaskFilters, (next: Partial<TaskFilters>, vie
     const view = nextView ?? params.get("view");
     if (view === "board" || view === "overview") out.set("view", view);
     merged.status.forEach((s) => out.append("status", s));
+    merged.priority.forEach((p) => out.append("priority", p));
     if (merged.assignee_id) out.set("assignee_id", String(merged.assignee_id));
     if (merged.unassigned) out.set("unassigned", "true");
     if (merged.q) out.set("q", merged.q);

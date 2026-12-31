@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/
 import { api } from "./client";
 import { useInvalidateWork } from "./invalidate";
 import { onHold } from "./projectState";
-import type { MyWork, Page, Task, TaskFilters, TaskInput, TaskStatus } from "./types";
+import type { CardMove, MyWork, Page, Task, TaskFilters, TaskInput, TaskStatus } from "./types";
 
 export const TASK_PAGE_SIZE = 50;
-export const BOARD_COLUMN_SIZE = 50;
+export const BOARD_COLUMN_SIZE = 100; // the most the API gives at once
 
 export function useProjectTasks(projectId: number, filters: TaskFilters, enabled = true) {
   const { page = 1, ...query } = filters;
@@ -39,15 +39,20 @@ export function useAllTasks(filters: TaskFilters, enabled = true) {
   });
 }
 
-/** One board column: the same filters as the table, for one status, first page only. */
+/**
+ * One board column: the same filters as the table, for one status, in the order its cards were
+ * put, first page only. Not asked for (`enabled`) while the status filter hides it.
+ */
 export function useBoardColumn(projectId: number, filters: TaskFilters, status: TaskStatus) {
-  const { page: _page, ...query } = filters; // a board has no pages
+  const { page: _page, sort: _sort, order: _order, ...query } = filters; // the board has its own order, and no pages
   return useQuery({
+    enabled: filters.status.length === 0 || filters.status.includes(status),
     queryKey: ["tasks", { projectId, ...query, status: [status], board: true }],
     queryFn: () =>
       api<Page<Task>>("GET", `/projects/${projectId}/tasks`, undefined, {
         ...query,
         status: [status],
+        sort: "position",
         limit: BOARD_COLUMN_SIZE,
         offset: 0,
       }),
@@ -67,6 +72,17 @@ export function useSaveTask(projectId: number) {
       id ? api<Task>("PATCH", `/tasks/${id}`, body) : api<Task>("POST", `/projects/${projectId}/tasks`, body),
     onSuccess: invalidate,
   });
+}
+
+/** A task as the server will have it in that status, so nothing stale shows while a change is saved. */
+export function withStatus(task: Task, status: TaskStatus): Task {
+  const done = status === "completed";
+  return {
+    ...task,
+    status,
+    is_overdue: !done && task.due_in_days !== null && task.due_in_days < 0 && !onHold(task.project.status),
+    blocked_reason: done ? null : task.blocked_reason,
+  };
 }
 
 /** A board column only holds its own status: a moved card leaves it at once. */
@@ -89,17 +105,7 @@ export function useChangeStatus() {
         queryClient.cancelQueries({ queryKey: ["tasks"] }),
         queryClient.cancelQueries({ queryKey: ["my-work"] }),
       ]);
-      // Mirror the server's rules so nothing stale shows while the refetch runs.
-      const done = status === "completed";
-      const move = (t: Task): Task =>
-        t.id === id
-          ? {
-              ...t,
-              status,
-              is_overdue: !done && t.due_in_days !== null && t.due_in_days < 0 && !onHold(t.project.status),
-              blocked_reason: done ? null : t.blocked_reason,
-            }
-          : t;
+      const move = (t: Task): Task => (t.id === id ? withStatus(t, status) : t);
       for (const [key, page] of queryClient.getQueriesData<Page<Task>>({ queryKey: ["tasks"] })) {
         if (!page) continue;
         const gone = leavesColumn(key, status) && page.items.some((t) => t.id === id);
@@ -118,6 +124,23 @@ export function useChangeStatus() {
       });
     },
     onSettled: invalidate,
+  });
+}
+
+/**
+ * Save where a card was dropped. The board shows it there meanwhile (`TaskBoard`), until this
+ * settles: after a success that is once the lists are fresh, so the card never jumps back.
+ * One at a time, in order: the next card may have been dropped right after this one, which the
+ * server only accepts once this one is there.
+ */
+export function useMoveCard(projectId: number) {
+  const invalidate = useInvalidateWork();
+  return useMutation({
+    scope: { id: `board-${projectId}` },
+    mutationFn: ({ task, status, afterId }: CardMove) =>
+      api<Task>("PATCH", `/tasks/${task.id}/move`, { status, after_id: afterId }),
+    onSuccess: invalidate,
+    onError: () => void invalidate(), // the card goes back at once; the lists follow
   });
 }
 

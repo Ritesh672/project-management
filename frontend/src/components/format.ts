@@ -12,6 +12,9 @@ export const STATUSES: TaskStatus[] = ["todo", "in_progress", "review", "complet
 
 export const PRIORITY_LABEL: Record<TaskPriority, string> = { high: "High", medium: "Medium", low: "Low" };
 
+/** Most pressing first, as the filter lists them. */
+export const PRIORITIES: TaskPriority[] = ["high", "medium", "low"];
+
 // Fixed English names, as the server writes them: a browser's locale may say "Sept".
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

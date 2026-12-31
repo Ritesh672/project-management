@@ -203,6 +203,14 @@ try {
     await admin.goto(`${BASE}/projects/${project.id}?view=board`);
     await admin.waitForSelector(".task-card");
     await shoot(admin, `admin-board-${size}`);
+    await admin.press("[aria-label='Drag \"Fix password reset email\"']", "Space");
+    await admin.keyboard.press("ArrowRight"); // carried with the keyboard, over the next column
+    await admin.waitForSelector("section[aria-labelledby=column-in_progress] .card-held-keyboard");
+    await shoot(admin, `admin-board-carrying-${size}`);
+    await admin.keyboard.press("Escape");
+    await admin.goto(`${BASE}/projects/${project.id}?view=board&priority=low&q=no-such-task`);
+    await admin.waitForSelector(".board-note");
+    await shoot(admin, `admin-board-no-matches-${size}`);
     await admin.goto(`${BASE}/projects/${project.id}/plan`);
     await admin.waitForSelector("text=From a scope");
     await shoot(admin, `admin-plan-form-${size}`);
@@ -267,6 +275,9 @@ try {
     await employee.goto(`${BASE}/projects/${project.id}`);
     await employee.waitForSelector("text=These numbers cover your tasks in this project.");
     await shoot(employee, `employee-project-${size}`);
+    await employee.goto(`${BASE}/projects/${project.id}?view=board`);
+    await employee.waitForSelector(".task-card");
+    await shoot(employee, `employee-board-${size}`);
     await employee.context().close();
   }
 } finally {
