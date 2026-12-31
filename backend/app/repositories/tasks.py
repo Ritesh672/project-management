@@ -160,6 +160,11 @@ class TaskRepository(Repository[Task]):
         """Lock these tasks for a change."""
         self._lock_in_id_order(Task.id.in_(task_ids))
 
+    def get_for_delete(self, task_id: int) -> Task | None:
+        """The task as it is now, locked as a DELETE locks it; None if it has just gone."""
+        query = select(Task).where(Task.id == task_id).with_for_update()
+        return self.session.scalar(query.execution_options(populate_existing=True))
+
     def lock_for_delete(self, project_id: int) -> None:
         """Lock a project's tasks before they are deleted with it."""
         self._lock_in_id_order(Task.project_id == project_id, deleting=True)

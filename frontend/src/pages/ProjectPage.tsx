@@ -140,7 +140,10 @@ export function ProjectPage() {
     (archived ? restoreButton : archiveButton).current?.focus();
   }, [archived]);
 
-  const correcting = usePastEndGuard(tasks.data, (offset) => setFilters({ page: offset / TASK_PAGE_SIZE + 1 }));
+  // Only in the table: on the Issues tab `?page=` is the issues' own, and tasks.data can be a cached page.
+  const correcting = usePastEndGuard(view === "table" ? tasks.data : undefined, (offset) =>
+    setFilters({ page: offset / TASK_PAGE_SIZE + 1 }),
+  );
 
   if (id === null || (project.error instanceof ApiError && project.error.status === 404))
     return linked.asked ? <TaskUnavailable isAdmin={isAdmin} /> : <ProjectNotFound />;

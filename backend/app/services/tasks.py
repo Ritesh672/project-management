@@ -12,6 +12,7 @@ from app.core.storage import FileStorage
 from app.models import Project, Task, User
 from app.models.enums import ProjectStatus, TaskStatus
 from app.repositories.attachments import AttachmentRepository
+from app.repositories.issues import IssueRepository
 from app.repositories.projects import ProjectRepository
 from app.repositories.tasks import TaskRepository
 from app.repositories.users import UserRepository
@@ -53,6 +54,7 @@ class TaskService:
         self.tasks = TaskRepository(session)
         self.projects = ProjectRepository(session)
         self.users = UserRepository(session)
+        self.issues = IssueRepository(session)
         self.project_service = ProjectService(session, clock)
 
     # reading
@@ -200,11 +202,17 @@ class TaskService:
 
     def delete(self, task_id: int, storage: FileStorage) -> None:
         """Delete a task and its files (admins only, enforced by the route); not in an archived
-        project. The files go once the delete is saved; the project's lock keeps new ones out."""
+        project. The database unlinks its issues (SET NULL), in no particular order, so they are
+        locked in id order first. The files go once the delete is saved; the project's lock keeps
+        new ones out."""
         task = self.tasks.get(task_id)
         if task is None:
             raise NotFoundError(f"Task {task_id} not found.")
         self.project_for_change(task.project_id)
+        task = self.tasks.get_for_delete(task_id)
+        if task is None:  # someone else deleted it while this waited
+            raise NotFoundError(f"Task {task_id} not found.")
+        self.issues.lock_linked(task.id)
         keys = AttachmentRepository(self.session).keys_of_task(task.id)
         self.tasks.delete(task)
         self.session.commit()

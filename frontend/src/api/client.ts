@@ -48,11 +48,15 @@ function toSearch(query?: Query): string {
 }
 
 export async function api<T>(method: Method, path: string, body?: unknown, query?: Query): Promise<T> {
+  const form = body instanceof FormData; // a file: the browser writes its content type, boundary included
   const response = await fetch(`/api${path}${toSearch(query)}`, {
     method,
     credentials: "same-origin",
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined || form ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : form ? body : JSON.stringify(body),
+  }).catch(() => {
+    // no answer at all; the browser's own words for it ("Failed to fetch") help nobody
+    throw new Error("The server can't be reached. Check your connection and try again.");
   });
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
