@@ -4,7 +4,8 @@ The rules, so the server alone decides who is told:
 - a mention is `@` and a member's full name, ignoring case and extra spaces; a first name alone
   is not one (the app's picker writes the full name);
 - the longest name wins: `@Asha Rao` is Asha Rao, not a member called Asha;
-- the name must end where the word does, so `@Asha Rao's` counts and `@Asha Raoul` doesn't;
+- the name must end where the word does, so `@Asha Rao's` counts for Asha Rao, and
+  `@Asha Raoul` and `@Asha Rao-Smith` don't;
 - an `@` inside a word, as in an email address, is not a mention;
 - members who share a name are all meant: the text can't tell them apart, and nobody is missed.
 """
@@ -33,7 +34,11 @@ def mentioned(body: str, members: Iterable[tuple[int, str]]) -> set[int]:
 
 
 def _starts_with_word(text: str, name: str) -> bool:
-    return text.startswith(name) and not _in_word(text[len(name) : len(name) + 1])
+    if not text.startswith(name):
+        return False
+    after = text[len(name) : len(name) + 2]
+    # A hyphen with a letter behind it joins two names into one; any other dash ends the name.
+    return not _in_word(after[1:] if after.startswith("-") else after[:1])
 
 
 def _in_word(character: str) -> bool:

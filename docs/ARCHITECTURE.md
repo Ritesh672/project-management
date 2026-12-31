@@ -694,7 +694,8 @@ who leaves keeps their comments; deleting a task deletes its comments. Their tex
 - `@` and a member's full name, ignoring case and extra spaces. A first name alone isn't a mention;
   the picker writes the full name.
 - The longest name wins (`@Asha Rao` isn't a member called Asha), and the name must end where the
-  word does: `@Asha Rao's` counts, `@Asha Raoul` doesn't, and neither does the `@` of an email address.
+  word does: `@Asha Rao's` counts, `@Asha Raoul` and `@Asha Rao-Smith` don't, and neither does the
+  `@` of an email address.
 - Members who share a name are all told, since the text can't tell them apart.
 - Each person hears once per comment, never the author, and anyone who isn't a member is plain text.
 

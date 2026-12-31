@@ -25,6 +25,8 @@ MEMBERS = [
         ("Done.@Asha Rao", {ASHA_RAO}),
         ("@Asha look", {ASHA}),  # a shorter name stands alone
         ("@Asha Raoul", {ASHA}),  # "Asha Rao" would end mid-word, "Asha" doesn't
+        ("@Asha Rao-Smith", {ASHA}),  # likewise: a hyphen joins two names into one
+        ("@Asha Rao - look, @Asha Rao-", {ASHA_RAO}),  # but a dash ends one
         ("@Asha and @Asha Rao", {ASHA, ASHA_RAO}),
         ("@Ravi Kumar", {RAVI, OTHER_RAVI}),  # a shared name means everyone who has it
         ("@Jos\u00e9 Diaz", {JOSE}),  # composed or not, the same letters
