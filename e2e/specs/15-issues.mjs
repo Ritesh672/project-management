@@ -16,7 +16,8 @@ import {
 } from "../lib.mjs";
 
 const RAVI = "ravi@example.com";
-const fitsWidth = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+const fitsWidth = (page) => // clientWidth leaves out a scrollbar, which innerWidth would count as room
+  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 const appears = (locator, timeout = 5000, state = "visible") =>
   locator
     .waitFor({ timeout, state })

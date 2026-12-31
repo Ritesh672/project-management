@@ -439,6 +439,44 @@ export default async function (browser, check) {
       `a filtered board sends the card seen above, and null at the top (${JSON.stringify(sent)})`,
     );
 
+    // a card is blamed for the refusal of one dropped under it only while that is the reason
+    const blame = await newProject(api, `Blame ${s}`);
+    spare.push(blame);
+    const [first, , third] = [
+      await api.post(`/projects/${blame.id}/tasks`, { title: "First" }),
+      await api.post(`/projects/${blame.id}/tasks`, { title: "Second" }),
+      await api.post(`/projects/${blame.id}/tasks`, { title: "Third" }),
+    ];
+    await openBoard(admin, "", blame.id);
+    await admin.route(`**/api/tasks/${first.id}/move`, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.abort();
+    });
+    await drag(admin, "First", "review");
+    await carry(admin, "Second", "review");
+    await message(admin).waitFor(); // First is refused while Second is held under it
+    const lane = await column(admin, "review").boundingBox(); // the message has pushed the board down
+    await admin.mouse.move(lane.x + lane.width / 2, lane.y + lane.height - 4, { steps: 3 });
+    await shows(admin, "review", ["First", "Second"]);
+    await admin.mouse.up();
+    await comesTrue(async () => (await messages()).length === 2);
+    const under = (await messages())[1];
+    await api.patch(`/tasks/${first.id}`, { status: "review" }); // it gets there after all
+    await admin.evaluate(() => window.dispatchEvent(new Event("visibilitychange"))); // as on coming back to the tab
+    await shows(admin, "review", ["First"]);
+    await carry(admin, "Third", "review");
+    await api.patch(`/tasks/${first.id}`, { status: "todo" });
+    await admin.mouse.up();
+    await message(admin).waitFor();
+    const later = await messages();
+    check.ok(
+      under === `Couldn't move "Second". It was to go under "First", which couldn't move there.` &&
+        later.length === 1 &&
+        later[0].includes("Someone else changed that column first.") &&
+        (await api.get(`/tasks/${third.id}`)).status === "todo",
+      `an old refusal isn't blamed for a new one (${under} / ${later})`,
+    );
+
     // archived by someone else while a card is held: the card is let go, for good
     await openBoard(admin, "", queue.id);
     await admin.route("**/api/tasks/*/move", async (route) => {
@@ -529,22 +567,44 @@ export default async function (browser, check) {
       over !== "column-todo" && (await saved(over.replace("column-", ""))).includes("Hotel") && instant,
       `a card held with a finger drags to another column, scrolling the board at its edge (${over})`,
     );
-    // carried with the keyboard on a narrow screen, the whole card stays in view
-    await openBoard(phone, "", queue.id);
-    await handle(phone, "November").focus();
+    // carried with the keyboard on a narrow screen, the whole card stays in view, below the top bar
+    const tall = await newProject(api, `Tall ${s}`);
+    spare.push(tall);
+    for (let i = 1; i <= 12; i += 1) await api.post(`/projects/${tall.id}/tasks`, { title: `Step ${i}` });
+    await api.post(`/projects/${tall.id}/tasks`, { title: "Whiskey", status: "completed" });
+    await openBoard(phone, "", tall.id);
+    const inView = (title) =>
+      comesTrue(async () => {
+        const box = await card(phone, title).boundingBox();
+        const bar = await phone.locator(".mobile-bar").boundingBox();
+        const right = await phone.evaluate(() => document.documentElement.clientWidth);
+        return (
+          box && box.x >= 0 && box.x + box.width <= right && box.y >= bar.y + bar.height && box.y + box.height <= 800
+        );
+      });
+    await handle(phone, "Step 12").focus();
     await phone.keyboard.press("Space");
-    const inView = async () => {
-      const box = await phone.locator(".card-held-keyboard").boundingBox();
-      return box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 800;
-    };
+    await phone.evaluate(() => window.scrollBy(0, -50)); // so that a step up ends just under the bar
     const seen = [];
-    for (const key of ["ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) {
+    for (const key of [...Array(11).fill("ArrowUp"), "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft"]) {
       await phone.keyboard.press(key);
-      await phone.waitForTimeout(300); // the columns snap into place
-      seen.push(await inView());
+      seen.push(await inView("Step 12"));
     }
     await phone.keyboard.press("Escape");
-    check.ok(seen.every(Boolean), `at 390 px a card carried with the keyboard is in full view in every column (${seen})`);
+    check.ok(
+      seen.every(Boolean),
+      `at 390 px a card carried with the keyboard is in full view at every step (${seen.filter(Boolean).length} of ${seen.length})`,
+    );
+    await phone.route("**/api/tasks/*/move", (route) => route.abort());
+    await handle(phone, "Whiskey").focus();
+    for (const key of ["Space", "ArrowLeft", "Space"]) await phone.keyboard.press(key);
+    await message(phone).waitFor();
+    check.ok(
+      (await shows(phone, "completed", ["Whiskey"])) &&
+        (await inView("Whiskey")) &&
+        (await handle(phone, "Whiskey").evaluate((el) => el === document.activeElement)),
+      "at 390 px a refused card goes back in full view, with focus still on it",
+    );
     await context.close();
     await employee.context().close();
 

@@ -150,12 +150,18 @@ export function TaskBoard({
     const handle = board.current?.querySelector<HTMLElement>(`[data-handle="${id}"]`);
     (handle ?? headings.current[status])?.focus();
   });
-  // The whole card comes into view, not only its handle: a phone shows about one column.
+  // The whole card comes into view, not only its handle, as it is carried and when it is refused and
+  // goes back: a phone shows about one column.
   useLayoutEffect(() => {
-    if (held?.by !== "keyboard") return;
-    const handle = board.current?.querySelector(`[data-handle="${held.task.id}"]`);
+    if (held?.by === "pointer") return;
+    const id = held?.task.id ?? refusals.find((r) => r.task.id === followed.current?.id)?.task.id;
+    const handle = board.current?.querySelector(`[data-handle="${id}"]`);
     handle?.closest(".task-card")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [held]);
+  }, [held, refusals]);
+  // A refusal explains only the moves made around it.
+  useEffect(() => {
+    if (!held && !saving.length) refusedMoves.current.clear();
+  }, [held, saving]);
 
   const pickUp = (id: number, by: Held["by"]) => {
     const place = placeOf(settled, id);
