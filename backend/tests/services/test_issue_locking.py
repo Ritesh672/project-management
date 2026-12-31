@@ -1,8 +1,8 @@
 """Two people changing one issue, or an issue and its people, at the same moment.
 
-The lock order is in docs/ARCHITECTURE.md (*Rules that depend on a person's current state*): the
-project, then the person, then the linked task, then the issue. As in test_locking.py, these tests
-use real sessions with committed rows; `impatient` gives up instead of waiting.
+The lock order is in docs/ARCHITECTURE.md (*Lock order*): the project, then the people, then the
+tasks by id, then the issues by id. As in test_locking.py, these tests use real sessions with
+committed rows; `impatient` gives up instead of waiting.
 """
 
 import threading
