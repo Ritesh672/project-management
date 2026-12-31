@@ -1,6 +1,7 @@
 // T42: files on a task and on a project. Asha adds an image to her task by keyboard, previews and
 // deletes it, and downloads a PDF; refusals (a renamed PDF, too large, empty, no connection) say why;
-// an upload outlives its closed dialog; Ravi reads her files but can't add; paused, completed and
+// a refused delete says so too, nothing said is lost or said twice; an upload outlives its closed
+// dialog, but not the person who signs out; Ravi reads her files but can't add; paused, completed and
 // archived projects; the limit of 20; a phone. The files are made here: none is in the repository.
 import { readFileSync } from "node:fs";
 
@@ -8,6 +9,7 @@ import {
   ADMIN,
   BASE,
   EMPLOYEE,
+  PASSWORD,
   SHOTS,
   apiOf,
   focused,
@@ -60,6 +62,15 @@ export default async function (browser, check) {
   const ravi = people.find((p) => p.email === RAVI);
   const s = stamp();
   const project = await newProject(api, `Files ${s}`);
+  try {
+    await checks(browser, check, { admin, api, asha, ravi, s, project });
+  } finally {
+    await api.delete(`/projects/${project.id}`); // also when a check crashed halfway
+    for (const context of browser.contexts()) await context.close();
+  }
+}
+
+async function checks(browser, check, { admin, api, asha, ravi, s, project }) {
   const add = (title, person) => api.post(`/projects/${project.id}/tasks`, { title: `${title} ${s}`, assignee_id: person.id });
   const task = await add("Draw the login page", asha);
   await add("Write the copy", ravi); // makes Ravi a member
@@ -74,6 +85,13 @@ export default async function (browser, check) {
     await box(page).locator("h2").waitFor();
     await goes(box(page).locator(".comment-skeleton"));
   };
+  /** From the list on screen: no reload, so the app keeps what it has in memory. */
+  const reopen = async (page) => {
+    await page.locator(`#content button:has-text('${task.title}')`).first().click();
+    await box(page).locator("h3").waitFor();
+    await goes(box(page).locator(".comment-skeleton"));
+  };
+  const close = (page) => page.locator("dialog[open] .form-actions button:has-text('Close')").click();
   /** Straight to the API, for files a check only needs to be there. */
   const attach = async (page, where, file) => {
     const response = await page.request.post(`${BASE}/api${where}/attachments`, { multipart: { file } });
@@ -205,9 +223,9 @@ export default async function (browser, check) {
   await refusal(owner).waitFor();
   check.ok(
     answered.status() === 415 &&
-      (await refusal(owner).innerText()) === error.message &&
+      (await refusal(owner).innerText()) === `"renamed.png" wasn't added. ${error.message}` &&
       (await row(owner, "renamed.png").count()) === 0,
-    "a PDF renamed to .png is refused, in the server's own words",
+    "a PDF renamed to .png is refused by name, in the server's own words",
   );
   const again = owner.waitForResponse((r) => isUpload(r.request()));
   await input(owner).setInputFiles({ name: "renamed.png", mimeType: "image/png", buffer: PDF });
@@ -235,7 +253,7 @@ export default async function (browser, check) {
   );
   await input(owner).setInputFiles(image("measured-elsewhere.png"));
   check.ok(await appears(refusal(owner).filter({ hasText: "Too large for nginx." })), "a 413 from the server is shown too");
-  await owner.unrouteAll();
+  await owner.unrouteAll({ behavior: "wait" });
   await owner.context().setOffline(true);
   await input(owner).setInputFiles(image("offline.png"));
   const noAnswer = await appears(refusal(owner).filter({ hasText: "The server can't be reached." }));
@@ -267,12 +285,111 @@ export default async function (browser, check) {
   const finished = owner.waitForResponse((r) => isUpload(r.request()));
   release();
   await finished;
-  await owner.locator(`#content button:has-text('${task.title}')`).first().click();
+  await reopen(owner);
   check.ok(
-    await appears(refusal(owner).filter({ hasText: error.message })),
+    await appears(refusal(owner).filter({ hasText: `"late.png" wasn't added.` })),
     "a refusal that came after closing is there when the task is opened again",
   );
-  await owner.unrouteAll();
+  await owner.unrouteAll({ behavior: "wait" });
+  await close(owner);
+  await goes(box(owner));
+  await reopen(owner);
+  await owner.waitForTimeout(300);
+  check.ok((await refusal(owner).count()) === 0, "once read, it doesn't come back the next time");
+
+  // ---------- a delete that is refused, and one at a time ----------
+  let deletes = 0;
+  gate = held();
+  await owner.route(/\/api\/attachments\/\d+$/, async (route) => {
+    deletes += 1;
+    await gate;
+    await route.fulfill({
+      status: 409,
+      json: { error: { code: "conflict", message: "Paused just now.", details: null, request_id: "x" } },
+    });
+  });
+  const askToDelete = async (name) => {
+    asked = answer(owner, true);
+    await box(owner).locator(`[aria-label='Delete ${name}']`).click();
+    await asked;
+  };
+  const spoken = async () => (await box(owner).locator("[role=status]").allTextContents()).join(" ");
+  await input(owner).setInputFiles(image("kept.png"));
+  await heard(owner, `"kept.png" added.`);
+  await askToDelete("offline.png");
+  await owner.waitForTimeout(200);
+  check.ok(!(await spoken()).includes("added"), "a delete that starts doesn't have the last upload announced again");
+  let questions = 0;
+  const count = (dialog) => {
+    questions += 1;
+    return dialog.accept();
+  };
+  owner.on("dialog", count);
+  await box(owner).locator("[aria-label='Delete kept.png']").click();
+  await owner.waitForTimeout(300);
+  owner.off("dialog", count);
+  check.ok(questions === 0 && deletes === 1, "a second delete waits until the first is done");
+  await input(owner).setInputFiles({ name: "nothing.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(0) });
+  await appears(refusal(owner).filter({ hasText: `"nothing.pdf" is empty` }));
+  release();
+  const notDeleted = refusal(owner).filter({ hasText: `"offline.png" wasn't deleted. Paused just now.` });
+  check.ok(
+    (await appears(notDeleted)) && (await row(owner, "offline.png").count()) === 1,
+    "a refused delete says so by the file's name, also when a file was chosen meanwhile",
+  );
+  gate = held();
+  await askToDelete("offline.png");
+  await close(owner);
+  await goes(box(owner));
+  release();
+  await owner.waitForTimeout(500);
+  await reopen(owner);
+  check.ok(await appears(notDeleted), "and when the task was closed meanwhile, on opening it again");
+  await owner.unrouteAll({ behavior: "wait" });
+  gate = held();
+  await owner.route("**/attachments", async (route) => {
+    if (isUpload(route.request())) await gate;
+    await route.continue();
+  });
+  await input(owner).setInputFiles(image("meanwhile.png"));
+  await appears(said(owner, "Uploading"));
+  await askToDelete("kept.png");
+  const saidDeleted = await heard(owner, `"kept.png" deleted.`);
+  release();
+  check.ok(
+    saidDeleted && (await heard(owner, `"meanwhile.png" added.`)),
+    "a file deleted during an upload is announced, and then the upload",
+  );
+  await owner.unrouteAll({ behavior: "wait" });
+
+  // ---------- the next person in the same tab ----------
+  const shared = await signIn(browser, EMPLOYEE);
+  await open(shared);
+  gate = held();
+  await shared.route("**/attachments", async (route) => {
+    if (isUpload(route.request())) await gate;
+    await route.continue();
+  });
+  await input(shared).setInputFiles({ name: "private.png", mimeType: "image/png", buffer: PDF });
+  await appears(said(shared, "Uploading"));
+  asked = answer(shared, true);
+  await close(shared);
+  await asked;
+  const refusedLate = shared.waitForResponse((r) => isUpload(r.request()));
+  release();
+  await refusedLate;
+  await shared.click("button[aria-label='Sign out']");
+  await shared.waitForURL("**/login");
+  await shared.fill("input[type=email]", ADMIN);
+  await shared.fill("input[type=password]", PASSWORD);
+  await shared.click("button:has-text('Sign in')");
+  await shared.locator(`.sidebar a:has-text('${project.name}')`).click(); // no reload: the tab's memory is what counts
+  await reopen(shared);
+  await row(shared, "offline.png").waitFor();
+  check.ok(
+    (await refusal(shared).count()) === 0 && !(await box(shared).innerText()).includes("private.png"),
+    "after signing out, the next person who opens the task sees nothing of the last one's upload",
+  );
 
   // ---------- who may add and delete ----------
   await open(colleague);
@@ -293,7 +410,7 @@ export default async function (browser, check) {
   );
   await open(admin);
   check.ok(
-    (await input(admin).count()) === 1 && (await box(admin).locator(".file-delete").count()) === 2,
+    (await input(admin).count()) === 1 && (await box(admin).locator(".file-delete").count()) === 3,
     "an admin can add files to anyone's task and delete anyone's",
   );
 
@@ -320,7 +437,7 @@ export default async function (browser, check) {
   );
   await owner.goto(`${home}?view=overview`);
   const failed = await appears(refusal(owner).filter({ hasText: "Something went wrong." }), 15000);
-  await owner.unrouteAll();
+  await owner.unrouteAll({ behavior: "wait" });
   await refusal(owner).locator("button:has-text('Try again')").click();
   check.ok(failed && (await appears(row(owner, "Kick-off notes.pdf"))), "a list that fails to load says so, and Try again loads it");
   const gone = await attach(admin, `/projects/${project.id}`, image("gone.png"));
@@ -375,6 +492,11 @@ export default async function (browser, check) {
     "and the preview fits the phone",
   );
   await owner.screenshot({ path: `${SHOTS}attachments-preview-390.png` });
+  const above = await owner.evaluate(() => {
+    const head = document.querySelector("dialog[open] .preview").closest(".modal-body").querySelector(".modal-head");
+    return head.querySelector("button").getBoundingClientRect().top - head.getBoundingClientRect().top;
+  });
+  check.ok(above === 0, "its close button stays at the top, beside the first line of a long name");
   await overview(owner);
   const small = await smallTargets(owner);
   check.ok((await fitsWidth(owner)) && small.length === 0, `the project's files fit a phone${small.length ? `: ${small}` : ""}`);
@@ -422,6 +544,4 @@ export default async function (browser, check) {
     (await goes(admin.locator("dialog[open]"))) && missed.length === 0,
     "deleting the task closes it without asking for its files again",
   );
-  await api.delete(`/projects/${project.id}`);
-  for (const page of [admin, owner, colleague]) await page.context().close();
 }

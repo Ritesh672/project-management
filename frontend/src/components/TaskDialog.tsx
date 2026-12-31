@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import { useFileOnItsWay, type AttachmentSubject } from "../api/attachments";
+import { useOnItsWay, type AttachmentSubject } from "../api/attachments";
 import { useMe } from "../api/auth";
 import type { Issue, Task } from "../api/types";
 import { Attachments } from "./Attachments";
@@ -14,9 +14,9 @@ import { Dialog } from "./ui/Dialog";
  * The task panel: the task itself (the admin's form or the read-only details, as `children`) with
  * its files under it and its discussion beside it, or below on a phone. `children` get the `close`
  * to use: like Escape and the backdrop, it asks before losing a comment that was typed and not added,
- * or sight of a file still on its way. They also place
- * the Raise issue button among their actions (null where the server would refuse); its form opens
- * over the task, so nothing half-typed here is lost.
+ * or sight of a file still on its way. They also place the Raise issue button among their actions
+ * (null where the server would refuse); its form opens over the task, so nothing half-typed here is
+ * lost.
  */
 export function TaskDialog({
   title,
@@ -36,14 +36,14 @@ export function TaskDialog({
   const [raising, setRaising] = useState(false);
   const [raised, setRaised] = useState<Issue | null>(null);
   const files: AttachmentSubject = { kind: "task", id: task.id };
-  const fileOnItsWay = useFileOnItsWay(files);
+  const onItsWay = useOnItsWay(files);
   const mayLeave = () => {
     if (draft.current.trim() && !window.confirm("Your comment hasn't been added. Close and lose it?")) return false;
-    const file = fileOnItsWay();
+    const file = onItsWay("upload");
     return (
       !file ||
       window.confirm(
-        `"${file.name}" is still uploading. Close anyway? The upload carries on; open this task again to see whether it worked.`,
+        `"${file}" is still uploading. Close anyway? The upload carries on; open this task again to see whether it worked.`,
       )
     );
   };
