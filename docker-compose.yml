@@ -50,6 +50,8 @@ services:
     build: ./backend
     restart: unless-stopped
     environment: *backend-env
+    volumes:
+      - uploads:/app/uploads  # the files people attach; only the API reads and writes them
     depends_on:
       db:
         condition: service_healthy
@@ -93,3 +95,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:

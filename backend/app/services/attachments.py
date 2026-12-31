@@ -34,6 +34,7 @@ from app.services.tasks import TaskService
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_FILES = 20  # on one task, and on one project itself
+TOO_LARGE = "This file is too large. Files can be up to 10 MB."  # nginx says the same
 
 Parent = Literal["task", "project"]
 
@@ -71,7 +72,7 @@ class AttachmentService:
         try:
             size = self.storage.write(key, source, at_most=MAX_BYTES + 1)
             if size > MAX_BYTES:
-                raise FileTooLargeError("This file is too large. Files can be up to 10 MB.")
+                raise FileTooLargeError(TOO_LARGE)
             if self.projects.get_for_update(project.id) is None:
                 raise NotFoundError(f"{parent.capitalize()} {parent_id} not found.")
             project, task = self._ensure_may_add(actor, parent, parent_id)

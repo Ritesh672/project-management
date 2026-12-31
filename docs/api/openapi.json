@@ -5494,7 +5494,7 @@
     },
     "/api/projects/{project_id}": {
       "delete": {
-        "description": "Deletes its tasks and AI plans too; the UI confirms with the task count first.",
+        "description": "Deletes its tasks, AI plans and files too; the UI confirms with the task count first.",
         "operationId": "delete_project",
         "parameters": [
           {
@@ -7686,7 +7686,7 @@
     },
     "/api/tasks/{task_id}": {
       "delete": {
-        "description": "Remove one task.",
+        "description": "Remove one task, with its comments and files.",
         "operationId": "delete_task",
         "parameters": [
           {

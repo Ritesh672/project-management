@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.api.deps import AdminUser, ClockDep, CurrentUser, DbSession, SettingsDep
+from app.api.deps import AdminUser, ClockDep, CurrentUser, DbSession, SettingsDep, StorageDep
 from app.api.params import PathId
 from app.api.responses import SIGNED_IN, ErrorResponse
 from app.schemas.common import Page
@@ -129,6 +129,6 @@ def move_task(actor: CurrentUser, task_id: PathId, body: TaskMove, service: Serv
     summary="Delete a task",
     responses={**_NOT_FOUND, **_ADMIN_ONLY, **_ARCHIVED},
 )
-def delete_task(_: AdminUser, task_id: PathId, service: Service) -> None:
-    """Remove one task."""
-    service.delete(task_id)
+def delete_task(_: AdminUser, task_id: PathId, service: Service, storage: StorageDep) -> None:
+    """Remove one task, with its comments and files."""
+    service.delete(task_id, storage)

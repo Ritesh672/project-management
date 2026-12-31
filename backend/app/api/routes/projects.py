@@ -5,7 +5,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.api.deps import AdminUser, ClockDep, CurrentUser, DashboardServiceDep, DbSession
+from app.api.deps import (
+    AdminUser,
+    ClockDep,
+    CurrentUser,
+    DashboardServiceDep,
+    DbSession,
+    StorageDep,
+)
 from app.api.params import Limit, Offset, PathId, Search
 from app.api.responses import SIGNED_IN, ErrorResponse
 from app.models.enums import ProjectStatus
@@ -204,6 +211,6 @@ def restore_project(actor: AdminUser, project_id: PathId, service: Service) -> P
     summary="Delete a project and its tasks",
     responses={**_ADMIN_ONLY, **_NOT_FOUND},
 )
-def delete_project(_: AdminUser, project_id: PathId, service: Service) -> None:
-    """Deletes its tasks and AI plans too; the UI confirms with the task count first."""
-    service.delete(project_id)
+def delete_project(_: AdminUser, project_id: PathId, service: Service, storage: StorageDep) -> None:
+    """Deletes its tasks, AI plans and files too; the UI confirms with the task count first."""
+    service.delete(project_id, storage)

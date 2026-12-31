@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from io import BytesIO
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -43,6 +44,7 @@ from tests.services.test_locking import (
 
 TODO, DOING = TaskStatus.TODO, TaskStatus.IN_PROGRESS
 REVIEW, DONE = TaskStatus.REVIEW, TaskStatus.COMPLETED
+NO_FILES = FileStorage(Path("never made"))  # for deletes: these boards have no files
 ROUNDS = 15  # enough for two opposite moves to cross many times
 
 Change = Callable[[TaskService, User], object]
@@ -355,7 +357,7 @@ def on_project(name: str) -> Action:
 
 
 def delete_project(session: Session, board: dict[str, int], clock: FrozenClock) -> object:
-    return ProjectService(session, clock).delete(board["project"])
+    return ProjectService(session, clock).delete(board["project"], NO_FILES)
 
 
 # each action, and what its project must be for it
@@ -617,7 +619,7 @@ def daily_job(session: Session, board: dict[str, int], clock: FrozenClock) -> ob
 
 def delete_task(card: str) -> Action:
     return lambda session, board, clock: TaskService(session, clock, get_settings()).delete(
-        board[card]
+        board[card], NO_FILES
     )
 
 
