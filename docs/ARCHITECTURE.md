@@ -111,6 +111,9 @@ erDiagram
     ISSUES ||--o{ COMMENTS : "has (CASCADE)"
     ISSUES |o--o{ USER_NOTIFICATIONS : "about (SET NULL)"
     ISSUES |o--o{ NOTIFICATIONS : "about (SET NULL)"
+    PROJECTS ||--o{ ATTACHMENTS : "has (CASCADE)"
+    TASKS |o--o{ ATTACHMENTS : "has (CASCADE)"
+    USERS ||--o{ ATTACHMENTS : uploaded
 
     USERS {
         int id PK
@@ -228,10 +231,22 @@ erDiagram
         string to_value "nullable, as it read then"
         datetime created_at
     }
+    ATTACHMENTS {
+        int id PK
+        int project_id FK "always set"
+        int task_id FK "null = on the project itself"
+        string filename "shown to people, never used as a path"
+        string content_type "image/png | image/jpeg | image/gif | image/webp | application/pdf"
+        int size_bytes "> 0"
+        string storage_key UK "random; the file's name on disk"
+        int uploaded_by_id FK
+        datetime created_at
+    }
 ```
 
 - Every table has `created_at` and `updated_at` (UTC); an inbox row has `created_at` and
-  `read_at`, and a comment or an issue's event, never edited, only `created_at`.
+  `read_at`, and a comment, an issue's event or an attachment, never edited, only `created_at`.
+- The bytes of an attachment are the one thing kept outside the database (see *Attachments*).
 - `NOTIFICATIONS` is the email outbox (see *Email*); `USER_NOTIFICATIONS` is the in-app inbox behind
   the bell (see *In-app notifications*). Deleting a task or project keeps both histories.
 - People are never deleted, only deactivated.
@@ -268,6 +283,10 @@ erDiagram
 | Assign an issue, or change its severity later | yes | no (403) |
 | Edit an issue's title, description or linked task | any issue | issues they raised, while ongoing |
 | Change an issue's status, reopen it | any issue | issues they raised or have, while ongoing |
+| See and open the files of a task or project | any | those of those projects |
+| Add a file to a task | any task | own tasks only (a colleague's: 403), while the project is ongoing |
+| Add a file to a project | any | those projects, while ongoing |
+| Delete a file | any | own uploads only (403), while the project is ongoing |
 | Manage people | yes | no (403) |
 | Read notifications, mark them read | own only (404) | own only (404) |
 
@@ -321,6 +340,11 @@ What each step means:
   time. Locking the column's rows alone wouldn't do: an empty column has none, and two cards moved
   into it would both be first. It also means a move holds one lock for both its columns, so moves in
   opposite directions can't deadlock.
+- *Files.* Adding or deleting a file takes the project exclusively and locks nothing else itself. A
+  project's own files have no other row to lock, and a task delete share-locks the project, so this one
+  lock keeps the limit of 20, and a delete, an archive or a pause, from interleaving with an upload.
+  It is taken only once the bytes are on disk, for a count and an insert. The row refers to the
+  uploader and the task (`FOR KEY SHARE`), which neither a deactivation nor an edit makes it wait for.
 - *Read again.* The task is read again once the project is locked, and the permission checked again, so
   a request that waited acts on the task as it is now. An issue is locked itself before its state is
   read (`IssueRepository.get_for_change`), because its project is only share-locked: of two
@@ -340,7 +364,8 @@ What each step means:
 - *The 9:00 job* writes about many projects' tasks in one transaction, so it first holds what its rows
   will refer to, `FOR KEY SHARE` and in id order: every ongoing project, then, of those projects, the
   tasks to write about. It doesn't touch issues.
-  - Whatever takes a project exclusively (a project delete, pause, archive, a new task, a move) and the
+  - Whatever takes a project exclusively (a project delete, pause, archive, a new task, a move, adding
+    or deleting a file) and the
     delete of one of those tasks wait until the job commits: about half a second with 200 tasks to
     write about, two to three with 1,000 (on a development laptop). Edits that place no card don't.
   - If one of them came first, the job waits for it, then leaves out what is gone or on hold.
@@ -357,8 +382,8 @@ What each step means:
   being written about one doesn't wait for the change, or the change for it. Deleting a project takes
   its tasks `FOR UPDATE`, what a `DELETE` itself needs.
 
-Tested with two real sessions in `tests/services/test_locking.py`, `test_board_locking.py` and
-`test_issue_locking.py`.
+Tested with two real sessions in `tests/services/test_locking.py`, `test_board_locking.py`,
+`test_issue_locking.py` and `test_attachment_locking.py`.
 
 **Demo data.** `seed-demo` (the three demo people) and `seed-sample` (four projects, one
 archived, with a few weeks of history: tasks in every status, comments, notifications and issues, made
@@ -417,6 +442,12 @@ table's routes or access differ from the app's (M8). The table is the short vers
 | `GET /api/issues/{id}/comments` | signed in | an issue's comments, newest first | 401, 404, 422 |
 | `POST /api/issues/{id}/comments` | signed in | comment on an issue; `@Full Name` notifies that member | 401, 404, 409, 422 |
 | `DELETE /api/comments/{id}` | signed in | delete your own comment, on a task or an issue (admins any) | 401, 403, 404, 409 |
+| `GET /api/tasks/{id}/attachments` | signed in | a task's files, newest first (a plain list, at most 20) | 401, 404, 422 |
+| `POST /api/tasks/{id}/attachments` | signed in | add a file (multipart field `file`) to a task (employees: their own) | 401, 403, 404, 409, 413, 415, 422 |
+| `GET /api/projects/{id}/attachments` | signed in | a project's own files, not its tasks' | 401, 404, 422 |
+| `POST /api/projects/{id}/attachments` | signed in | add a file to a project | 401, 404, 409, 413, 415, 422 |
+| `GET /api/attachments/{id}/file` | signed in | the file itself: images inline, PDFs as a download | 401, 404, 422 |
+| `DELETE /api/attachments/{id}` | signed in | delete a file you uploaded (admins any) | 401, 403, 404, 409, 422 |
 | `GET /api/projects/{id}/members` | signed in | who a comment can mention: ids and names, by name | 401, 404 |
 | `GET /api/me/summary` | signed in | My work: your tasks grouped by when they're due, and the counts for the attention strip | 401 |
 | `GET /api/notifications` | signed in | your in-app notifications, newest first; `?unread=true` for unread ones | 401, 422 |
@@ -571,7 +602,8 @@ accepted for fields that can be empty (assignee, due date, description, job role
 contain a NUL character (PostgreSQL can't store one): it is a 422, never a 500.
 
 Every error: `{"error": {"code", "message", "details", "request_id"}}` — 400 bad token,
-401 not signed in, 403 admin only, 404 missing or not yours, 409 duplicate or invalid state, 422 invalid input.
+401 not signed in, 403 admin only, 404 missing or not yours, 409 duplicate or invalid state, 413 file too
+large, 415 file type not accepted, 422 invalid input.
 A unique-name or email race between two requests is still a 409, never a 500.
 
 When an error is about particular fields, `details` is a list of `{"field", "message"}`, whichever
@@ -887,6 +919,46 @@ notification must not lead to "not found".
 **Deletions.** An issue outlives the task it is linked to: the problem may still be there, so only the
 link is cleared (its `linked` event still names the task). Deleting the project deletes its issues,
 their history and their comments. Issues themselves are closed, never deleted.
+
+## Attachments (M14)
+
+Images (PNG, JPEG, GIF, WebP) and PDFs on a task or on a project itself (`app/services/attachments.py`).
+The row is in PostgreSQL; the bytes are in one folder, `backend/uploads`, in a file named by a random
+key (`app/core/storage.py`). The name a person gave is only shown, never used as a path.
+
+**What is accepted** (`app/services/file_checks.py`), checked in this order:
+- *The name:* 1 to 255 characters once trimmed, without `/`, `\` or a control character (422). A
+  browser that sends a whole Windows path (`C:\folder\x.png`) is read as sending its last part.
+- *The bytes:* an empty file is a 422. The first 12 bytes decide the type, whatever the browser says;
+  anything but the five types, SVG and HTML included, is a 415.
+- *The two together:* the last extension must be the type's, in any case (415). So a PDF named `.png`
+  and `photo.png.exe` are refused, and `Screenshot 10.36.57.png` is fine.
+- *The size:* at most 10 MB, counted while the file is written, which stops one byte over (413).
+- *The number:* 20 on a task and 20 on the project itself (409).
+
+**Who may do what** is in the table under *Access*. A file is as visible as its project. Someone who
+leaves keeps their name on their files, and admins can remove them. Paused and completed projects stop
+employees adding and deleting, an archived project everyone (409).
+
+**Adding one.** Whether it may be added is checked first without a lock, so most refusals cost nothing.
+The bytes are then written, and only then is the project locked (*Lock order*) and everything about who,
+where and how many checked again, before the row is saved. An upload that waited for its task's delete is
+a 404.
+
+**The row is the truth.** A file is written before its row is saved, and removed if anything fails; a
+file is deleted after its row is, and if that fails it is only logged. So:
+- a crash in between can leave a file no row names. Nobody can reach it, and there is no clean-up job;
+- the opposite, a row without its file, takes a database connection lost at the very moment of the commit:
+  the app sees a failure and removes the file, though PostgreSQL may have saved the row. This is
+  accepted. The file then answers 404, and the row can be deleted like any other.
+
+**Sending one.** `GET /api/attachments/{id}/file` checks access again each time, and sends the stored type
+with `X-Content-Type-Options: nosniff`, so a file never runs as a web page; images `inline`, PDFs as a
+download; the name percent-encoded when it needs to be; and `Cache-Control: private, no-store`, so
+nothing stays on a shared computer. Bytes that are missing are a 404.
+
+**A request without a session** is refused only after its form has been read: FastAPI reads a form before
+it runs the route's access check. The limit on the whole request belongs to nginx.
 
 ## In-app notifications (M11)
 

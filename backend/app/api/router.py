@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.routes import (
+    attachments,
     auth,
     comments,
     dashboard,
@@ -24,6 +25,7 @@ api_router.include_router(projects.router)
 api_router.include_router(tasks.router)
 api_router.include_router(issues.router)
 api_router.include_router(comments.router)
+api_router.include_router(attachments.router)
 api_router.include_router(me.router)
 api_router.include_router(notifications.router)
 api_router.include_router(dashboard.router)

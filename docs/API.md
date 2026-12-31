@@ -29,6 +29,7 @@ that failed validation (422); `request_id` matches the `X-Request-ID` header and
 - [tasks](#tasks): 7 endpoints
 - [issues](#issues): 6 endpoints
 - [comments](#comments): 5 endpoints
+- [attachments](#attachments): 6 endpoints
 - [me](#me): 1 endpoint
 - [notifications](#notifications): 4 endpoints
 - [dashboard](#dashboard): 1 endpoint
@@ -1099,6 +1100,155 @@ Responses:
 | 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
 | 422 | Invalid input | [ErrorResponse](#errorresponse) |
 
+## attachments
+
+### `GET /api/tasks/{task_id}/attachments`
+
+**A task's files** · **Access:** signed in
+
+Newest first, at most 20.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `task_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | list of [AttachmentRead](#attachmentread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such task, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/tasks/{task_id}/attachments`
+
+**Add a file to a task** · **Access:** signed in
+
+The type is read from the bytes, and the name's extension must match it.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `task_id` | integer | yes | Record id |
+
+Body (multipart/form-data, [Body_add_task_file](#body_add_task_file)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `file` | binary | yes | A PNG, JPEG, GIF or WebP image or a PDF, up to 10 MB |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 201 | Successful Response | [AttachmentRead](#attachmentread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Employees may only add files to their own tasks | [ErrorResponse](#errorresponse) |
+| 404 | No such task, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 409 | It already has 20 files; or the project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
+| 413 | Over 10 MB | [ErrorResponse](#errorresponse) |
+| 415 | Not a PNG, JPEG, GIF or WebP image or a PDF, or its name says something else | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/projects/{project_id}/attachments`
+
+**A project's own files** · **Access:** signed in
+
+Newest first, at most 20; its tasks' files are listed with each task.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | Successful Response | list of [AttachmentRead](#attachmentread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `POST /api/projects/{project_id}/attachments`
+
+**Add a file to a project** · **Access:** signed in
+
+As on a task, but any member may.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `project_id` | integer | yes | Record id |
+
+Body (multipart/form-data, [Body_add_project_file](#body_add_project_file)):
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `file` | binary | yes | A PNG, JPEG, GIF or WebP image or a PDF, up to 10 MB |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 201 | Successful Response | [AttachmentRead](#attachmentread) |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such project, or not one of yours | [ErrorResponse](#errorresponse) |
+| 409 | It already has 20 files; or the project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
+| 413 | Over 10 MB | [ErrorResponse](#errorresponse) |
+| 415 | Not a PNG, JPEG, GIF or WebP image or a PDF, or its name says something else | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `GET /api/attachments/{attachment_id}/file`
+
+**Open or download a file** · **Access:** signed in
+
+Images are sent to be shown in the page, PDFs as a download.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `attachment_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 200 | The file, with the type found when it was uploaded | binary |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 404 | No such file, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
+### `DELETE /api/attachments/{attachment_id}`
+
+**Delete a file** · **Access:** signed in
+
+One you uploaded; admins may delete any.
+
+Path parameters:
+
+| Name | Type | Required | Notes |
+|---|---|---|---|
+| `attachment_id` | integer | yes | Record id |
+
+Responses:
+
+| Status | Meaning | Body |
+|---|---|---|
+| 204 | Successful Response | — |
+| 401 | Not signed in, or the session expired | [ErrorResponse](#errorresponse) |
+| 403 | Someone else's file (employees) | [ErrorResponse](#errorresponse) |
+| 404 | No such file, or not in a project of yours | [ErrorResponse](#errorresponse) |
+| 409 | The project is archived, or paused or completed (employees) | [ErrorResponse](#errorresponse) |
+| 422 | Invalid input | [ErrorResponse](#errorresponse) |
+
 ## me
 
 ### `GET /api/me/summary`
@@ -1392,6 +1542,19 @@ Responses:
 
 ## Schemas
 
+### AttachmentRead
+
+A file as the API lists it; its bytes come from `GET /api/attachments/{id}/file`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | integer | yes |  |
+| `filename` | string | yes |  |
+| `content_type` | [FileType](#filetype) | yes |  |
+| `size_bytes` | integer | yes |  |
+| `uploaded_by` | [PersonRef](#personref) | yes |  |
+| `created_at` | date-time | yes |  |
+
 ### Attention
 
 What needs an admin now, across every project.
@@ -1402,6 +1565,18 @@ What needs an admin now, across every project.
 | `blocked` | integer | yes | Open tasks their assignee has flagged as blocked |
 | `unassigned` | integer | yes | Open tasks with nobody on them |
 | `over_capacity` | integer | yes | People with more hours due this week than they have |
+
+### Body_add_project_file
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `file` | binary | yes | A PNG, JPEG, GIF or WebP image or a PDF, up to 10 MB |
+
+### Body_add_task_file
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `file` | binary | yes | A PNG, JPEG, GIF or WebP image or a PDF, up to 10 MB |
 
 ### BurnupPoint
 
@@ -1528,6 +1703,12 @@ What went wrong, in words a person can read, and how to quote it to support.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `error` | [ErrorBody](#errorbody) | yes |  |
+
+### FileType
+
+What can be attached, as MIME types; told from a file's bytes (`file_checks.py`).
+
+One of: `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf`.
 
 ### Health
 

@@ -158,6 +158,16 @@ class IssueEventKind(StrEnum):
     COMMENTED = "commented"
 
 
+class FileType(StrEnum):
+    """What can be attached, as MIME types; told from a file's bytes (`file_checks.py`)."""
+
+    PNG = "image/png"
+    JPEG = "image/jpeg"
+    GIF = "image/gif"
+    WEBP = "image/webp"
+    PDF = "application/pdf"
+
+
 def text_enum(enum_cls: type[StrEnum], name: str) -> SAEnum:
     """Store a StrEnum as text guarded by a named CHECK constraint.
 

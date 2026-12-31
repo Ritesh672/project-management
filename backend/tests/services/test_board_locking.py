@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import timedelta
+from io import BytesIO
 from uuid import uuid4
 
 import pytest
@@ -18,18 +19,21 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.errors import ConflictError, DomainError
+from app.core.storage import FileStorage
 from app.models import Notification, Project, Task, User, UserNotification
 from app.models.enums import NotificationKind, ProjectStatus, TaskPriority, TaskStatus
 from app.repositories.notifications import NotificationRepository
 from app.repositories.projects import ProjectRepository
 from app.schemas.tasks import TaskCreate, TaskMove, TaskUpdate
 from app.schemas.users import UserUpdate
+from app.services.attachments import AttachmentService
 from app.services.notifications import NotificationService
 from app.services.projects import ProjectService
 from app.services.tasks import TaskService
 from app.services.users import UserService
 from tests.factories import PAUSED_AT, make_admin, make_project, make_task, make_user
 from tests.fakes import FrozenClock
+from tests.files import PNG
 from tests.services.test_locking import (
     MAIL,
     impatient,
@@ -617,6 +621,15 @@ def delete_task(card: str) -> Action:
     )
 
 
+def upload_to(card: str, storage: FileStorage) -> Action:
+    def upload(session: Session, board: dict[str, int], clock: FrozenClock) -> object:
+        files = AttachmentService(session, clock, get_settings(), storage)
+        employee = session.get_one(User, board["employee"])
+        return files.add(employee, "task", board[card], "photo.png", BytesIO(PNG))
+
+    return upload
+
+
 def give_due_dates(engine: Engine, board: dict[str, int], clock: FrozenClock, cards: str) -> None:
     """The cards due soon and High priority, so that the job rings and emails, in this order."""
     with engine.begin() as connection:
@@ -637,10 +650,15 @@ def followed_up(engine: Engine, board: dict[str, int]) -> list[set[int | None]]:
 @pytest.mark.parametrize("rung_before", [False, True])
 @pytest.mark.parametrize(
     "name",
-    ["delete", "delete a task", "pause", "archive", "complete", "move", "deactivate"],
+    ["delete", "delete a task", "pause", "archive", "complete", "move", "deactivate", "upload"],
 )
 def test_the_daily_job_and_a_change_that_starts_meanwhile_never_deadlock(
-    engine: Engine, board: dict[str, int], clock: FrozenClock, name: str, rung_before: bool
+    engine: Engine,
+    board: dict[str, int],
+    clock: FrozenClock,
+    storage: FileStorage,
+    name: str,
+    rung_before: bool,
 ) -> None:
     """The job has the project and A, and waits for C, when a change that takes the project, A or
     the person starts. It goes on to write bells, which refer to the project too, and emails; or
@@ -650,6 +668,7 @@ def test_the_daily_job_and_a_change_that_starts_meanwhile_never_deadlock(
         "delete a task": delete_task("A"),
         "move": move_to_top("F", TODO),
         "deactivate": deactivate,
+        "upload": upload_to("A", storage),
     }
     give_due_dates(engine, board, clock, "FCA")
     if rung_before:
