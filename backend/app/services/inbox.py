@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import Clock
 from app.core.errors import NotFoundError
-from app.models import Project, Task, User
-from app.models.enums import TaskStatus, UserNotificationKind
+from app.models import Issue, Project, Task, User
+from app.models.enums import IssueStatus, TaskStatus, UserNotificationKind
 from app.repositories.user_notifications import UserNotificationRepository
 from app.repositories.users import UserRepository
 from app.schemas.common import Page
@@ -26,6 +26,12 @@ STATUS_WORDS = {  # as the app's screens write them
     TaskStatus.TODO: "Todo",
     TaskStatus.IN_PROGRESS: "In progress",
     TaskStatus.COMPLETED: "Completed",
+}
+ISSUE_STATUS_WORDS = {
+    IssueStatus.OPEN: "Open",
+    IssueStatus.IN_PROGRESS: "In progress",
+    IssueStatus.RESOLVED: "Resolved",
+    IssueStatus.CLOSED: "Closed",
 }
 
 
@@ -38,6 +44,7 @@ class Bell:
     text: str
     project_id: int
     task_id: int | None = None
+    issue_id: int | None = None
     dedupe_key: str | None = None
 
 
@@ -93,11 +100,47 @@ class InboxService:
         bell = Bell(task.project.manager_id, kind, text, task.project_id, task.id)
         return self._ring([bell], actor)
 
-    def mentioned(self, actor: User, task: Task, people: set[int]) -> None:
+    def mentioned(self, actor: User, about: Task | Issue, people: set[int]) -> None:
         """Tell the people a comment names. Not what it says: a deleted comment is gone."""
-        text = f'{actor.name} mentioned you on "{task.title}" in {task.project.name}'
         kind = UserNotificationKind.MENTIONED
-        self._ring([Bell(p, kind, text, task.project_id, task.id) for p in sorted(people)], actor)
+        if isinstance(about, Issue):
+            text = f"{actor.name} mentioned you on {_the_issue(about)}"
+            self._ring_issue(actor, about, kind, dict.fromkeys(people, text))
+            return
+        text = f'{actor.name} mentioned you on "{about.title}" in {about.project.name}'
+        self._ring([Bell(p, kind, text, about.project_id, about.id) for p in sorted(people)], actor)
+
+    def issue_raised(self, actor: User, issue: Issue) -> None:
+        """Tell the project's manager, and the assignee if it was given to someone at once."""
+        what = f"{actor.name} raised a {issue.severity.value.capitalize()} issue"
+        where = f"in {issue.project.name}"
+        texts = {issue.project.manager_id: f'{what} {where}: "{issue.title}"'}
+        if issue.assignee_id is not None:
+            texts[issue.assignee_id] = f'{what} {where} and assigned it to you: "{issue.title}"'
+        self._ring_issue(actor, issue, UserNotificationKind.ISSUE_RAISED, texts)
+
+    def issue_assigned(self, actor: User, issue: Issue, person_id: int) -> None:
+        """Tell the new assignee."""
+        text = f"{actor.name} assigned you {_the_issue(issue)}"
+        self._ring_issue(actor, issue, UserNotificationKind.ISSUE_ASSIGNED, {person_id: text})
+
+    def issue_moved(self, actor: User, issue: Issue, people: set[int]) -> None:
+        """Tell the reporter and the assignee: those of them, `people`, who can still open it."""
+        text = f"{actor.name} moved {_the_issue(issue)} to {ISSUE_STATUS_WORDS[issue.status]}"
+        kind = UserNotificationKind.ISSUE_STATUS_CHANGED
+        self._ring_issue(actor, issue, kind, dict.fromkeys(people, text))
+
+    def _ring_issue(
+        self, actor: User, issue: Issue, kind: UserNotificationKind, texts: dict[int, str]
+    ) -> None:
+        """One bell for each person in `texts`, linked to the issue."""
+        self._ring(
+            [
+                Bell(person_id, kind, text, issue.project_id, issue_id=issue.id)
+                for person_id, text in sorted(texts.items())
+            ],
+            actor,
+        )
 
     def daily(self, due: Iterable[Task], untouched: Iterable[Task], today: date) -> int:
         """The 9:00 job's bells: assignees hear what is due soon or overdue, managers what is late
@@ -157,7 +200,11 @@ class InboxService:
 
 def _daily_bell(kind: UserNotificationKind, task: Task, person_id: int, text: str) -> Bell:
     key = f"{kind}:task:{task.id}:{task.due_date}:{person_id}"
-    return Bell(person_id, kind, text, task.project_id, task.id, key)
+    return Bell(person_id, kind, text, task.project_id, task.id, dedupe_key=key)
+
+
+def _the_issue(issue: Issue) -> str:
+    return f'the issue "{issue.title}" in {issue.project.name}'
 
 
 def _day(day: date) -> str:

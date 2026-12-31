@@ -18,7 +18,7 @@ Body = Annotated[
 
 
 class CommentCreate(BaseModel):
-    """A new comment on a task."""
+    """A new comment on a task or an issue."""
 
     body: Body
 

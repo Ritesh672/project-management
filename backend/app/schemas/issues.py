@@ -1,11 +1,12 @@
 """Issues: requests and responses."""
 
 from datetime import datetime
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.enums import IssueSeverity, IssueStatus
-from app.schemas.common import Id, reject_null
+from app.models.enums import IssueEventKind, IssueSeverity, IssueStatus
+from app.schemas.common import MAX_ID, Id, reject_null
 from app.schemas.projects import PersonRef
 from app.schemas.tasks import ProjectRef, TaskDescription, Title
 
@@ -44,6 +45,20 @@ class IssueRead(BaseModel):
     updated_at: datetime
 
 
+class IssueEventRead(BaseModel):
+    """One line of an issue's history. The values are as they read then: a status or severity, a
+    person's name, or a task's title; null for none, and for kinds that have no value."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    kind: IssueEventKind
+    actor: PersonRef
+    from_value: str | None
+    to_value: str | None
+    created_at: datetime
+
+
 class IssueCreate(BaseModel):
     """A new issue in a project. Only admins may send `assignee_id`."""
 
@@ -71,3 +86,26 @@ class IssueUpdate(BaseModel):
 
     _not_null = field_validator("title", "severity", mode="before")(reject_null)
     _blank_description = field_validator("description")(_blank_to_none)
+
+
+class IssueStatusChange(BaseModel):
+    """Where to move an issue; only the statuses in its `next_statuses` are allowed."""
+
+    status: IssueStatus
+
+
+class IssueQuery(BaseModel):
+    """Filters and paging for a project's issues; filters combine with AND."""
+
+    status: list[IssueStatus] = Field(default_factory=list, description="Repeat for several")
+    severity: list[IssueSeverity] = Field(default_factory=list, description="Repeat for several")
+    assignee_id: Id | None = None
+    unassigned: bool = False
+    limit: int = Field(default=50, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=MAX_ID)
+
+    @model_validator(mode="after")
+    def _assignee_filters_exclude_each_other(self) -> Self:
+        if self.unassigned and self.assignee_id is not None:
+            raise ValueError("Use either assignee_id or unassigned=true, not both.")
+        return self

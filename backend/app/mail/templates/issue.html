@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}
+<p style="margin:0 0 12px;">Hi {{ name }}, {{ "a critical issue needs" if issues|length == 1 else "critical issues need" }} you:</p>
+<ul style="margin:0 0 20px;padding-left:20px;">
+{% for i in issues %}
+<li style="margin:0 0 8px;"><a href="{{ app_url }}/issues/{{ i.id }}" style="color:#0b6e8c;font-weight:600;">{{ i.title }}</a><br><span style="color:#475467;">{{ i.project }}. Raised by {{ i.reporter }}. {% if i.yours %}You have it.{% elif i.assignee %}{{ i.assignee }} has it.{% else %}Nobody has it yet.{% endif %}</span></li>
+{% endfor %}
+</ul>
+{% endblock %}
+{% block footer %}You get this because you manage the project or the issue is assigned to you.{% endblock %}

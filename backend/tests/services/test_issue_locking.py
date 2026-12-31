@@ -21,8 +21,10 @@ from app.models import Issue, IssueEvent, Notification, Project, Task, User, Use
 from app.models.enums import IssueEventKind, IssueStatus
 from app.repositories.issues import IssueRepository
 from app.repositories.projects import ProjectRepository
+from app.schemas.comments import CommentCreate
 from app.schemas.issues import IssueCreate, IssueUpdate
 from app.schemas.users import UserUpdate
+from app.services.comments import CommentService
 from app.services.issues import IssueService
 from app.services.users import UserService
 from tests.factories import make_admin, make_issue, make_project, make_task, make_user
@@ -253,6 +255,23 @@ def test_a_move_by_someone_being_deactivated_never_waits_for_them(
     assert stored(engine, ids["issue"]) == (IN_PROGRESS, None)
 
 
+def test_telling_someone_being_deactivated_about_their_issue_never_waits_for_them(
+    engine: Engine, ids: Ids, clock: FrozenClock
+) -> None:
+    """The same, for the notification a move by someone else writes to them."""
+    with production_session(engine) as leaving, production_session(engine) as moving:
+        people_service(leaving, clock)._get_for_update(ids["asha"])
+
+        admin = impatient(moving).get_one(User, ids["admin"])
+        service(moving, clock).change_status(admin, ids["issue"], IN_PROGRESS)
+
+    with Session(engine) as check:
+        told = select(UserNotification.recipient_id).where(
+            UserNotification.issue_id == ids["issue"]
+        )
+        assert list(check.scalars(told)) == [ids["asha"]]
+
+
 def test_a_move_that_waited_for_a_deactivation_finds_the_issue_is_no_longer_theirs(
     engine: Engine, ids: Ids, clock: FrozenClock
 ) -> None:
@@ -332,6 +351,19 @@ def test_a_change_waits_for_an_archive_in_progress(
         issues = service(impatient(changing), clock)
         with pytest.raises(OperationalError, match="lock"):
             issues.change_status(changing.get_one(User, ids["asha"]), ids["issue"], RESOLVED)
+
+
+def test_a_comment_never_waits_for_a_change_to_its_issue(
+    engine: Engine, ids: Ids, clock: FrozenClock
+) -> None:
+    with production_session(engine) as changing, production_session(engine) as commenting:
+        IssueRepository(changing).get_for_change(ids["issue"])
+
+        ravi = impatient(commenting).get_one(User, ids["ravi"])
+        comments = CommentService(commenting, clock, get_settings())
+        comments.add(ravi, "issue", ids["issue"], CommentCreate(body="Seen it too"))
+
+    assert history(engine, ids["issue"]) == [("commented", None, None)]
 
 
 @pytest.mark.parametrize("how", ["raise", "link"])

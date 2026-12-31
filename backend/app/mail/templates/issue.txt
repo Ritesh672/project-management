@@ -1,0 +1,11 @@
+Hi {{ name }}, {{ "a critical issue needs" if issues|length == 1 else "critical issues need" }} you:
+
+{% for i in issues %}
+- {{ i.title }}
+  {{ i.project }}. Raised by {{ i.reporter }}. {% if i.yours %}You have it.{% elif i.assignee %}{{ i.assignee }} has it.{% else %}Nobody has it yet.{% endif %}
+
+  {{ app_url }}/issues/{{ i.id }}
+{% endfor %}
+
+--
+You get this because you manage the project or the issue is assigned to you.

@@ -2,9 +2,9 @@
 
 The API and the worker's jobs queue emails here, in the same transaction as the change that
 causes them; nothing is queued while email is off. Most events only ring the bell
-(`app/services/inbox.py`); `is_crucial` decides which tasks also email. The worker's sender asks
-this service, just before sending, to check each leased row against the data as it is now and to
-gather what the email will say. Rendering and SMTP live in `app/mail/`; the loop in
+(`app/services/inbox.py`); `is_crucial` decides which tasks and issues also email. The worker's
+sender asks this service, just before sending, to check each leased row against the data as it is
+now and to gather what the email will say. Rendering and SMTP live in `app/mail/`; the loop in
 `app/worker/sender.py`.
 """
 
@@ -20,15 +20,18 @@ from app.core.config import Settings
 from app.core.workdays import add_working_days, is_working_day
 from app.mail.limits import EXPIRES_AFTER, LEASE_ROWS, MAX_ATTEMPTS, RETRY_DELAYS
 from app.mail.message import Email
-from app.models import Notification, Task, User
+from app.models import Issue, Notification, Task, User
 from app.models.enums import (
+    UNFINISHED_ISSUE_STATUSES,
     Health,
+    IssueSeverity,
     NotificationKind,
     NotificationStatus,
     ProjectStatus,
     TaskPriority,
     TaskStatus,
 )
+from app.repositories.issues import IssueRepository
 from app.repositories.notifications import Leased, NotificationRepository
 from app.repositories.projects import ProjectRepository
 from app.repositories.tasks import TaskRepository
@@ -69,11 +72,14 @@ class BlockedAlert:
     emailed: bool = False
 
 
-def is_crucial(task: Task) -> bool:
-    """Whether a reminder or a blocked alert about this task is worth an email beside the bell.
-    Asked when the email is queued and again just before it is sent. (A late task nobody is
-    moving is crucial whatever its priority, so escalations don't ask.)"""
-    return task.priority == TaskPriority.HIGH
+def is_crucial(about: Task | Issue) -> bool:
+    """Whether a reminder or a blocked alert about this task, or an alert about this issue, is
+    worth an email beside the bell. Asked when the email is queued and again just before it is
+    sent. (A late task nobody is moving is crucial whatever its priority, so escalations don't
+    ask.)"""
+    if isinstance(about, Issue):
+        return about.severity == IssueSeverity.CRITICAL
+    return about.priority == TaskPriority.HIGH
 
 
 def _concerns_manager(task: Task, actor: User) -> bool:
@@ -103,6 +109,7 @@ class NotificationService:
         self.users = UserRepository(session)
         self.tasks = TaskRepository(session)
         self.projects = ProjectRepository(session)
+        self.issues = IssueRepository(session)
         self.inbox = InboxService(session, clock)
 
     # queueing
@@ -151,6 +158,24 @@ class NotificationService:
             self.clock.now(),
             task.id,
         )
+
+    def alert_issue(self, actor: User, issue: Issue, people: set[int]) -> None:
+        """Email each of `people` but the actor about an issue that was just raised, given to them
+        or made Critical, if it is crucial, unfinished and in an ongoing project, and they can open
+        it. Replaces an alert still waiting, so one email never lists an issue twice."""
+        if not self.settings.mail_enabled or self._issue_obstacle(issue) is not None:
+            return
+        for person_id in sorted(self.projects.who_can_open(issue.project_id, people - {actor.id})):
+            self.notifications.skip_queued_issue_alert(
+                issue.id, person_id, "A newer alert replaced it."
+            )
+            self.notifications.queue(
+                NotificationKind.ISSUE_ALERT,
+                person_id,
+                f"issue:issue:{issue.id}:{uuid.uuid4().hex}",
+                self.clock.now(),
+                issue_id=issue.id,
+            )
 
     def queue_daily(self) -> DailyRun:
         """The 9:00 job, in one transaction so the sender never sees half of anyone's rows. The
@@ -269,6 +294,8 @@ class NotificationService:
             self._compose_follow_up(kind, rows, tasks, recipient, outcome)
         elif kind == NotificationKind.BLOCKED_ALERT:
             self._compose_blocked(rows, tasks, recipient, outcome)
+        elif kind == NotificationKind.ISSUE_ALERT:
+            self._compose_issues(rows, recipient, outcome)
         else:
             [report] = rows  # reports go one per email
             self._compose_report(report, recipient, outcome)
@@ -352,6 +379,42 @@ class NotificationService:
                 row_ids=[row_id for row_id, _ in items],
             )
 
+    def _compose_issues(self, rows: list[Notification], recipient: User, outcome: Composed) -> None:
+        issues = self.issues.get_many_loaded([r.issue_id for r in rows if r.issue_id is not None])
+        items = []
+        for row in rows:
+            issue = issues.get(row.issue_id) if row.issue_id else None
+            if self._expired(row):
+                outcome.failed[row.id] = NOT_SENT_IN_A_DAY
+            elif (reason := self._issue_obstacle(issue)) is not None:
+                outcome.skipped[row.id] = reason
+            elif not self._concerns(issue, recipient):  # type: ignore[arg-type]
+                outcome.skipped[row.id] = "The issue is no longer theirs."
+            else:
+                assert issue is not None
+                items.append((row.id, issue))
+        if items:
+            outcome.email = Email(
+                template="issue",
+                to_name=recipient.name,
+                to_address=recipient.email,
+                context={
+                    "name": recipient.name,
+                    "issues": [
+                        {
+                            "id": issue.id,
+                            "title": issue.title,
+                            "project": issue.project.name,
+                            "reporter": issue.reporter.name,
+                            "assignee": issue.assignee.name if issue.assignee else None,
+                            "yours": issue.assignee_id == recipient.id,
+                        }
+                        for _, issue in items
+                    ],
+                },
+                row_ids=[row_id for row_id, _ in items],
+            )
+
     def _compose_report(self, row: Notification, recipient: User, outcome: Composed) -> None:
         if self._expired(row):
             outcome.failed[row.id] = NOT_SENT_IN_A_DAY
@@ -415,6 +478,25 @@ class NotificationService:
         if not task.project.ongoing:
             return "The project is paused, completed or archived."
         return None
+
+    @staticmethod
+    def _issue_obstacle(issue: Issue | None) -> str | None:
+        """Why an issue isn't worth an email (any more)."""
+        if issue is None:
+            return "The issue was deleted."
+        if issue.status not in UNFINISHED_ISSUE_STATUSES:
+            return "The issue is resolved or closed."
+        if not issue.project.ongoing:
+            return "The project is paused, completed or archived."
+        if not is_crucial(issue):
+            return "The issue is no longer Critical."
+        return None
+
+    def _concerns(self, issue: Issue, person: User) -> bool:
+        """Whether they still manage the project or have the issue, and can open it."""
+        if person.id not in (issue.project.manager_id, issue.assignee_id):
+            return False
+        return bool(self.projects.who_can_open(issue.project_id, {person.id}))
 
     def _reminder_obstacle(self, task: Task, recipient: User) -> str | None:
         """Due soon or overdue both still deserve a reminder, which words each as it is now."""

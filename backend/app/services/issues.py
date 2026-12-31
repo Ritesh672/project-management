@@ -16,9 +16,19 @@ from app.models.enums import UNFINISHED_ISSUE_STATUSES, IssueEventKind, IssueSta
 from app.repositories.issues import IssueRepository
 from app.repositories.projects import ProjectRepository
 from app.repositories.users import UserRepository
-from app.schemas.issues import IssueCreate, IssueRead, IssueUpdate, TaskRef
+from app.schemas.common import Page
+from app.schemas.issues import (
+    IssueCreate,
+    IssueEventRead,
+    IssueQuery,
+    IssueRead,
+    IssueUpdate,
+    TaskRef,
+)
 from app.schemas.projects import PersonRef
 from app.schemas.tasks import ProjectRef
+from app.services.inbox import ISSUE_STATUS_WORDS, InboxService
+from app.services.notifications import NotificationService, is_crucial
 from app.services.projects import ProjectService
 from app.services.tasks import TaskService
 
@@ -29,12 +39,6 @@ NEXT_STATUSES: dict[IssueStatus, tuple[IssueStatus, ...]] = {
     IssueStatus.IN_PROGRESS: (IssueStatus.OPEN, IssueStatus.RESOLVED, IssueStatus.CLOSED),
     IssueStatus.RESOLVED: (IssueStatus.CLOSED, IssueStatus.OPEN),
     IssueStatus.CLOSED: (IssueStatus.OPEN,),
-}
-STATUS_WORDS = {  # as the app's screens write them
-    IssueStatus.OPEN: "Open",
-    IssueStatus.IN_PROGRESS: "In progress",
-    IssueStatus.RESOLVED: "Resolved",
-    IssueStatus.CLOSED: "Closed",
 }
 ADMIN_ONLY = {"severity", "assignee_id"}  # in an edit
 
@@ -51,8 +55,26 @@ class IssueService:
         self.users = UserRepository(session)
         self.project_service = ProjectService(session, clock)
         self.tasks = TaskService(session, clock, settings)
+        self.inbox = InboxService(session, clock)
+        self.notifications = NotificationService(session, clock, settings)
 
     # reading
+
+    def list(self, actor: User, project_id: int, query: IssueQuery) -> Page[IssueRead]:
+        """A project's issues, whoever has them, newest first; 404 if it isn't visible."""
+        self.project_service.get_visible(actor, project_id)
+        issues, total = self.issues.search(project_id, query)
+        items = [to_issue_read(issue) for issue in issues]
+        return Page(items=items, total=total, limit=query.limit, offset=query.offset)
+
+    def activity(
+        self, actor: User, issue_id: int, *, limit: int, offset: int
+    ) -> Page[IssueEventRead]:
+        """What happened to the issue, newest first."""
+        self.get_visible(actor, issue_id)
+        rows, total = self.issues.history(issue_id, limit=limit, offset=offset)
+        items = [IssueEventRead.model_validate(row) for row in rows]
+        return Page(items=items, total=total, limit=limit, offset=offset)
 
     def get(self, actor: User, issue_id: int) -> IssueRead:
         """One issue; 404 for an employee outside its project."""
@@ -91,6 +113,8 @@ class IssueService:
             )
         )
         self._record(actor, issue, IssueEventKind.CREATED)
+        self.inbox.issue_raised(actor, issue)
+        self.notifications.alert_issue(actor, issue, self._manager_and_assignee(issue))
         self.session.commit()
         return self._reread(issue.id)
 
@@ -129,12 +153,21 @@ class IssueService:
             issue.task_id = task_id
             new = task.title if task else None
             self._record(actor, issue, IssueEventKind.LINKED, old, new)
+        was_crucial = is_crucial(issue)
         severity = changes.get("severity", issue.severity)
         if severity != issue.severity:
             self._record(actor, issue, IssueEventKind.SEVERITY_CHANGED, issue.severity, severity)
             issue.severity = severity
         if reassigned:
             self._assign(actor, issue, self.users.get(person_id) if person_id else None)
+        # A new assignee hears of it. Becoming crucial rings nobody again, but is worth an email.
+        emailed: set[int] = set()
+        if reassigned and person_id:
+            self.inbox.issue_assigned(actor, issue, person_id)
+            emailed.add(person_id)
+        if is_crucial(issue) and not was_crucial:
+            emailed |= self._manager_and_assignee(issue)
+        self.notifications.alert_issue(actor, issue, emailed)
         self.session.commit()
         return self._reread(issue.id)
 
@@ -163,10 +196,21 @@ class IssueService:
         if reopened and issue.assignee_id is not None and not can_hold:
             # As with a reopened task: someone who could no longer be given it doesn't get it back.
             self._assign(actor, issue, None)
+        concerned = {issue.reporter_id, issue.assignee_id} - {None}
+        self.inbox.issue_moved(actor, issue, self.projects.who_can_open(project.id, concerned))
         self.session.commit()
         return self._reread(issue.id)
 
+    def commented(self, actor: User, issue: Issue) -> None:
+        """Note in the history that someone commented (not what: a deleted comment is gone); the
+        caller commits."""
+        self._record(actor, issue, IssueEventKind.COMMENTED)
+
     # rules and helpers
+
+    @staticmethod
+    def _manager_and_assignee(issue: Issue) -> set[int]:
+        return {issue.project.manager_id, issue.assignee_id} - {None}
 
     def _set_status(self, issue: Issue, status: IssueStatus) -> None:
         """The status and its times: resolved is remembered once closed, reopening clears both.
@@ -251,9 +295,9 @@ class IssueService:
     @staticmethod
     def _not_allowed(before: IssueStatus, wanted: IssueStatus) -> ConflictError:
         if wanted == before:
-            return ConflictError(f"This issue is already {STATUS_WORDS[before]}.")
-        nexts = ", ".join(STATUS_WORDS[status] for status in NEXT_STATUSES[before])
-        return ConflictError(f"This issue is {STATUS_WORDS[before]}: it can move to {nexts}.")
+            return ConflictError(f"This issue is already {ISSUE_STATUS_WORDS[before]}.")
+        nexts = ", ".join(ISSUE_STATUS_WORDS[status] for status in NEXT_STATUSES[before])
+        return ConflictError(f"This issue is {ISSUE_STATUS_WORDS[before]}: it can move to {nexts}.")
 
 
 def to_issue_read(issue: Issue) -> IssueRead:

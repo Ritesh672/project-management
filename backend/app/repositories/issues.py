@@ -2,12 +2,13 @@
 
 from datetime import datetime
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import selectinload
 
 from app.models import Issue, IssueEvent, Task, User
 from app.models.enums import UNFINISHED_ISSUE_STATUSES, IssueEventKind
 from app.repositories.base import Repository
+from app.schemas.issues import IssueQuery
 
 LINKS = [  # everything an issue is shown with, one query each
     selectinload(Issue.project),
@@ -22,6 +23,40 @@ class IssueRepository(Repository[Issue]):
 
     model = Issue
 
+    def search(self, project_id: int, query: IssueQuery) -> tuple[list[Issue], int]:
+        """A project's issues, newest first, filtered and paged, and how many there are in all."""
+        stmt = select(Issue).where(Issue.project_id == project_id)
+        if query.status:
+            stmt = stmt.where(Issue.status.in_(query.status))
+        if query.severity:
+            stmt = stmt.where(Issue.severity.in_(query.severity))
+        if query.assignee_id is not None:
+            stmt = stmt.where(Issue.assignee_id == query.assignee_id)
+        if query.unassigned:
+            stmt = stmt.where(Issue.assignee_id.is_(None))
+        total = self.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        page = (
+            stmt.options(*LINKS)
+            .order_by(Issue.created_at.desc(), Issue.id.desc())
+            .limit(query.limit)
+            .offset(query.offset)
+        )
+        return list(self.session.scalars(page)), total
+
+    def history(self, issue_id: int, *, limit: int, offset: int) -> tuple[list[IssueEvent], int]:
+        """An issue's events with who did them, newest first, and how many there are in all."""
+        where = IssueEvent.issue_id == issue_id
+        total = self.session.scalar(select(func.count(IssueEvent.id)).where(where)) or 0
+        rows = self.session.scalars(
+            select(IssueEvent)
+            .where(where)
+            .options(selectinload(IssueEvent.actor))
+            .order_by(IssueEvent.created_at.desc(), IssueEvent.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows), total
+
     def get_loaded(self, issue_id: int) -> Issue | None:
         """An issue with its project, task and people."""
         return self.session.scalar(self._one(issue_id))
@@ -35,6 +70,13 @@ class IssueRepository(Repository[Issue]):
     @staticmethod
     def _one(issue_id: int) -> Select:
         return select(Issue).where(Issue.id == issue_id).options(*LINKS)
+
+    def get_many_loaded(self, issue_ids: list[int]) -> dict[int, Issue]:
+        """Issues by id with their project, task and people."""
+        if not issue_ids:
+            return {}
+        issues = self.session.scalars(select(Issue).where(Issue.id.in_(issue_ids)).options(*LINKS))
+        return {issue.id: issue for issue in issues}
 
     def unfinished_of(self, user_id: int) -> list[Issue]:
         """A person's open and in-progress issues, row-locked in id order."""

@@ -42,6 +42,10 @@ SUBJECTS = {
         "{% if tasks|length == 1 %}Blocked: {{ tasks[0].title }}"
         "{% else %}{{ tasks|length }} tasks are blocked{% endif %}"
     ),
+    "issue": (
+        "{% if issues|length == 1 %}Critical issue: {{ issues[0].title }}"
+        "{% else %}{{ issues|length }} critical issues need you{% endif %}"
+    ),
     "weekly": (
         "Weekly report: {{ projects|length }} "
         "{{ 'project' if projects|length == 1 else 'projects' }}"

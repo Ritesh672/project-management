@@ -8,7 +8,7 @@ from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.models import Project, Task, User
-from app.models.enums import ProjectStatus, TaskStatus
+from app.models.enums import ProjectStatus, Role, TaskStatus
 from app.repositories.base import Repository, contains_pattern
 
 # Who is a member of a project: its manager, and everyone active with a task in it, finished ones
@@ -60,6 +60,13 @@ class ProjectRepository(Repository[Project]):
         """The project's members, by name."""
         query = self._members(project_id).order_by(func.lower(User.name), User.id)
         return list(self.session.scalars(query))
+
+    def who_can_open(self, project_id: int, user_ids: set[int]) -> set[int]:
+        """Which of these people can open what is in the project (while it isn't archived): its
+        members, and active admins."""
+        can = or_(IS_MEMBER, and_(User.is_active, User.role == Role.ADMIN))
+        query = select(User.id).join(Project, can).where(Project.id == project_id)
+        return set(self.session.scalars(query.where(User.id.in_(user_ids))))
 
     @staticmethod
     def _members(project_id: int) -> Select:

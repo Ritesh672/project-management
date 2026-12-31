@@ -363,6 +363,7 @@ def test_a_row_carries_its_text_and_links_and_nothing_else(
         "actor": {"id": meera.id, "name": "Meera Rao"},
         "project_id": task.project_id,
         "task_id": task.id,
+        "issue_id": None,
         "read_at": None,
         "created_at": "2027-01-11T03:30:00Z",
     }

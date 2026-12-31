@@ -178,11 +178,35 @@ told: a needless notification costs less than a missed one. *Cost:* a mistyped n
 **Plain text, no editing.** No editor library, nothing to sanitise, and a reply always follows what
 was really said. A wrong comment is deleted and written again.
 
+**One table for both.** A comment is on a task or on an issue, exactly one, enforced by a CHECK
+(`models/comment.py`), and `services/comments.py` handles both. Two tables would mean two copies of
+the mention, delete and read-only rules. *Cost:* two nullable links instead of one required one.
+
+## Issues
+
+**One table of moves** (`NEXT_STATUSES` in `services/issues.py`). It is the only place that says what
+can follow what, and the API sends each issue its own row of it (`next_statuses`), so the screens
+offer the right moves without a copy that could drift.
+
+**Every change is a row** (`issue_events`), written with the change and never edited, holding the
+values as they read at the time. The question "who closed this, and when" has an answer even after
+someone is renamed or a task deleted. *Cost:* the old text of a reworded title or description isn't
+kept, only that it was edited.
+
+**The reporter rates it once, admins after that.** Whoever finds a problem knows how bad it looks,
+so they choose the severity when raising it, and a Critical one emails the manager at once. Changing
+it later, or giving it to someone, is planning, which admins do. *Cost:* an employee can raise a false
+alarm; an admin lowers it, and an email still waiting is dropped.
+
+**The assignee must have a task in the project.** Access comes from tasks alone, as everywhere else,
+so an issue given to anyone else would be a notification leading to "not found". *Cost:* to bring in
+someone new, an admin gives them a task there first.
+
 ## In-app notifications
 
 **A bell for everything, email for the crucial.** A daily reminder per task by email becomes noise,
 and noise gets filtered, including the one that mattered. So every event rings the bell, and only a
-High priority task (due soon, overdue or blocked) or a late task nobody is moving also emails. One
+High priority task (due soon, overdue or blocked), a Critical issue or a late task nobody is moving also emails. One
 function decides (`is_crucial` in `services/notifications.py`), when the email is queued and again
 just before it is sent, so a task lowered from High in between isn't emailed. It is a fixed rule with
 no settings page: one thing to explain, and nothing to configure wrongly. *Cost:* someone who never
