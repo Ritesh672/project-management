@@ -39,8 +39,8 @@ hours is refused, and the form says which field." Save it with Asha assigned.
 
 **6. Plan with AI.** Open *Mobile app beta*, then *Plan with AI*. "An admin can describe the scope,
 or upload a meeting transcript. The model drafts tasks and hours; code assigns people by role and
-free time and sets due dates on working days. Names never reach the model." The sample leaves a
-plan waiting for review: "Each task says why that person and that date. I can change anything,
+free time and sets due dates on working days. The names and emails of people in the app are swapped
+for stand-ins before anything is sent." The sample leaves a plan waiting for review: "Each task says why that person and that date. I can change anything,
 untick tasks, and nothing is created until I press *Create*."
 
 **7. Pause.** Back on *Website relaunch* (pausing *Mobile app beta* would discard its sample plan),

@@ -209,10 +209,12 @@ and when is computed (`ai/allocator.py`: by job role, free time against weekly c
 days), every answer is checked (`ai/checks.py`), and the admin reviews and approves before anything
 is created. A model can't assign the wrong person or invent a date.
 
-**What the model never sees.** Names and emails are replaced with placeholders before anything is
-sent (`ai/redact.py`, `Redactor`) and put back after; the text of a scope or transcript is deleted
-once the plan is applied, and never logged. *Cost:* the free plan's rate limits, so a long meeting
-takes about a minute per 10,000 characters (`ai/pacer.py` keeps under them).
+**What is kept from the model.** The full names, unique first names and emails of people in the app
+are swapped for stand-ins before anything is sent (`ai/redact.py`, `Redactor`) and put back after; the
+text of a scope or transcript is deleted once the plan is applied, and never logged. *Cost:* it isn't
+complete. Surnames on their own, nicknames and first names in capitals are sent as written, and so is
+anyone who isn't in the app, such as a client named in a meeting. The free plan's rate limits also mean
+a long meeting takes about a minute per 10,000 characters (`ai/pacer.py` keeps under them).
 
 ## Email follow-up
 

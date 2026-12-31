@@ -62,7 +62,8 @@ JSON shape, and an employee's lists hold only their own tasks and the projects t
   progress against the calendar; each person's open hours this week against their capacity.
 - **Plan with AI**: from a scope (or steps you give), or from a meeting transcript (.txt, .vtt, .srt),
   a hosted open-weight model drafts the tasks; code assigns people by role and free time and sets
-  due dates on working days; you review and approve. The model never sees names or emails.
+  due dates on working days; you review and approve. The names and emails of people in the app are
+  swapped for stand-ins before anything is sent.
 - **Comments**: a project's members can open its tasks, discuss them and call each other in with
   `@Full Name`, which notifies them in the app. Comments sit beside the task when it's opened.
 - **Issues**: members raise problems in a project (its Issues tab, or Raise issue on a task) with a
