@@ -93,7 +93,7 @@ the counts and every email, and an employee who opens its link gets 'not found'.
 
 **13.** Open the repository. "Routes, services, repositories, models: each rule is in one service
 method, each query in one repository method. The database enforces the rules too, as constraints.
-There are about a thousand backend tests on PostgreSQL and two hundred browser checks; the API
+There are about nineteen hundred backend tests on PostgreSQL and four hundred browser checks; the API
 reference in `docs/API.md` is generated from the app and a test keeps it current. The reasons
 behind each choice are in `docs/DECISIONS.md`."
 

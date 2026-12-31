@@ -320,9 +320,9 @@ that is too large, 415 a file of a type not accepted, 422 invalid input with the
 
 | Layer | What it covers | Run |
 |---|---|---|
-| Unit and API | 1,000+ pytest tests on PostgreSQL, in transactions that are rolled back except where two sessions must meet: every endpoint, role and rule, the database constraints, the migration up, down and up again, locking between requests, the AI planner with a scripted model, email with a fake mail server | `cd backend && python -m pytest -q` |
+| Unit and API | 1,800+ pytest tests on PostgreSQL, in transactions that are rolled back except where two sessions must meet: every endpoint, role and rule, the database constraints, the migration up, down and up again, locking between requests, the AI planner with a scripted model, email with a fake mail server | `cd backend && python -m pytest -q` |
 | The gate | lint, format, all tests, the colour-contrast check, frontend typecheck and build | `python scripts/verify.py` |
-| Browser | 200+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, archive, notifications and comments, dragging cards, issues, files, phone widths | `python scripts/tester.py` |
+| Browser | 400+ Playwright checks: sign-in, invites, projects and tasks, filters and paging, the board, My work, dashboards, AI planning, pause and resume, archive, notifications and comments, dragging cards, issues, files, phone widths | `python scripts/tester.py` |
 
 The edge cases the brief names are tests, for example: a project with no tasks lists an empty page
 and counts 0% progress; tasks of a missing project are a 404, not an empty list; invalid task
